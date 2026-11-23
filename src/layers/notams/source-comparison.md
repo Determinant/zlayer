@@ -353,10 +353,31 @@ references constrain the decision before and after a year has been established;
 headers with different years remain contradictory even when both structured years
 are empty. A contradictory own identity or referenced notice stays unresolved,
 and diagnostics report the evidence fields that prevented resolution. Merges retain
-raw translations, a primary cancellation header and a supplied reference so
-sparse repeats and restart cannot erase those constraints. This establishes only
+raw translations, the complete primary body needed to bind an enclosing cancellation
+or a primary cancellation header, and a supplied reference so sparse repeats and
+restart cannot erase those constraints. This establishes only
 the cancellation message's own identity, never authority to cancel the referenced
 source ID.
+
+The [November 23 MGE pair](../../../test/fixtures/notams-notamc-2026-11-23.json)
+quotes an older NOTAM header inside the cancellation's E-text. That quoted header
+is body content, not another observation of the cancellation's own identity.
+The parser accepts embedded headers and markers only in a single NOTAMC E field
+whose entire lexical body matches the independently supplied primary AIXM text.
+The enclosing Q/A/B fields must parse, its identity/location/start must bind to
+the record, and C/D/F/G and multipart envelopes remain excluded from this proof.
+All supplied translations still constrain identity and references, even when a
+translation's bytes equal the primary body. Unknown or mismatched renderings
+cannot establish the proof. Active N/R parsing is unchanged.
+
+At the same source ID, revision and notice identity, a complete enclosing witness
+can also establish the body role of an identical sparse primary text. It cannot
+supply a new numbering year by itself or change cancellation authority. When
+retention boundaries agree, inactive merging preserves the complete witness's
+primary body and binding fields ahead of a terse rendering, so later omissions
+do not erase that evidence. Raw originals remain retained; no referenced or quoted
+NMS record is cancelled by this comparison. Delivery-order, three-way contradiction,
+XML ingestion and authenticated-restart cases live in `notams-composition.test.ts`.
 
 A qualified original-ID cancellation timestamp supplies an alternative identity
 witness: it names that source ID at or after the same source revision, even when

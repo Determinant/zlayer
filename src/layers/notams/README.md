@@ -1955,6 +1955,7 @@ in `main.ts`, not in parsers or request handlers.
 | `tools/info-server/notams/service.ts` | Single ingestion owner, admission, bootstrap/delta/recovery state, query indexes and lifecycle |
 | `tools/info-server/notams/collection.ts` | Per-ID resolution, bounded source issues, and full-reconciliation evidence |
 | `tools/info-server/notams/identity.ts` | Precise revision ordering, shared notice identity/year evidence and source-ID cancellation predicate |
+| `tools/info-server/notams/cancellation-identity.ts` | Cancellation envelope/reference evidence and qualified primary-body roles, including quoted notice headers |
 | `tools/info-server/notams/association-scopes.ts` | Qualified complementary station and FIR/airport source lookup scopes |
 | `tools/info-server/notams/impact.ts` | Pure fixed-interval assessment for retained issues, independent of source resolution |
 | `tools/replay-notams.ts` | Isolated baseline/candidate checkpoint replay and reviewed release differences |

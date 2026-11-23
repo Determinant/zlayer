@@ -1,0 +1,111 @@
+{
+  "source": "Retained FAA NMS variants read from the deployed ZLayer MGE/KMGE airport endpoint on 2026-11-23; no new FAA acquisition. checkedAt is the retained feed source time.",
+  "checkedAt": 1795471106553,
+  "issues": [
+    {
+      "id": "1795438315944548",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795438542652,
+        "lastSeenAt": 1795438962387,
+        "kinds": [
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "MGE"
+      ],
+      "icaoLocations": [
+        "KMGE"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "1795438315944548",
+          "sourceId": "NMS_ID_1795438315944548",
+          "classification": "MIL",
+          "number": "0720",
+          "series": "M",
+          "year": "",
+          "locations": [
+            "MGE"
+          ],
+          "icaoLocations": [
+            "KMGE"
+          ],
+          "accountability": "KMGE",
+          "issuedAt": 1795438260000,
+          "updatedAt": 1795438260000,
+          "sourceUpdatedAt": "2026-11-23T12:51:00.000Z",
+          "canceledAt": "",
+          "referred": {
+            "series": "M",
+            "number": "0717",
+            "year": "2026"
+          },
+          "startsAt": 1795438260000,
+          "endsAt": 1795697460000,
+          "effectiveStart": "202611231251",
+          "effectiveEnd": "202611261251",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "C",
+          "lifecycle": "cancellation",
+          "text": "M0690/26 NOTAMN Q) ZTL/QFAXX/IV/NBO/A/000/999/3354N08430W005 A)\nCANCELED",
+          "translations": [
+            {
+              "type": "OTHER:ICAO",
+              "text": "M0720/26 NOTAMC M0717/26 Q) ZTL/QFAXX/IV/NBO/A/000/999/3354N08430W005 A) KMGE B) 2611231251 E) M0690/26 NOTAMN Q) ZTL/QFAXX/IV/NBO/A/000/999/3354N08430W005 A) CANCELED"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "08f3e96091e1bed4c3c36d8271741d1d340f529c14ad70919974d87688675eec"
+        },
+        {
+          "id": "1795438315944548",
+          "sourceId": "NMS_ID_1795438315944548",
+          "classification": "MIL",
+          "number": "720",
+          "series": "M",
+          "year": "2026",
+          "locations": [
+            "MGE"
+          ],
+          "icaoLocations": [
+            "KMGE"
+          ],
+          "accountability": "KMGE",
+          "issuedAt": 1795438260000,
+          "updatedAt": 1795438260000,
+          "sourceUpdatedAt": "2026-11-23T12:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795438260000,
+          "endsAt": 1795697460000,
+          "effectiveStart": "202611231251",
+          "effectiveEnd": "202611261251",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "C",
+          "lifecycle": "cancellation",
+          "text": "M0720/26 NOTAMC M0717/26\nA) KMGE",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "M0720/26 NOTAMC M0717/26"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "M0720/26 NOTAMC M0717/26\nA) KMGE"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "256dc5b58eb4ee881e4ab3602d84c14a4b10db55c4ca7651984e09fae19b29df"
+        }
+      ]
+    }
+  ]
+}

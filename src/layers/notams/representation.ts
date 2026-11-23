@@ -132,16 +132,16 @@ export function surfaceClosureSubject(body: string): 'AD' | 'APRON' | 'RWY' | 'T
 
 /** A field marker is meaningful only in its expected state. Every transition
  * consumes input; complete multipart order/identity is checked by the owner. */
-function icaoPart(cursor: Cursor, allowMissingEnd: boolean): RepresentationResult<IcaoPart> {
+function icaoPart(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: string): RepresentationResult<IcaoPart> {
   const id = cursor.word(identity), change = cursor.word(/^NOTAM[NRC]$/)?.slice(-1) as IcaoPart['change'] | undefined;
   if (!id || !change) return fail('header');
   const reference = change === 'N' ? '' : cursor.word(identity);
   if (reference === undefined) return fail('header');
-  const fields = icaoFields(cursor, allowMissingEnd);
+  const fields = icaoFields(cursor, allowMissingEnd, change === 'C' ? cancellationBody : undefined);
   return fields.ok ? { ok: true, value: { ...fields.value, identity: id, change, reference } } : fields;
 }
 
-function icaoFields(cursor: Cursor, allowMissingEnd: boolean): RepresentationResult<IcaoFields> {
+function icaoFields(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: string): RepresentationResult<IcaoFields> {
   let state: 'q' | 'locations' | 'start' | 'end' | 'schedule' | 'body' | 'lower' | 'upper' | 'done' = 'q';
   const result: IcaoFields = { q: [], locations: [], start: '', end: '',
     schedule: '', body: '', lower: '', upper: '', segments: [] };
@@ -193,6 +193,17 @@ function icaoFields(cursor: Cursor, allowMissingEnd: boolean): RepresentationRes
         const field = state, marker = field === 'body' ? 'E)' : field === 'lower' ? 'F)' : 'G)';
         if (!cursor.takeField(marker)) return fail('field-order');
         const from = cursor.position;
+        // A cancellation can quote another notice in E). Only an independently
+        // supplied, whole AIXM body can establish that these embedded headers
+        // and markers belong to E), rather than another envelope or multipart.
+        if (field === 'body' && cancellationBody !== undefined && !result.part && !result.end && !result.schedule &&
+          identity.test(cursor.peek() ?? '') && /^NOTAM[NRC]$/.test(cursor.peek(1) ?? '')) {
+          const segment = cursor.segment(from, cursor.representation.tokens.length);
+          if (segment?.text === cancellationBody) {
+            result.body = segment.text; result.segments.push(segment);
+            cursor.position = cursor.representation.tokens.length; state = 'done'; break;
+          }
+        }
         while (!cursor.done && !fieldMarker.test(cursor.peek()!) && !cursor.atField('F)') && !cursor.atField('G)') &&
           !(cursor.peek() === 'END' && cursor.peek(1) === 'PART')) {
           if (cursor.peek() === 'PART' && /^\d+$/.test(cursor.peek(1) ?? '') && cursor.peek(2) === 'OF' ||
@@ -235,14 +246,15 @@ export function parseFdcIcaoFields(source: string): RepresentationResult<Omit<Ic
   return { ok: true, value: { ...fields, representation } };
 }
 
-export function parseIcaoNotice(source: string, options: { allowMissingEnd?: boolean } = {}): RepresentationResult<IcaoNotice> {
+export function parseIcaoNotice(source: string, options: { allowMissingEnd?: boolean; cancellationBody?: string } = {}): RepresentationResult<IcaoNotice> {
   const representation = noticeRepresentation(source, true);
   if (!representation) return fail('limit');
   const cursor = new Cursor(representation), parts = new Map<number, IcaoPart>();
+  const cancellationBody = options.cancellationBody === undefined ? undefined : noticeRepresentation(options.cancellationBody, true)?.text;
   let first: IcaoPart | undefined;
   do {
     if (parts.size >= 32) return fail('limit');
-    const parsed = icaoPart(cursor, options.allowMissingEnd ?? false); if (!parsed.ok) return parsed;
+    const parsed = icaoPart(cursor, options.allowMissingEnd ?? false, cancellationBody); if (!parsed.ok) return parsed;
     const part = parsed.value, number = part.part?.number ?? 1;
     if (parts.has(number) || first && (!part.part || !first.part || part.part.total !== first.part.total || fieldsKey(part) !== fieldsKey(first))) return fail('multipart');
     first ??= part; parts.set(number, part);

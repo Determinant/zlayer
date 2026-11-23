@@ -6,8 +6,11 @@ import { join } from 'node:path';
 import { isNotamRecord, isNotamSourceIssue, type NotamRecord, type NotamSourceIssue } from '@zlayer/contracts';
 import dwh from './fixtures/notams-cancellation-2026-10-18.json';
 import notamc from './fixtures/notams-notamc-2026-10-18.json';
+import quotedNotamc from './fixtures/notams-notamc-2026-11-23.json';
 import separateLimits from './fixtures/notams-separate-limits-2026-10-19.json';
 import { icaoEvidence } from '../src/layers/notams/notice-evidence';
+import { noticeRepresentation, parseIcaoNotice } from '../src/layers/notams/representation';
+import { notamCancellationIdentity } from '../tools/info-server/notams/cancellation-identity';
 import intl from './fixtures/notams-rkti-2026-10-11.json';
 import schedules from './fixtures/notams-schedule-2026-10-13.json';
 import scopes from './fixtures/notams-state-2026-10-16.json';
@@ -177,6 +180,9 @@ test('separate E text never erases supplied limits, partial bodies, changed datu
 
 const cancellationIssue: NotamSourceIssue = (() => { const value: unknown = notamc.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 const cancellationPair = cancellationIssue.variants;
+const quotedCancellationIssue: NotamSourceIssue = (() => {
+  const value: unknown = quotedNotamc.issues[0]; assert.ok(isNotamSourceIssue(value)); return value;
+})();
 test('structured representation changes compose with NOTAMC identity and retained references', () => {
   const full = changed(cancellationPair[0]!, { locations: [...cancellationPair[0]!.locations, 'ZZX'] });
   const brief = changed(cancellationPair[1]!, { locations: [...full.locations].reverse(),
@@ -189,14 +195,16 @@ test('structured representation changes compose with NOTAMC identity and retaine
     assert.equal(state.issues?.length, 1); assert.equal(state.records.length, 0);
   }
 });
-test('captured NOTAMC identity composes with missing years, terse renderings and sparse repeats', () => {
-  assert.ok(isNotamSourceIssue(cancellationIssue));
+for (const capture of [notamc, quotedNotamc])
+test(`captured NOTAMC ${capture.issues[0]!.id} composes with missing years, terse renderings and sparse repeats`, () => {
+  const issue: unknown = capture.issues[0]; assert.ok(isNotamSourceIssue(issue));
+  const pair = issue.variants;
   const parsed: NotamRecord[] = [];
-  for (const r of cancellationPair) {
-    const parser = createNotamXmlParser(r => parsed.push(r), { count: 1, snapshotAt: notamc.checkedAt });
+  for (const r of pair) {
+    const parser = createNotamXmlParser(r => parsed.push(r), { count: 1, snapshotAt: capture.checkedAt });
     parser.write(aixm(r)); parser.finish();
   }
-  for (const variants of [cancellationPair, parsed]) {
+  for (const variants of [pair, parsed]) {
     for (let mask = 0; mask < 32; mask++) {
       const [full, brief] = variants as [NotamRecord, NotamRecord];
       const sparse = changed(brief, {
@@ -297,6 +305,77 @@ test('NOTAMC referenced identifiers normalize decimal padding only', () => {
     referred: { series: 'M', number: '00728/1', year: '2026' } });
   const contrary = changed(base, { referred: { ...base.referred!, number: '728/1' } });
   for (const order of permutations([base, contrary])) assert.equal(resolveNotamRevision(order).kind, 'unresolved');
+});
+
+test('quoted NOTAM headers belong to the complete bound cancellation body, with original spans retained', () => {
+  const [full, brief] = quotedCancellationIssue.variants as [NotamRecord, NotamRecord];
+  const outer = full.translations[0]!.text;
+  assert.equal(parseIcaoNotice(outer, { allowMissingEnd: true }).ok, false, 'no generic embedded-envelope relaxation');
+  for (const change of ['N', 'R', 'C']) for (const header of ['M0690/26', 'A0001/25']) {
+    const body = full.text.replace('M0690/26 NOTAMN', `${header} NOTAM${change}${change === 'N' ? '' : ' A0002/25'}`);
+    const translation = outer.slice(0, outer.indexOf('E)') + 3) + body;
+    for (let mask = 0; mask < 16; mask++) {
+      let text = translation;
+      ['Q)', 'A)', 'B)', 'E)'].forEach((marker, bit) => { if (mask & 1 << bit) text = text.replace(marker + ' ', marker); });
+      if (mask & 1) text = `<pre>\n${text}\n</pre>`;
+      const parsed = parseIcaoNotice(text, { allowMissingEnd: true, cancellationBody: body }); assert.ok(parsed.ok);
+      assert.equal(parsed.value.identity, 'M0720/26'); assert.equal(parsed.value.reference, 'M0717/26');
+      assert.equal(parsed.value.body, noticeRepresentation(body, true)!.text);
+      const span = parsed.value.segments[0]!;
+      assert.equal(text.slice(span.start, span.end), body);
+      const variant = changed(full, { text: body, translations: [{ type: 'OTHER:ICAO', text }] });
+      assert.equal(notamCancellationIdentity(variant).primaryHeader, false);
+      assert.equal(notamCancellationIdentity(variant).witness, true);
+      const resolved = assertSequence([variant, brief], 'cancellation');
+      assert.equal(resolved.text, body, 'retain the primary body required to reproduce the proof');
+      assert.ok(resolved.translations.some(t => t.text === text));
+    }
+  }
+});
+
+test('quoted cancellation evidence cannot mask an unrelated envelope, a changed reference or incomplete body', () => {
+  const [full, brief] = quotedCancellationIssue.variants as [NotamRecord, NotamRecord];
+  const translation = full.translations[0]!.text;
+  const withTranslation = (text: string) => changed(full, { translations: [{ type: 'OTHER:ICAO', text }] });
+  for (const invalid of [
+    changed(full, { translations: [] }), changed(full, { text: full.text + ' EXC EMERGENCY' }),
+    withTranslation(translation + ' Q) UNKNOWN'), withTranslation(translation.replace('A) CANCELED', 'A) CANCELLED')),
+    withTranslation(translation.replace('B) 2611231251', 'B) 2611231252')),
+    withTranslation(translation.replace('E)', 'C) 2611261251 E)')),
+    withTranslation(translation.replace('E)', 'D) DAILY 0800-0900 E)')),
+    withTranslation(translation.replace('A) KMGE', 'A) KZZZ')),
+    withTranslation(translation.replace('A) KMGE', 'A) KMGE PART 1 OF 2')),
+    withTranslation(translation.replace('E)', 'G)')),
+    changed(full, { translations: [...full.translations, { type: 'LOCAL_FORMAT', text: full.text }] }),
+  ]) {
+    for (const order of permutations([invalid, brief])) assert.equal(resolveNotamRevision(order).kind, 'unresolved', JSON.stringify(invalid));
+  }
+  const contrary = [
+    withTranslation(translation.replace('M0720/26', 'M0721/26')),
+    withTranslation(translation.replace('M0720/26', 'M0720/27')),
+    withTranslation(translation.replace('M0717/26', 'M0718/26')),
+    withTranslation(translation.replace('NOTAMC', 'NOTAMR')),
+    changed(brief, { referred: { series: 'M', number: '718', year: '2026' } }),
+    changed(brief, { lifecycle: 'unknown' }),
+  ];
+  for (const invalid of contrary) for (const order of permutations([full, brief, invalid])) {
+    for (const batches of batchPartitions(order)) {
+      let state: ReturnType<typeof collectNotamRecords> = { records: [] };
+      for (const batch of batches) state = collectNotamRecords(state, batch);
+      assert.equal(state.issues?.length, 1);
+      assert.equal(collectNotamRecords(state, [full, brief]).issues?.length, 1, 'good repeats cannot erase contrary evidence');
+    }
+  }
+  const quotedActive = changed(full, { id: '1795438315944549', sourceId: 'NMS_ID_1795438315944549',
+    number: '0690', year: '2026', lifecycle: 'active', changeType: 'N', referred: null });
+  const result = collectNotamRecords({ records: [quotedActive] }, [full, brief]);
+  assert.ok(result.records.includes(quotedActive), 'quoted and referenced notices never cancel another NMS source ID');
+  assert.equal(collectNotamRecords({ records: [], issues: [{ ...quotedCancellationIssue, variantsTruncated: true }] },
+    [full, brief]).issues?.length, 1);
+  for (const change of ['N', 'R']) {
+    const text = translation.replace('NOTAMC', `NOTAM${change}`).replace(' E)', ' C) 2611261251 E)');
+    assert.equal(parseIcaoNotice(text, { cancellationBody: full.text }).ok, false, 'active notices retain strict envelope boundaries');
+  }
 });
 
 // Source profiles are retained examples; the cross-product transformations below
@@ -486,6 +565,7 @@ for (const fixture of [{ issue: structuredIssue, checkedAt: structuredBase.updat
   { issue: ewrIssue, checkedAt: ewr.checkedAt, selectors: ['faaId=EWR', 'icaoId=KEWR'] },
   { issue: original, checkedAt: dwh.checkedAt, selectors: ['faaId=DWH', 'icaoId=KDWH'] },
   { issue: cancellationIssue, checkedAt: notamc.checkedAt, selectors: ['icaoId=OJKF'] },
+  { issue: quotedCancellationIssue, checkedAt: quotedNotamc.checkedAt, selectors: ['faaId=MGE', 'icaoId=KMGE'] },
   ...separateLimitIssues.map(issue => ({ issue, checkedAt: separateLimits.checkedAt, selectors: issue.icaoLocations.map(code => `icaoId=${code}`) }))])
 test(`authenticated recovery publishes ${fixture.issue.id} without freshening clocks or admission`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notam-composition-')), state = join(directory, 'production');

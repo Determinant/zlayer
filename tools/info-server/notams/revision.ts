@@ -23,6 +23,12 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
   if (identity.fields.length || notamCancellationConflicts(identity.before, identity.after).length) return { kind: 'unresolved', reason: 'revision-conflict',
     conflicts: [{ previous, next, comparison: compareNotamContent(previous, next) }] };
   const inactive = (selected: NotamRecord, proof: RevisionProof): NotamRevisionDecision => {
+    // Preserve a complete cancellation's primary E-text and its binding fields.
+    // Replacing it with a brief header can lose the independent body witness
+    // before a later observation supplies the omitted numbering year.
+    if (selected.lifecycle === 'cancellation') selected = [selected, previous, next].find(record =>
+      notamCancellationExpiresAt(record) === notamCancellationExpiresAt(selected) &&
+      notamCancellationIdentity(record).witness) ?? selected;
     const year = identity.before.year;
     const years = [...new Set([previous, next].flatMap(record => record.sourceYears ?? [record.year]))].sort();
     const sourceYears = years.length > 1 ? years : undefined;
@@ -31,7 +37,7 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
     const referred = selected.lifecycle === 'cancellation' ? previous.referred ?? next.referred : selected.referred;
     const translations = selected.lifecycle === 'cancellation' ? [...new Map([previous, next].flatMap(r => r.translations)
       .map(t => [JSON.stringify([t.type, t.text]), t])).values()] : selected.translations;
-    const text = selected.lifecycle === 'cancellation' && !notamCancellationIdentity(selected).primaryHeader
+    const text = selected.lifecycle === 'cancellation' && !notamCancellationIdentity(selected).witness && !notamCancellationIdentity(selected).primaryHeader
       ? [previous, next].find(r => notamCancellationIdentity(r).primaryHeader)?.text ?? selected.text : selected.text;
     const { revision: _revision, ...facts } = selected;
     const record = selected.year === year && isDeepStrictEqual(selected.sourceYears, sourceYears) &&
