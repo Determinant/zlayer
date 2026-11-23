@@ -500,8 +500,9 @@ capture these metrics and the service manager's memory peak, restart count and
 memory-event counters. Do not spend another daily allowance to obtain a profile.
 
 Compatible rollouts must qualify both candidate and rollback code with independent
-state copies, disabled updates and rejected source fetches. Publish exact build
-source before activation. Stop/drain the old owner before starting the replacement;
+state copies, disabled updates and rejected source fetches. Retain exact build/source
+hashes privately before activation; never publish implementation archives.
+Stop/drain the old owner before starting the replacement;
 retain the latest NMS and TFR journals through failure or rollback. A pre-existing
 overdue full sync may be explicitly reported by the artifact probe's
 `--allow-overdue-full-sync` option; the default remains strict, and future source
@@ -521,6 +522,18 @@ proved `historicalMetadataIssues` subset after expiration; other historical issu
 retain their warnings. A deployment must
 independently compare source IDs against its stopped baseline; a numeric allowance
 alone does not prove the candidate preserved the same ambiguity.
+
+For a separately verified MRMS S3 distribution outage, a private
+`--retained-failures` file may contain `mrmsGap` with the exact `observedAt`,
+`source`, `sourceHash` and `artifactSha256` of the saved national scan. The probe
+requires that exact artifact, a recent catalog check, the specific missing-current-
+composite error and an observation less than two hours old. It reports
+`radar:retained-mrms-gap:<observedAt>` as a warning. The rollout owner must also
+fetch complete bounded S3 listings for the observation day and current UTC day
+before and after handoff, and prove the newest distributed object is that same
+source. Changed source bytes, new errors, other stale products or expired evidence
+block rollout. Recovery uses the normal strict checks. This option changes neither
+public health nor the 15-minute radar freshness limit; the default probe remains strict.
 This source-issue allowance also cannot waive reconciliation failures.
 
 An incident repair can explicitly supply `--retained-failures=/private/reviewed.json`

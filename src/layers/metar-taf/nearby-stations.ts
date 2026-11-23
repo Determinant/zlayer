@@ -1,9 +1,9 @@
 import type { MetarFeature, PointGeometry, TafReport } from '@zlayer/contracts';
 import { distanceNm, metarObservationTime, metarStationId, normalizeIdentifier } from '@zlayer/domain';
 import { compassDirection, proximityBoxes } from '../../core/geo/proximity';
-import { METAR_LOOKBACK_HOURS } from './metar/requests';
 
 export const NEARBY_STATION_RADIUS_NM = 50;
+const METAR_MAX_AGE_MS = 2 * 60 * 60_000;
 export type WeatherReport = MetarFeature | TafReport;
 export type NearbyStation<Report extends WeatherReport> = { stationId: string; report: Report; distanceNm: number; direction: string };
 type Point = PointGeometry['coordinates'];
@@ -16,7 +16,7 @@ export function hasCurrentReport(report: WeatherReport | undefined, now: number)
   if (!report || !usable(report)) return false;
   if (!isMetar(report)) return report.validTimeTo * 1000 > now;
   const observedAt = metarObservationTime(report);
-  return observedAt > 0 && observedAt <= now && now - observedAt <= METAR_LOOKBACK_HOURS * 60 * 60_000;
+  return observedAt > 0 && observedAt <= now && now - observedAt <= METAR_MAX_AGE_MS;
 }
 
 function coordinates(report: WeatherReport): Point | undefined {

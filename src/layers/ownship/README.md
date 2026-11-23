@@ -26,8 +26,10 @@ and rotates the map to its GPS ground track. Each fresh, accurate fix updates th
 center without changing zoom while following is active, including the first fix
 after restoring track-up. A manual pan or rotation, route/plate fit, or feature
 focus pauses following for browsing. **TRK UP** remains selected and its tooltip
-reports **Following paused**; the adjacent **Follow** button resumes centering and
-rotation at the latest usable fix without changing zoom. **Center aircraft** also
+reports **Following paused**; the adjacent 44 × 44 px recenter icon button
+(accessible name **Resume track up**) resumes centering and rotation at the latest
+usable fix without changing zoom. Its tooltip says **Resume following · Center
+aircraft and track up**. **Center aircraft** also
 resumes following, with its existing minimum zoom of 9. Browse mode lasts for the
 current map session; GPS recovery cannot silently end it.
 If GPS is off, stale, unavailable, or inaccurate (worse than 100 meters), automatic
@@ -83,7 +85,7 @@ only the latest pending camera target, unless a pan, rotation or explicit fit ha
 entered browse mode. Automatic GPS camera events never dismiss the menu.
 Camera holds follow the same native mouse/touch events as MapLibre, including
 compatibility mouse events after a touch release. Resuming waits until the native
-click handlers finish. An interrupted Center or Follow request keeps its intent across fresh
+click handlers finish. An interrupted centering or following request keeps its intent across fresh
 GPS fixes; a newer explicit request takes precedence. Backgrounding clears pending
 pointer holds, and teardown cancels deferred releases.
 
@@ -91,7 +93,7 @@ Zoom alone preserves following and applies queued movement after its animation.
 **Fit route** calculates its center and zoom at the selected orientation, including
 the held bearing while browsing or waiting for track, and respects recommendation
 panel padding. Manual rotation in north-up returns to north after the gesture;
-track-up holds the browsed bearing until **Follow** or **Center aircraft**.
+track-up holds the browsed bearing until **Resume track up** or **Center aircraft**.
 
 The blue aircraft stays at the exact current GPS position and points along a
 smoothed GPS ground track in degrees true, including when the map is rotated. A solid blue track

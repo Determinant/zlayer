@@ -1,0 +1,219 @@
+{
+  "capturedAt": "2026-11-19T21:30:16.570269+00:00",
+  "source": "Production retained airport-query issues; no new FAA collection requested.",
+  "queries": [
+    "icaoId=KORD",
+    "icaoId=PHNL"
+  ],
+  "issues": [
+    {
+      "id": "1795058646521073",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795058866629,
+        "lastSeenAt": 1795062483254,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "ORD"
+      ],
+      "icaoLocations": [
+        "KORD"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "1795058646521073",
+          "sourceId": "NMS_ID_1795058646521073",
+          "classification": "INTL",
+          "number": "4148",
+          "series": "A",
+          "year": "2026",
+          "locations": [
+            "ORD"
+          ],
+          "icaoLocations": [
+            "KORD"
+          ],
+          "accountability": "KORD",
+          "issuedAt": 1795058640000,
+          "updatedAt": 1795058640000,
+          "sourceUpdatedAt": "2026-11-19T03:24:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795058460000,
+          "endsAt": 1796079600000,
+          "effectiveStart": "202611190321",
+          "effectiveEnd": "202611302300",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "IAP CHICAGO O&apos;HARE INTL, CHICAGO, IL. ILS OR LOC RWY 10C, AMDT 2A... ILS OR LOC RWY 10L, AMDT 19A... ILS OR LOC RWY 22L, AMDT 7A... ILS OR LOC RWY 27L, AMDT 33... ILS OR LOC RWY 28L, ORIG-B... ILS PRM RWY 10C (CLOSE PARALLEL), AMDT 1A... ILS RWY 10L (SA CAT 1) , AMDT 19A... ILS RWY 10L (CAT II - III), AMDT 19A... ILS RWY 10C (SA CAT I), AMDT 2A... ILS RWY 10C (CAT II - III), AMDT 2A... ILS RWY 28L (SA CAT I), ORIG-B... ILS RWY 28L (CAT II - III), ORIG-B... ILS PRM RWY 10C (SA CAT I), AMDT 1A... ILS PRM RWY 10C (CAT II - III), AMDT 1A... ALTERNATE MINIMUMS NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, CGT VORTAC UNMONITORED.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/8921 ORD IAP CHICAGO O&apos;HARE INTL, CHICAGO, IL. ILS OR LOC RWY 10C, AMDT 2A... ILS OR LOC RWY 10L, AMDT 19A... ILS OR LOC RWY 22L, AMDT 7A... ILS OR LOC RWY 27L, AMDT 33... ILS OR LOC RWY 28L, ORIG-B... ILS PRM RWY 10C (CLOSE PARALLEL), AMDT 1A... ILS RWY 10L (SA CAT 1) , AMDT 19A... ILS RWY 10L (CAT II - III), AMDT 19A... ILS RWY 10C (SA CAT I), AMDT 2A... ILS RWY 10C (CAT II - III), AMDT 2A... ILS RWY 28L (SA CAT I), ORIG-B... ILS RWY 28L (CAT II - III), ORIG-B... ILS PRM RWY 10C (SA CAT I), AMDT 1A... ILS PRM RWY 10C (CAT II - III), AMDT 1A... ALTERNATE MINIMUMS NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, CGT VORTAC UNMONITORED. 2611190321-2611302300EST"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A4148/26 NOTAMN Q) KZAU/QPICH/I/NBO/A/000/999/4158N08754W005 A) KORD B) 2611190321 C) 2611302300 E) IAP CHICAGO O&apos;HARE INTL, CHICAGO, IL. ILS OR LOC RWY 10C, AMDT 2A... ILS OR LOC RWY 10L, AMDT 19A... ILS OR LOC RWY 22L, AMDT 7A... ILS OR LOC RWY 27L, AMDT 33... ILS OR LOC RWY 28L, ORIG-B... ILS PRM RWY 10C (CLOSE PARALLEL), AMDT 1A... ILS RWY 10L (SA CAT 1) , AMDT 19A... ILS RWY 10L (CAT II - III), AMDT 19A... ILS RWY 10C (SA CAT I), AMDT 2A... ILS RWY 10C (CAT II - III), AMDT 2A... ILS RWY 28L (SA CAT I), ORIG-B... ILS RWY 28L (CAT II - III), ORIG-B... ILS PRM RWY 10C (SA CAT I), AMDT 1A... ILS PRM RWY 10C (CAT II - III), AMDT 1A... ALTERNATE MINIMUMS NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, CGT VORTAC UNMONITORED."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "3ade10cb1ea4ace5d193ba682bb99ab9059e87de3fbe18804ef96bc16265377c"
+        },
+        {
+          "id": "1795058646521073",
+          "sourceId": "NMS_ID_1795058646521073",
+          "classification": "INTL",
+          "number": "4148",
+          "series": "A",
+          "year": "2026",
+          "locations": [
+            "ORD"
+          ],
+          "icaoLocations": [
+            "KORD"
+          ],
+          "accountability": "KORD",
+          "issuedAt": 1795058640000,
+          "updatedAt": 1795058640000,
+          "sourceUpdatedAt": "2026-11-19T03:24:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795058460000,
+          "endsAt": 1796079600000,
+          "effectiveStart": "202611190321",
+          "effectiveEnd": "202611302300",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "IAP CHICAGO O&amp;apos;HARE INTL, CHICAGO, IL. ILS OR LOC RWY 10C, AMDT 2A... ILS OR LOC RWY 10L, AMDT 19A... ILS OR LOC RWY 22L, AMDT 7A... ILS OR LOC RWY 27L, AMDT 33... ILS OR LOC RWY 28L, ORIG-B... ILS PRM RWY 10C (CLOSE PARALLEL), AMDT 1A... ILS RWY 10L (SA CAT 1) , AMDT 19A... ILS RWY 10L (CAT II - III), AMDT 19A... ILS RWY 10C (SA CAT I), AMDT 2A... ILS RWY 10C (CAT II - III), AMDT 2A... ILS RWY 28L (SA CAT I), ORIG-B... ILS RWY 28L (CAT II - III), ORIG-B... ILS PRM RWY 10C (SA CAT I), AMDT 1A... ILS PRM RWY 10C (CAT II - III), AMDT 1A... ALTERNATE MINIMUMS NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, CGT VORTAC UNMONITORED.",
+          "translations": [
+            {
+              "type": "OTHER:ICAO",
+              "text": "<pre>\nA4148/26 NOTAMN\nQ) KZAU/QPICH/I/NBO/A/000/999/4158N08754W005\nA) KORD\nB) 2611190321\nC) 2611302300\nE) IAP CHICAGO O&apos;HARE INTL, CHICAGO, IL. ILS OR LOC RWY 10C, AMDT 2A... ILS OR LOC RWY 10L, AMDT 19A... ILS OR LOC RWY 22L, AMDT 7A... ILS OR LOC RWY 27L, AMDT 33... ILS OR LOC RWY 28L, ORIG-B... ILS PRM RWY 10C (CLOSE PARALLEL), AMDT 1A... ILS RWY 10L (SA CAT 1) , AMDT 19A... ILS RWY 10L (CAT II - III), AMDT 19A... ILS RWY 10C (SA CAT I), AMDT 2A... ILS RWY 10C (CAT II - III), AMDT 2A... ILS RWY 28L (SA CAT I), ORIG-B... ILS RWY 28L (CAT II - III), ORIG-B... ILS PRM RWY 10C (SA CAT I), AMDT 1A... ILS PRM RWY 10C (CAT II - III), AMDT 1A... ALTERNATE MINIMUMS NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, CGT VORTAC UNMONITORED.\n</pre>"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "76955c403400e5f116b87790a8f7efe961136432d9ea96a95d9f62de5a8cbf4f"
+        }
+      ]
+    },
+    {
+      "id": "9843359564975926",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795027996479,
+        "lastSeenAt": 1795062483254,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "CKH"
+      ],
+      "icaoLocations": [
+        "KCKH",
+        "PHNL"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "9843359564975926",
+          "sourceId": "NMS_ID_9843359564975926",
+          "classification": "DOMESTIC",
+          "number": "323",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "CKH"
+          ],
+          "icaoLocations": [
+            "KCKH"
+          ],
+          "accountability": "HNL",
+          "issuedAt": 1795027620000,
+          "updatedAt": 1795027740000,
+          "sourceUpdatedAt": "2026-11-18T18:49:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795111200000,
+          "endsAt": 1795129200000,
+          "effectiveStart": "202611191800",
+          "effectiveEnd": "202611192300",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "NAV VOR U/S",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!HNL 11/323 CKH NAV VOR U/S 2611191800-2611192300"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "11/323 NOTAMN \r\nQ)PHZH//IV/BO/AE/000/999/2115N15742W025 \r\nA) CKH \r\nB) 2611191800 \r\nC) 2611192300 \r\nE) VOR U/S"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "ea62c7fed3ea76474e49d36061d2e9a2ff8f9de40ff282310bdec84dc158dad6"
+        },
+        {
+          "id": "9843359564975926",
+          "sourceId": "NMS_ID_9843359564975926",
+          "classification": "DOMESTIC",
+          "number": "323",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "CKH"
+          ],
+          "icaoLocations": [
+            "PHNL"
+          ],
+          "accountability": "HNL",
+          "issuedAt": 1795027740000,
+          "updatedAt": 1795027740000,
+          "sourceUpdatedAt": "2026-11-18T18:49:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795111200000,
+          "endsAt": 1795129200000,
+          "effectiveStart": "202611191800",
+          "effectiveEnd": "202611192300",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "NAV VOR U/S",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!HNL 11/323 CKH NAV VOR U/S 2611191800-2611192300"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A5357/26 NOTAMN Q) PHZH/QNVAS////000/999/2115N15742W005 A) PHNL B) 2611191800 C) 2611192300 E) CKH NAV VOR U/S"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "ffd3a4487fb02967880dedc3e7192212fbd74ddbd391aceb3702e241f40333e8"
+        }
+      ]
+    }
+  ]
+}

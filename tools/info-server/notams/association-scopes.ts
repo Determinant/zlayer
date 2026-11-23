@@ -12,7 +12,7 @@ type ScopeFailure = 'source-id-mismatch' | 'lifecycle-unproven' | 'filing-locati
   'icao-rendering-or-body-unproven' | 'fir-mismatch' | 'icao-identity-or-interval-mismatch' |
   'schedule-mismatch' | 'icao-content-mismatch' | 'station-prefix-missing' |
   'local-syntax-unsupported' | 'local-identity-or-interval-mismatch' | 'local-body-mismatch' | 'local-content-mismatch';
-type SuppliedScopes = { station: string; fir: string; codes: string[] };
+type SuppliedScopes = { station: string; associated: string; codes: string[] };
 export type NotamScopeComparison =
   | { outcome: 'proved'; witness: 'domestic' | 'icao'; scopes: string[] }
   | { outcome: 'unproven'; attempts: { witness: 'supplied-scopes' | 'domestic' | 'icao'; reason: ScopeFailure }[] };
@@ -35,15 +35,15 @@ function scopeNotice(previous: NotamRecord, next: NotamRecord): LocalEvidence | 
     ...retained.translations.filter(t => t.type === 'LOCAL_FORMAT')] });
 }
 
-function conversionMatches(record: NotamRecord, notice: IcaoNotice, native: LocalEvidence['notice'], station: string, fir: string): boolean {
+function conversionMatches(record: NotamRecord, notice: IcaoNotice, native: LocalEvidence['notice'], station: string, associated: string): boolean {
   const domestic = domesticNoticeNumber(notice.identity);
   const identity = domestic !== undefined ? domestic === domesticNoticeNumber(native.number)
     : /^[A-Z]\d{4}\/\d{2}$/.test(notice.identity) && /^\d{4}$/.test(record.year) && notice.identity.endsWith(`/${record.year.slice(-2)}`);
   const body = noticeRepresentation(record.text)?.text;
-  // Q identifies the FIR; A can name the filing station, its supplied prefixed
-  // lookup, or that FIR. A compatible native body grants no lifecycle authority.
-  return identity && notice.change === 'N' && !notice.reference && notice.q[0] === fir && notice.locations.length === 1 &&
-    [station, `K${station}`, fir].includes(notice.locations[0]!) && noticeIntervalMatches(record, notice, true) &&
+  // The caller checks the common Q FIR and witnesses the supplied association
+  // independently. A compatible native body grants no lifecycle authority.
+  return identity && notice.change === 'N' && !notice.reference && /^[A-Z]{4}$/.test(notice.q[0]!) && notice.locations.length === 1 &&
+    [station, `K${station}`, associated].includes(notice.locations[0]!) && noticeIntervalMatches(record, notice, true) &&
     equalNotamSchedules(parseNotamSchedule(record.schedule), parseNotamSchedule(notice.schedule)) &&
     !notice.lower && !notice.upper && body !== undefined && convertedBodyMatches(body, notice.body, station);
 }
@@ -61,12 +61,12 @@ function suppliedScopes(previous: NotamRecord, next: NotamRecord): SuppliedScope
   // Preserve only codes actually supplied by the source. A K-prefixed filing
   // lookup has the existing three-letter station profile; never invent it.
   const stationCodes = [station, ...(/^[A-Y][A-Z]{2}$/.test(station) ? [`K${station}`] : [])];
-  const regions = codes.filter(code => !stationCodes.includes(code));
+  const associations = codes.filter(code => !stationCodes.includes(code));
   // The published contract retains two original scope sets. Additional supplied
   // memberships remain a bounded issue; never discard one to fit that contract.
   if (codes.length > 2) return 'scope-count-limit';
-  if (codes.length !== 2 || regions.length !== 1 || !/^[A-Z]{4}$/.test(regions[0]!)) return 'scope-roles-unproven';
-  return { station, fir: regions[0]!, codes };
+  if (codes.length !== 2 || associations.length !== 1 || !/^[A-Z]{4}$/.test(associations[0]!)) return 'scope-roles-unproven';
+  return { station, associated: associations[0]!, codes };
 }
 
 /** Native numbering binds domestic records even when the ICAO conversion has
@@ -75,17 +75,24 @@ function domesticScopes(previous: NotamRecord, next: NotamRecord, scopes: Suppli
   if (previous.classification !== 'DOMESTIC' || next.classification !== 'DOMESTIC' ||
     previous.series || next.series || previous.year !== next.year || (previous.year && !/^\d{4}$/.test(previous.year)) ||
     !/^[A-Y][A-Z]{2}$/.test(previous.locations[0] ?? '')) return 'domestic-profile-unproven';
-  const { station, fir } = scopes;
+  const { station, associated } = scopes;
   const native = scopeNotice(previous, next);
   if (!native) return 'native-evidence-unproven';
-  let witnessed = false;
+  let witnessed = false, fir: string | undefined;
   for (const record of [previous, next]) for (const translation of record.translations) {
     if (translation.type === 'LOCAL_FORMAT') continue; // Complete shared native evidence checked above.
     if (translation.type !== 'OTHER:ICAO') return 'translation-type-unsupported';
     const parsed = parseIcaoNotice(translation.text);
     if (parsed.ok) {
-      if (!conversionMatches(record, parsed.value, native.notice, station, fir)) return 'native-conversion-unproven';
-      witnessed = true;
+      const notice = parsed.value;
+      if (!conversionMatches(record, notice, native.notice, station, associated) ||
+        fir !== undefined && fir !== notice.q[0]) return 'native-conversion-unproven';
+      fir = notice.q[0];
+      // A complete native notice may be distributed under its filing station
+      // and an explicitly named airport, as well as under its FIR. Preserve
+      // supplied query memberships, never infer that the codes are aliases.
+      witnessed ||= fir === associated || notice.locations[0] === associated &&
+        /^[A-Z]\d{4}\/\d{2}$/.test(notice.identity) && notice.body.startsWith(`${station} `);
       continue;
     }
     // Observed legacy domestic conversion: NOTAMR lacks its reference. It
@@ -94,9 +101,11 @@ function domesticScopes(previous: NotamRecord, next: NotamRecord, scopes: Suppli
     const body = noticeRepresentation(record.text)?.text;
     const view = noticeRepresentation(translation.text, true)?.text;
     const legacy = view && /^(\d{2}\/\d{3}) NOTAMR Q\) ?([A-Z]{3})\/\/IV\/BO\/AE\/000\/999\/\d{4}[NS]\d{5}[EW]\d{3} A\) ([A-Z]{3}) B\) (\d{10}) C\) (\d{10}(?:EST)?|PERM) E\) (.+)$/.exec(view);
-    if (!legacy || domesticNoticeNumber(legacy[1]!) !== domesticNoticeNumber(native.notice.number) || `K${legacy[2]}` !== fir || legacy[3] !== station ||
+    if (!legacy || domesticNoticeNumber(legacy[1]!) !== domesticNoticeNumber(native.notice.number) || `K${legacy[2]}` !== associated ||
+      fir !== undefined && fir !== associated || legacy[3] !== station ||
       legacy[4] !== native.notice.start || legacy[5] !== native.notice.end || !body?.startsWith('NAV ') ||
       legacy[6] !== body.slice(4) || record.schedule) return 'native-conversion-unproven';
+    fir = associated;
   }
   return witnessed ? undefined : 'missing-fir-witness';
 }
@@ -107,7 +116,7 @@ function domesticScopes(previous: NotamRecord, next: NotamRecord, scopes: Suppli
  * rendering must agree. This proof does not depend on the classification label
  * or an assumed K-prefix/FIR spelling. */
 function icaoScopes(previous: NotamRecord, next: NotamRecord, scopes: SuppliedScopes): ScopeFailure | undefined {
-  const { station, fir } = scopes;
+  const { station, associated: fir } = scopes;
   const retained = [previous, next].find(record => record.sourceIcaoLocations &&
     record.translations.some(t => t.type === 'OTHER:ICAO'));
   let key: string | undefined, localKey: string | undefined;

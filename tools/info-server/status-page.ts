@@ -98,7 +98,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('base6
 const pageVersion = hash(style + statusRefreshScript);
 export const statusPagePolicy = `default-src 'none'; style-src 'sha256-${hash(style)}'; script-src 'sha256-${hash(statusRefreshScript)}'; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`;
 
-export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, now: number, source?: string): string {
+export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, now: number): string {
   const kind = !readiness.ready ? 'bad' : readiness.warnings.length ? 'warn' : 'good';
   const title = !readiness.ready ? 'Needs attention' : readiness.warnings.length ? 'Ready with warnings' : 'Healthy';
   const problems = [...readiness.problems, ...readiness.warnings];
@@ -121,7 +121,6 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
       <td class="${color}">${state}</td><td class="ui-meta" title="${escape(formatTimestamp(value.checkedAt, { now }))}">${escape(checked)}</td></tr>`;
   }).join('');
   const conflicts = notams.enabled ? `${blocking} blocking NOTAM issues${metadata ? ` · ${metadata} metadata ${metadata === 1 ? 'discrepancy' : 'discrepancies'}` : ''}${historical ? ` · ${historical} historical issues` : ''}` : 'NOTAM collection disabled';
-  const sourceLink = source && /^https?:\/\//.test(source) ? `<a href="${escape(source)}">Source code</a>` : '';
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title} | ZLayer</title><style>${style}</style></head>
@@ -130,6 +129,6 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
 <main id="snapshot" data-info-status="1" data-info-version="${pageVersion}"><section class="summary" aria-label="Overall status"><h2 class="ui-panel-title ${kind}">${title}</h2>
 <p class="ui-meta">${conflicts}</p></section><table class="ui-data-table" aria-label="Source status"><thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Checked</th></tr></thead>
 <tbody>${rows}${!notams.enabled ? '<tr><th scope="row">NOTAMs</th><td class="ui-meta">Disabled</td><td class="ui-meta">—</td></tr>' : ''}</tbody></table></main>
-<footer id="updated" class="ui-meta"><div>Updated ${formatTimestamp(now, { now })}<br>Refreshes every 30 seconds</div>${sourceLink}</footer>
+<footer id="updated" class="ui-meta"><div>Updated ${formatTimestamp(now, { now })}<br>Refreshes every 30 seconds</div></footer>
 <script data-cfasync="false">${statusRefreshScript}</script></body></html>`;
 }

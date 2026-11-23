@@ -1,0 +1,10 @@
+{
+  "source": "https://aviationweather.gov/api/data/progchart",
+  "capturedAt": "2026-11-11T03:31:00Z",
+  "beforeCheckedAt": "2026-11-10T19:53:50.691Z",
+  "beforeOrigin": "sourceCatalog retained by production forecast publication",
+  "sha256": {
+    "before.json": "c45900e5f01fa530267c04e34b3fbe7de3b8e1d5fd5b2745340cfd11a0c14415",
+    "after.json": "7d1a3f0ce3c1bd21964c8684d8e14d71e6e220ef7819498779d31fd1131ecb65"
+  }
+}

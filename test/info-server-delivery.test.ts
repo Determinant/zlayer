@@ -62,7 +62,7 @@ test('cached reports share saved gzip across readers, HEAD and restart, and repa
   let calls = 0, compressions = 0, revision = 1;
   const options = { directory, startUpdates: false, spacing: 0, fetch: async () => {
     calls++; return Response.json({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] },
-      properties: { revision, text: 'weather'.repeat(100_000) } }] });
+      properties: { id: 'KSFO', revision, text: 'weather'.repeat(100_000) } }] });
   } };
   let app = await createInfoServer(options);
   const hook = createHook({ init(_id, type) { if (type === 'ZLIB') compressions++; } });
@@ -102,7 +102,7 @@ test('optional persistence failure still shares one acquisition and compression 
   const gate = new Promise<void>(resolve => { finish = resolve; });
   const app = await createInfoServer({ directory, maxBytes: 8, startUpdates: false, spacing: 0, fetch: async () => {
     calls++; await gate; return Response.json({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] },
-      properties: { text: 'weather'.repeat(1000) } }] });
+      properties: { id: 'KSFO', text: 'weather'.repeat(1000) } }] });
   } });
   const hook = createHook({ init(_id, type) { if (type === 'ZLIB') compressions++; } });
   try {
@@ -124,7 +124,7 @@ for (const delayed of ['persistence', 'open', 'encoding']) test(`HTTP rejects re
   let now = Date.now();
   const app = await createInfoServer({ directory, maxBytes: delayed === 'encoding' ? 8 : 1024 * 1024,
     startUpdates: false, spacing: 0, now: () => now, fetch: async () => Response.json({ type: 'FeatureCollection',
-      features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] }, properties: { text: 'weather'.repeat(1000) } }] }) });
+      features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] }, properties: { id: 'KSFO', text: 'weather'.repeat(1000) } }] }) });
   const advance = () => { now += resourceFor(path).ttl; };
   const hook = createHook({ init(_id, type) { if (delayed === 'encoding' && type === 'ZLIB') advance(); } });
   try {

@@ -6,6 +6,8 @@ The map and installed PWA start at `/`. `/about/` is a separate public product p
 for visitors evaluating ZLayer and for search/AI retrieval. The existing compact
 About dialog stays in Settings; **Features and getting started** opens the public
 page in another tab. It does not replace the dialog or interrupt the workspace.
+The dialog links to the GitHub repository; it does not offer a release archive
+from the retired `/source/` endpoint.
 
 ## Content and build
 

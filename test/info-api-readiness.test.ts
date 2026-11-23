@@ -157,6 +157,49 @@ test('deployment readiness requires current weather as well as authenticated sav
     });
     await checkInfoApi('https://info.test'); assert.equal(canonical, true);
   });
+  await t.test('reviewed MRMS distribution gaps preserve exact artifacts and never waive other readiness failures', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW }); let change = '';
+    const stale = radarFixture(WEATHER_NOW - 20 * MINUTE); stale.catalog.checkedAt = WEATHER_NOW;
+    const national = stale.catalog.files.find(file => file.site === 'CONUS')!;
+    const baseline = { observedAt: national.observedAt, source: national.source,
+      sourceHash: national.sourceHash, artifactSha256: national.sha256 };
+    const options = { retainedFailures: { mrmsGap: baseline } };
+    t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+      const url = new URL(String(input)), path = url.pathname + url.search;
+      const artifact = /\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
+      const staleFile = stale.files.get(path.replace('/api/weather/radar/', ''));
+      const saved = responses.get(path) ?? (staleFile ? { body: staleFile, headers: {} }
+        : artifact ? { body: Buffer.from('prepared grid'), headers: { 'x-weather-artifact': artifact[1]! } } : undefined);
+      assert.ok(saved, path); let body = saved.body;
+      if (change !== 'recovered' && path === '/api/weather/healthz') {
+        const health = JSON.parse(body.toString());
+        health.radar = { ready: true, checkedAt: WEATHER_NOW, observedAt: national.observedAt,
+          error: change === 'different-error' ? 'decode failure' : 'Error: No current MRMS composite' };
+        Object.assign(health.readiness.sources.radar, { fresh: false, checkedAt: WEATHER_NOW });
+        if (change === 'stale-check') health.readiness.sources.radar.checkedAt -= 16 * MINUTE;
+        if (change === 'unavailable') health.readiness.sources.radar.available = false;
+        if (change === 'different-time') health.radar.observedAt -= MINUTE;
+        if (change === 'forecast') health.readiness.sources.winds.fresh = false;
+        body = Buffer.from(JSON.stringify(health));
+      } else if (change !== 'recovered' && path === '/api/weather/radar/latest.json') {
+        const catalog = structuredClone(stale.catalog);
+        if (change === 'different-source') catalog.files[0]!.sourceHash = 'b'.repeat(64);
+        body = Buffer.from(JSON.stringify(catalog));
+      } else if (change === 'corrupt-file' && staleFile) body = Buffer.from('changed');
+      return new Response(Uint8Array.from(body), { status: /^\/api\/notams\/(airports|navaids|regions)/.test(path) ? 503 : 200,
+        headers: { ...saved.headers, 'cache-control': 'no-store', 'x-weather-sha256': digest(body) } });
+    });
+    await assert.rejects(checkInfoApi('https://info.test'), /radar: stale/);
+    assert.deepEqual((await checkInfoApi('https://info.test', 'disabled', options)).warnings,
+      [`radar:retained-mrms-gap:${national.observedAt}`]);
+    for (change of ['different-error', 'different-time', 'different-source', 'stale-check', 'unavailable', 'forecast', 'corrupt-file'])
+      await assert.rejects(checkInfoApi('https://info.test', 'disabled', options), change);
+    change = '';
+    for (const mrmsGap of [{ ...baseline, artifactSha256: 'c'.repeat(64) }, { ...baseline, source: 'https://example.invalid/radar' }])
+      await assert.rejects(checkInfoApi('https://info.test', 'disabled', { retainedFailures: { mrmsGap } }));
+    change = 'recovered';
+    assert.deepEqual((await checkInfoApi('https://info.test', 'disabled', options)).warnings, []);
+  });
   await t.test('reviewed G-AIRMET geometry is pinned to exact source bytes and cannot waive freshness or other failures', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW }); let change = '';
     const issue = { id: 'gairmet:issue:abc123', issuer: 'SIERRA', identifier: '1E', reason: 'invalid-geometry',

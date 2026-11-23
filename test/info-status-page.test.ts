@@ -54,8 +54,9 @@ test('status HTML escapes source messages and uses a policy matching its static 
   const value = readiness();
   value.ready = false;
   value.problems.push({ product: 'clouds', reason: '<script>alert("source")</script>', severity: 'error' });
-  const html = renderStatusPage(value, { ...notamSnapshot().feed, enabled: false }, NOTAM_NOW, 'javascript:alert(1)');
+  const html = renderStatusPage(value, { ...notamSnapshot().feed, enabled: false }, NOTAM_NOW);
   assert.doesNotMatch(html, /<script>alert|href="javascript:/);
+  assert.doesNotMatch(html, /Source code|\/source\//);
   assert.match(html, /&lt;script&gt;alert\(&quot;source&quot;\)/);
   assert.match(html, /NOTAM collection disabled/);
   assert.match(html, />Disabled<\/td>/);
@@ -77,6 +78,7 @@ test('status HTTP reads are local, uncached, and support HEAD without changing h
   const address = app.server.address(); assert.ok(address && typeof address === 'object');
   const origin = `http://127.0.0.1:${address.port}`;
   const before = await (await fetch(origin + '/api/weather/healthz')).json();
+  assert.equal('source' in before, false);
   for (const method of ['GET', 'HEAD']) {
     const response = await fetch(origin + '/api/weather/healthz', { method, headers: { Accept: 'text/html' } });
     assert.equal(response.status, 200);
@@ -84,6 +86,7 @@ test('status HTTP reads are local, uncached, and support HEAD without changing h
     assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
     assert.equal(response.headers.get('content-security-policy'), statusPagePolicy);
     assert.equal(response.headers.get('vary'), 'Accept');
+    assert.equal(response.headers.has('link'), false);
     const body = await response.text();
     if (method === 'HEAD') assert.equal(body, '');
     else { assert.match(body, /Needs attention/); assert.match(body, /Clouds/); assert.match(body, /NOTAM collection disabled/); }
@@ -91,6 +94,7 @@ test('status HTTP reads are local, uncached, and support HEAD without changing h
   assert.equal((await fetch(origin + '/api/weather/healthz', { method: 'POST' })).status, 405);
   const raw = await fetch(origin + '/api/weather/healthz?format=json', { headers: { Accept: 'text/html' } });
   assert.equal(raw.headers.get('content-type'), 'application/json');
+  assert.equal(raw.headers.has('link'), false);
   assert.deepEqual((await raw.json()).readiness, before.readiness);
   const after = await (await fetch(origin + '/api/weather/healthz')).json();
   assert.deepEqual(after.readiness, before.readiness);

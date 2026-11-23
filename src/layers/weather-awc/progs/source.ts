@@ -10,11 +10,12 @@ function sourceDocument(text: string): unknown {
 export const SURFACE_CATALOG = 'https://aviationweather.gov/api/data/progchart';
 const HOUR = 3600_000;
 export type SurfaceChart = { file: string; referenceTime: number; validTime: number; forecastHour: number; source: string };
-/** Compare validated, time-ordered catalogs before acquiring their chart files.
- * Mixed cycles and same-cycle corrections remain eligible. */
+/** AWC publishes short/medium-range products on independent schedules. Coverage
+ * can contract without a rollback; compare the leading stop and shared cycles,
+ * never use the farthest forecast as a catalog revision. */
 export function isOlderSurfaceCatalog(next: readonly Pick<SurfaceChart, 'validTime' | 'referenceTime'>[],
   previous: readonly Pick<SurfaceChart, 'validTime' | 'referenceTime'>[]): boolean {
-  return !!previous.length && (next[0]!.validTime < previous[0]!.validTime || next.at(-1)!.validTime < previous.at(-1)!.validTime ||
+  return !!previous.length && (next[0]!.validTime < previous[0]!.validTime ||
     next.some(frame => previous.some(old => old.validTime === frame.validTime && old.referenceTime > frame.referenceTime)));
 }
 function referenceTime(text: string): number {

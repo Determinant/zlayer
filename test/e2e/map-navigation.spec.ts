@@ -101,6 +101,11 @@ test('track up centers each fresh fix, preserves zoom, and stops following in no
   await page.setViewportSize({ width: 320, height: 568 });
   const controls = page.getByRole('group', { name: 'Map navigation', exact: true });
   await expect(controls.getByRole('button')).toHaveCount(4);
+  const resume = controls.getByRole('button', { name: 'Resume track up', exact: true });
+  const resumeBox = (await resume.boundingBox())!;
+  expect(resumeBox.width).toBe(44);
+  expect(resumeBox.height).toBe(44);
+  await expect(resume).toHaveAttribute('title', /Resume following/);
   const controlBox = (await controls.boundingBox())!;
   const layerBox = (await page.getByRole('button', { name: 'Open map layers', exact: true }).boundingBox())!;
   expect(controlBox.x).toBeGreaterThanOrEqual(0);

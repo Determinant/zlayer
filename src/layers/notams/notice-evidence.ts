@@ -112,6 +112,7 @@ export type IcaoEvidence = {
   recordBound: boolean;
   bodyAnnotation: boolean;
   translationAnnotation: boolean;
+  bodyEntityLayer: boolean;
 };
 // Retain compact comparison contents, never the national dataset's token graph.
 const icaoCache = new WeakMap<NotamRecord, IcaoEvidence | null>();
@@ -173,8 +174,12 @@ export function icaoEvidence(record: NotamRecord, textKind: 'rendered' | 'aixm' 
   if (!view) return;
   const distribution = record.classification === 'INTL' && record.lifecycle === 'active' && record.changeType === 'N';
   const primary = distribution ? distributionContent(view) : { text: view.text, annotated: false };
+  // Some AIXM bodies carry one extra XML-escaping layer relative to their own
+  // complete ICAO rendering. Only that independently bound rendering can witness
+  // the extra layer; the lexer and rendered-text consumers remain single-layer.
+  const nested = textKind === 'aixm' && view.changes.includes('entities') ? noticeRepresentation(view.text) : undefined;
   const notices: IcaoContent[] = [];
-  let recordBound = true, translationAnnotation = false;
+  let recordBound = true, translationAnnotation = false, bodyEntityLayer = false;
   for (const { text } of translations) {
     const view = noticeRepresentation(text, true);
     if (!view) return;
@@ -182,12 +187,21 @@ export function icaoEvidence(record: NotamRecord, textKind: 'rendered' | 'aixm' 
     const parsed = parseIcaoNotice(rendering.source);
     if (!parsed.ok || parsed.value.change !== 'N') return;
     if (!matchesIcaoBody(primary.text, parsed.value, 32) &&
-      !(textKind === 'aixm' && primary.text === parsed.value.body)) return;
+      !(textKind === 'aixm' && primary.text === parsed.value.body)) {
+      const supplied = parseNotamSchedule(record.schedule), schedule = parseNotamSchedule(parsed.value.schedule);
+      // Missing hours can fit the complete D witness; the ordinary schedule
+      // comparator still must reconcile all observations before publication.
+      if (!nested?.changes.includes('entities') || record.translations.some(t => t.type !== 'LOCAL_FORMAT' && t.type !== 'OTHER:ICAO') ||
+        !bindsIcaoIdentityAndInterval(record, parsed.value) ||
+        !(equalNotamSchedules(supplied, schedule) || schedule.kind === 'weekly' && notamScheduleFits(supplied, schedule)) ||
+        !(nested.text === parsed.value.body || matchesIcaoBody(nested.text, parsed.value))) return;
+      bodyEntityLayer = true;
+    }
     const { representation: _representation, segments: _segments, ...content } = parsed.value;
     recordBound &&= bindsIcaoRecord(record, content);
     translationAnnotation ||= rendering.annotated;
     notices.push(content);
   }
-  const evidence = { notices, recordBound, bodyAnnotation: primary.annotated, translationAnnotation };
+  const evidence = { notices, recordBound, bodyAnnotation: primary.annotated, translationAnnotation, bodyEntityLayer };
   cache.set(record, evidence); return evidence;
 }

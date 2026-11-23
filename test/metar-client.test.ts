@@ -81,6 +81,7 @@ test('fetches only requested stations, caches overlaps and empty results, and re
   const client = new MetarClient(endpoint, {
     now: () => now,
     fetch: async (input) => {
+      assert.equal(new URL(String(input)).searchParams.has('hours'), false, 'map colors need latest reports, not history');
       requested.push(ids(input));
       return response(...ids(input).filter((id) => id !== 'KEMPTY').map((id) => report(id)));
     },

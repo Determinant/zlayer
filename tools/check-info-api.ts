@@ -16,6 +16,7 @@ export type RetainedInfoFailures = {
   staleAnalysisAt?: number;
   missingAnalysis?: { analysisTime: number; analysisCheckedAt: number; coverageCheckedAt: number };
   reconciliation?: { fullSyncAt: number; attemptedAt: number; at: number; code: 'parse-failed' | 'parse-timeout' };
+  mrmsGap?: { observedAt: number; source: string; sourceHash: string; artifactSha256: string };
 };
 
 /** Readiness includes saved artifacts and the optional NOTAM feed, not just liveness. */
@@ -25,7 +26,7 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   const notices: string[] = [];
   const retained = options.retainedFailures;
   if (retained !== undefined) {
-    assert.ok(isRecord(retained) && Object.keys(retained).every(key => ['staleAnalysisAt', 'missingAnalysis', 'reconciliation', 'gairmetGeometry'].includes(key)), 'Invalid retained failures');
+    assert.ok(isRecord(retained) && Object.keys(retained).every(key => ['staleAnalysisAt', 'missingAnalysis', 'reconciliation', 'gairmetGeometry', 'mrmsGap'].includes(key)), 'Invalid retained failures');
     const geometry = retained.gairmetGeometry;
     assert.ok(geometry === undefined || isRecord(geometry) && Object.keys(geometry).join(',') === 'issues' &&
       Array.isArray(geometry.issues) && geometry.issues.length > 0 && geometry.issues.length <= 5 &&
@@ -34,6 +35,14 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
         typeof issue.sourceFeatureSha256 === 'string' && /^[a-f0-9]{64}$/.test(issue.sourceFeatureSha256)) &&
       new Set(geometry.issues.map(issue => issue.id)).size === geometry.issues.length, 'Invalid G-AIRMET geometry baseline');
     const past = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= Date.now();
+    const mrms = retained.mrmsGap;
+    if (mrms !== undefined) {
+      assert.ok(isRecord(mrms) && Object.keys(mrms).sort().join(',') === 'artifactSha256,observedAt,source,sourceHash' &&
+        past(mrms.observedAt) && mrms.observedAt % 1000 === 0 &&
+        [mrms.sourceHash, mrms.artifactSha256].every(hash => typeof hash === 'string' && /^[a-f0-9]{64}$/.test(hash)), 'Invalid MRMS gap baseline');
+      const stamp = new Date(mrms.observedAt).toISOString().replace(/[-:]/g, ''), day = stamp.slice(0, 8);
+      assert.equal(mrms.source, `https://noaa-mrms-pds.s3.amazonaws.com/CONUS/MergedReflectivityQCComposite_00.50/${day}/MRMS_MergedReflectivityQCComposite_00.50_${day}-${stamp.slice(9, 15)}.grib2.gz`, 'Invalid MRMS source identity');
+    }
     assert.ok(retained.staleAnalysisAt === undefined || past(retained.staleAnalysisAt), 'Invalid retained analysis time');
     const missing = retained.missingAnalysis;
     assert.ok(missing === undefined || isRecord(missing) && Object.keys(missing).sort().join(',') === 'analysisCheckedAt,analysisTime,coverageCheckedAt' &&
@@ -92,6 +101,9 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     for (const [name, state] of Object.entries(group)) assert.ok(isRecord(state) && state.ready === true, `${name}: not ready`);
   }
   assert.ok(isRecord(health.readiness) && isRecord(health.readiness.sources), 'Weather readiness status missing');
+  const retainedMrms = retained?.mrmsGap && isRecord(health.radar) &&
+    health.radar.observedAt === retained.mrmsGap.observedAt && health.radar.error === 'Error: No current MRMS composite' &&
+    isRecord(health.readiness.sources.radar) && health.readiness.sources.radar.fresh === false;
   const missingAnalysis = (name: string): number | undefined => {
     const missing = retained?.missingAnalysis;
     if (!missing || !['progs.analysis', 'progs.coverage'].includes(name)) return undefined;
@@ -107,6 +119,12 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     const state: unknown = health.readiness.sources[name];
     assert.ok(isRecord(state), `${name}: readiness status missing`);
     assert.equal(state.available, true, `${name}: unavailable`);
+    if (name === 'radar' && retainedMrms) {
+      fresh(state.checkedAt as number, RADAR_MAX_AGE, 'Radar source check', 0);
+      fresh(retained!.mrmsGap!.observedAt, 2 * 3600_000, 'Retained MRMS observation', 0);
+      assert.ok(state.error === null || state.error === 'Error: No current MRMS composite', 'MRMS source failure changed');
+      continue;
+    }
     const analysisTime = name === 'progs.analysis' && isRecord(health.progs.analysis) && Array.isArray(health.progs.analysis.validTimes)
       ? health.progs.analysis.validTimes[0] : name === 'progs.coverage' && isRecord(health.progsCoverage) ? health.progsCoverage.analysisTime : undefined;
     if (missingAnalysis(name) !== undefined) {
@@ -161,7 +179,12 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   const radar = (await read('/api/weather/radar/latest.json')).json(); assert.ok(isRadarCatalog(radar));
   fresh(radar.checkedAt, RADAR_MAX_AGE, 'Radar source check');
   const national = radar.files.find(f => f.site === 'CONUS'); assert.ok(national, 'National radar is missing');
-  fresh(national.observedAt, RADAR_MAX_AGE, 'National radar observation', 0);
+  if (retainedMrms) {
+    const { observedAt, source, sourceHash, artifactSha256 } = retained!.mrmsGap!;
+    assert.deepEqual({ observedAt: national.observedAt, source: national.source, sourceHash: national.sourceHash,
+      artifactSha256: national.sha256 }, { observedAt, source, sourceHash, artifactSha256 }, 'Retained MRMS artifact changed');
+    warnings.push(`radar:retained-mrms-gap:${observedAt}`);
+  } else fresh(national.observedAt, RADAR_MAX_AGE, 'National radar observation', 0);
   assert.ok(isRadarContours((await file('/api/weather/radar/', national)).json()));
   const motion = (await read('/api/weather/radar/motion/latest.json')).json(); assert.ok(isRadarMotionCatalog(motion));
   fresh(motion.checkedAt, RADAR_MAX_AGE, 'Storm motion source check');

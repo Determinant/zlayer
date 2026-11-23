@@ -1,7 +1,6 @@
 import { normalizeIdentifier } from '@zlayer/domain';
 
 export const METAR_STATIONS_PER_REQUEST = 100;
-export const METAR_LOOKBACK_HOURS = 2;
 
 export function stationIdBatches(
   stationIds: readonly string[],

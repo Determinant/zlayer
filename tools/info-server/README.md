@@ -313,7 +313,21 @@ member counts and a 2,000-record bound; the 400-record rejection threshold remai
 limited to API query results. Unsupported bulk members are retained as explicit issues.
 METAR features and TAF records pass the same shared document guards used by the
 PWA before caching or delivery. Valid source bytes and extra source properties
-are preserved; malformed records reject the complete response.
+are preserved on pass-through queries; malformed records reject the complete response.
+
+Latest METAR station requests (without `hours`) additionally share individual
+station results and in-flight checks across different ID lists. A new viewport
+requests only its unchecked stations from AWC. Successful empty checks also
+participate. The station index retains at most 5,000 entries and 16 MiB of estimated
+UTF-16 report/key weight; it is disposable, process-local and separate from the
+disk response cache. It evicts least recently used entries and rejects expired or
+future check times. Complete responses still use the existing 4 MiB delivery bound,
+32-fill admission, upstream queue, disk cache and shutdown lifetime.
+Merged responses retain every original feature and source property for the
+requested stations; unidentified or unexpected stations fail the response.
+Their `X-Weather-Checked-At` is the oldest contributing source check, including
+empty results, and reuse never extends the 30-second lifetime. History (`hours`),
+area and TAF requests retain their original query path and semantics.
 
 The server discovers the newest complete horizon within six preceding hourly
 cycles. Clouds/winds cover F00–F18; IFI covers F001–F018 at all 60 native altitudes.
@@ -678,9 +692,9 @@ isolated cache and a qualified single owner of source collection. Stop and drain
 the old service before transferring ownership, keeping both NMS and TFR durable
 state and admission journals intact. Never let two processes write one cache or
 collect concurrently using copied production credentials. Verify persisted-format
-compatibility, publish the exact source archive, then switch the release and its
-`INFO_SOURCE_URL` together. Rollback selects compatible previous code and its
-matching source URL while retaining the latest durable state and quota history;
+compatibility, retain private build/source hash receipts, then switch the release.
+Deployment uploads only the compiled bundle and private qualification evidence.
+Rollback selects compatible previous code while retaining the latest durable state and quota history;
 a forensic state backup must not replenish request allowances.
 
 For a separate backend host, install `zlayer-info-tunnel.service` on the HTTPS
@@ -703,9 +717,11 @@ The native-pressure update requires its matching PWA: the pre-native PWA
 requests server-interpolated wind altitude URLs, which this source no longer serves.
 Do not deploy this backend alone under that PWA. Coordinate the frontend/backend
 cutover and tell existing tabs to accept **Update now** for the changed wind API.
-Deploying this service does not publish the frontend. Publish its corresponding
-source archive and set `INFO_SOURCE_URL` to the immutable HTTPS URL; API responses
-offer it with a `Link` header and `/api/weather/healthz` includes the same source link.
+Deploying this service does not publish the frontend or implementation source.
+Keep server implementation revisions private; do not push them to public repositories.
+The API and status page do not advertise source downloads. `INFO_SOURCE_URL` is
+retired and ignored; deployment and rollback remove it from the service environment.
+The web host returns 410 with `Cache-Control: no-store` for `/source` and `/source/*`.
 FAA/chart hosting follows the [deployment guide](../../docs/development/deployment.md).
 
 Process environment (systemd optionally reads `/etc/zlayer-info.env`):
@@ -718,7 +734,6 @@ Process environment (systemd optionally reads `/etc/zlayer-info.env`):
 | `WEATHER_CACHE_MIB` | `8192` (8–1,048,576 MiB), combined source and processed-response payload budget |
 | `WEATHER_CACHE_ENTRIES` | `5000` (1–1,000,000), combined source and processed-response entry limit |
 | `INFO_USER_AGENT` | `ZLayer-info-server/0.1`; operator contact may be appended |
-| `INFO_SOURCE_URL` | Unset locally; deployed releases link their corresponding source archive |
 | `INFO_CORS_ORIGIN` | Unset for same-origin delivery; optionally one exact HTTP(S) origin |
 
 Alternatively build and run the container from the repository root:
@@ -786,7 +801,7 @@ including failure when a supervisor prematurely removes both FAA writer locks.
 
 The shared process now lives in `tools/info-server/`, exports `createInfoServer`,
 and uses `npm run info:serve` / `npm run info:build`. Shared settings use `INFO_HOST`,
-`INFO_PORT`, `INFO_CORS_ORIGIN`, `INFO_SOURCE_URL`, `INFO_USER_AGENT`,
+`INFO_PORT`, `INFO_CORS_ORIGIN`, `INFO_USER_AGENT`,
 `INFO_API_ORIGIN` and `INFO_SSH_TARGET` in place of their former `WEATHER_` names.
 The development proxy also accepts legacy `WEATHER_API_ORIGIN` when
 `INFO_API_ORIGIN` is unset, so an existing dev session keeps its selected backend.
@@ -872,7 +887,7 @@ exact downloaded bytes in private `<WEATHER_CACHE_DIR>/source-failures/` files.
 Rejected surface catalogs, including a catalog missing its analysis member, use
 the same store. Each JSON sidecar records the SHA-256, byte count, source URL,
 request/check times, available response headers, validation phase/rule and release
-source URL. The directory is 0700 and files are 0600; there is no raw HTTP endpoint.
+source URL (null for current private releases; historical values are retained). The directory is 0700 and files are 0600; there is no raw HTTP endpoint.
 At most seven distinct downloads of at most 4 MiB each are retained (28 MiB total,
 separate from cache accounting). Identical URL/bytes/phase deduplicate; writes are
 serialized, queued buffers are bounded to four, and interrupted files are pruned.

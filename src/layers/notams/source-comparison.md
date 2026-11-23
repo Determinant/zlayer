@@ -310,6 +310,24 @@ year/schedule/associations and contradictory third variants. Tests must derive
 expected field ownership from the schema, rather than building every fixture by
 copying the entire rendered E/F/G tail into AIXM `text`.
 
+The [November 19 KORD capture](../../../test/fixtures/notams-encoding-association-2026-11-19.json)
+supplies an additional bounded encoding witness:
+one AIXM body contains `O&amp;apos;HARE`, while its complete ICAO rendering and the
+other observation contain `O&apos;HARE`. In AIXM comparison only, one additional
+recognized XML-reference layer may bind the entire body to its independently
+parsed ICAO E field or complete E-through-G text. The rendering must bind notice
+identity, locations and interval; supplied schedule values must agree or fit its
+complete D field, with ordinary schedule reconciliation still required. Every
+retained ICAO rendering must qualify, and unknown translation types cannot supply
+this proof. Equivalent envelopes report `icao-body-encoding`.
+
+This is not recursive normalization: the lexer, translation parsers and client
+rendered-text evidence still decode once. The rule cannot repeatedly decode bodies
+or normalize nested translations; missing or contrary witnesses remain unresolved.
+Merging selects an observed original body and retains
+every raw translation. Estimated validity uses the existing independent native
+EST witness; the encoding rule cannot select an expiry or refresh source clocks.
+
 ### Numbering-year omissions
 
 `source-year-omission` admits an empty structured year paired with one supplied
@@ -371,7 +389,7 @@ with schedules, counters, padding and lookup scopes.
 `complementary-association-scopes` is a query-membership policy grounded in
 [FAA 7930.2U §8-1-2](https://www.faa.gov/air_traffic/publications/atpubs/notam_html/chap8_section_1.html):
 item A identifies an aerodrome **or FIR**, independently of the affected station.
-The NMS extension exposes supplied station and FIR lookups through the same
+The NMS extension exposes supplied station, FIR and airport lookups through the same
 `icaoLocation` field. The retained [LSU/VIO](../../../test/fixtures/notams-state-2026-10-16.json),
 [FIM](../../../test/fixtures/notams-fim-association-2026-10-22.json) and
 [FRA](../../../test/fixtures/notams-fra-association-2026-10-28.json) examples qualify
@@ -381,17 +399,25 @@ it is not a general location correction or a claim that FAA mandates their union
 Active NOTAMN observations must share one identical primary filing location.
 Each original association set must contain exactly one code. The two supplied codes
 must identify that exact station or its explicitly supplied `K`-prefixed lookup
-for the existing three-letter station profile, plus one four-letter FIR. No code is
-manufactured, and Q must explicitly witness the candidate FIR. Two different
+for the existing three-letter station profile, plus one four-letter association.
+No code is manufactured. The association must be witnessed as a FIR or, under
+the domestic rule below, an explicitly rendered airport. Two different
 FIRs, multiple codes in an original set, more than two supplied scope sets and
 arbitrary airport pairs remain unresolved. Identity, source ordering and all unaffected fields still pass the
 ordinary comparator. Either of two complete notice witnesses can establish roles.
 
 **Domestic identity:** DOMESTIC records with one three-letter filing location,
 matching complete local notices and agreeing supplied numbering years retain
-their existing proof. At least one complete ICAO-layout NOTAMN conversion must
-witness the supplied FIR in Q. A may identify the filing station, its supplied
-prefixed lookup or the FIR; these fields have different roles. A domestic header
+their existing proof. Every complete ICAO-layout NOTAMN conversion must name the
+same four-letter FIR in Q. At least one must witness the supplied association
+either in Q or in A. An A-only witness additionally needs an international
+series/number/year header and the exact filing-station prefix on its complete E
+body. This covers the November 19 CKH capture: Q names PHZH in both conversions,
+the complete native notice agrees, and the international conversion explicitly
+names PHNL in A and CKH in E. Both supplied KCKH and PHNL query memberships survive;
+neither is asserted to be an alias or inferred from geography. A may otherwise
+identify the filing station, its supplied prefixed lookup or the association;
+these fields have different roles. A domestic header
 must match the complete native notice's month/number, allowing decimal zero
 padding in every retained native rendering and conversion. Month changes remain
 different identities. An international conversion header must have a year suffix
@@ -479,7 +505,7 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Effective interval | Equivalent supported UTC spellings through nanoseconds, consistent with derived timestamps | Unknown dates cannot establish equivalence; changed instants, fixed/estimated/permanent semantics remain constrained |
 | Translation lexical form | Whitespace and observed literal outer `<pre>` | Preserve punctuation, case, unknown markup and literal entity spelling at baseline |
 | Surface designator spacing | A witnessed compact letter/number identifier after `TXL`/`TWY` can match its split spelling at a bounded surface-clause slot | Active DOMESTIC NOTAMN, complete bound local notices, every supplied rendering accounted for; no distance, list, runway, gate or arbitrary word joining |
-| XML references | Exactly one layer of the five XML entities and valid non-whitespace numeric references | Complete shared notice/body evidence; no recursive decoding, control-reference tokenization or standalone body guessing |
+| XML references | One lexical layer of the five XML entities and valid non-whitespace numeric references; one extra AIXM-body layer only through the complete bound ICAO witness above | No recursive decoding, control-reference tokenization, nested-translation normalization or standalone body guessing |
 | ICAO field spacing | Attached or spaced values at the expected Q/A/B/C/D/E/F/G state | No global marker replacement inside E prose; reordered/duplicate fields fail |
 | ICAO whole/multipart body | Exact complete parsed contents; at most 32 complete primary-body copies | All identities, headers, part counts and closing markers agree; no missing/duplicate parts or partial repeated sentences |
 | Lost line separator before a time interval | `icao-line-break`: an actual ICAO body line break after a letter and before a valid `YYMMDDHHMM-YYMMDDHHMM` interval witnesses a space or its omission at that exact position | Every active NOTAMN observation has a complete record-bound single-part ICAO notice; all envelopes and unaffected body characters agree. At most 32 boundaries; no F/G limits, unknown translations, arbitrary word splitting or missing interval digits. Supplied local envelopes must match identity, accountability, location and interval. |
@@ -510,9 +536,9 @@ The local machine consumes accountability, number, location, optional preamble,
 keyword, complete body and one terminal validity interval. Chapter 7 permits
 state text before `ROUTE` and `AIRSPACE`; the bounded preamble accepts up to 32
 two-letter groups, including slash/comma lists. An optional `(U)` immediately
-before the keyword remains unverified-source evidence. State text and `(U)`
-remain in **every** body comparison form. They are not inferred from an airport,
-added to query associations or dropped to make two records agree. Military-use
+before the keyword remains unverified-source evidence. State text remains part of
+every complete native witness, and `(U)` remains in every body comparison form.
+Neither is inferred from an airport or added to query associations. Military-use
 text after a keyword remains ordinary significant body content.
 
 The lexer recognizes attached dots only at these header boundaries and preserves
@@ -529,10 +555,18 @@ around the hyphen; all four spacing choices share the same interval fields.
 The validity scanner also recognizes those spaces when qualifying a supplied
 estimated end. Changed endpoints and conflicting estimates remain significant.
 
-The existing FDC comparison policy permits omission of the single recognized
-keyword and/or terminal interval only through complete record-bound native
-evidence. Every other word, preamble, qualifier and punctuation character remains
-required. That policy is distinct from the FAA syntax: neither the order nor the
+The FDC comparison policy permits a structured body to omit the recognized state
+header, keyword and/or terminal interval only through complete record-bound native
+evidence. Every retained `LOCAL_FORMAT` must still agree on the complete header,
+including state spelling and punctuation, identity, body and actual interval.
+The `(U)` qualifier and every operational body character remain required. Missing
+native evidence, different native states or a conflicting third rendering still
+block reconciliation. No state is synthesized or removed from retained raw text.
+This covers the November 11, 2026 capture of FDC 6/5098, where both complete native
+notices retain `MO..ROUTE` but one structured body starts after it. Tests cross
+state-list spelling, keyword/interval omissions, batching and authenticated restore,
+including preservation of source clocks, quota and all ICAO conversions.
+That policy is distinct from the FAA syntax: neither the order nor the
 AIXM translation schema declares arbitrary renderings interchangeable.
 
 Local `PART n OF total` envelopes remain unsupported comparison evidence, including
@@ -682,6 +716,14 @@ independent checks. SNOWTAM, ASHTAM, arbitrary AFTN wrappers and free-form editi
 are not silently admitted as understood ICAO NOTAMN envelopes.
 
 Server-scoped conformance coverage:
+
+- `test/notams-witnessed-recovery.test.ts`: captured KORD body encoding and CKH
+  station/airport associations, chunked XML ingestion, independent encoding,
+  keyword, location, expiry, year/schedule omission and counter combinations,
+  all arrival orders/partitions, sparse replay, cancellation and rebasing. Contrary
+  third observations and incomplete evidence stay unresolved. Two authenticated
+  restores verify HTTP scope delivery and health without clock/quota changes or
+  upstream acquisition.
 
 - `test/notams-generated.test.ts`: reproducible spec-derived envelope combinations,
   chunked XML, all three-variant orders/partitions, conflicting third observations,

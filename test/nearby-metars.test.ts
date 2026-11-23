@@ -75,7 +75,7 @@ test('nearby discovery filters the radius, deduplicates newest reports, shares t
   assert.equal(calls[0]?.searchParams.has('ids'), false);
   assert.equal(calls[0]?.searchParams.get('bbox'), nearbyStationBoxes(point)[0]);
   assert.equal(calls[0]?.searchParams.get('format'), 'geojson');
-  assert.equal(calls[0]?.searchParams.get('hours'), '2');
+  assert.equal(calls[0]?.searchParams.has('hours'), false, 'nearby discovery also requests latest reports');
   assert.deepEqual(client.get('KLAX')?.report, lax);
   assert.equal(client.get('KSBA'), undefined);
   assert.deepEqual(client.nearby(point).map(station => station.stationId), ['KLAX', 'KBUR']);

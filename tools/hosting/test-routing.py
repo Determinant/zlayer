@@ -166,16 +166,25 @@ class Routing(unittest.TestCase):
 
     def test_allowed_static_reads_and_headers(self):
         for prefix, (_, filename) in self.static.items():
+            if prefix == '/source/':
+                continue
             for method in ['GET', 'HEAD']:
                 with self.subTest(prefix=prefix, method=method):
                     headers, body = self.read(prefix + filename, method=method)
                     self.assertEqual(body, b'fixture bytes' if method == 'GET' else b'')
-                    expected = 'public, max-age=31536000, immutable' if prefix in ['/assets/', '/source/'] else 'no-cache'
+                    expected = 'public, max-age=31536000, immutable' if prefix == '/assets/' else 'no-cache'
                     self.assertEqual(headers['cache-control'], expected)
         headers, _ = self.read('/sw.js')
         self.assertEqual(headers['cache-control'], 'no-store')
         self.assertEqual(headers['service-worker-allowed'], '/')
         self.read('/chart-data/missing.json', 404)
+
+    def test_source_archives_are_retired_even_when_files_exist(self):
+        for path in ['/source', '/source/', '/source/release.tar.gz', '/source/missing.tar.gz']:
+            for method in ['GET', 'HEAD']:
+                headers, _ = self.read(path, 410, method=method)
+                self.assertEqual(headers['cache-control'], 'no-store')
+        self.assertEqual(self.upstream.requests, [])
 
     def test_allowed_proxy_reads_preserve_paths_and_queries(self):
         for path in ['/api/weather/healthz?test=1', '/api/notams/healthz?test=1',

@@ -25,9 +25,13 @@ export function fdcBodyForms(record: NotamRecord, translation: string): Set<stri
     !record.year.endsWith(year!) || numberContent(record.number) !== numberContent(number!) ||
     !record.locations.includes(notice.location) || !noticeIntervalMatches(record, notice)) return;
   const { subject, body, preamble, subjectSeparator } = notice;
-  // Only the keyword is optional. State text, punctuation and qualifiers remain
-  // content in every form, including when the structured body omits the keyword.
-  const bodies = [preamble + body, `${preamble}${subject}${subjectSeparator}${body}`];
+  // Structured bodies may omit the native state header and/or keyword. The
+  // complete LOCAL_FORMAT still constrains both (including state punctuation)
+  // when witnesses are compared. Never omit the operational (U) qualifier.
+  // parseLocalNotice only admits state prefixes for ROUTE and AIRSPACE.
+  const qualifier = preamble.endsWith('(U) ') ? '(U) ' : '';
+  const prefixes = new Set([preamble, qualifier]);
+  const bodies = [...prefixes].flatMap(prefix => [prefix + body, `${prefix}${subject}${subjectSeparator}${body}`]);
   const intervals = ['', ' '].flatMap(left => ['', ' '].map(right => `${notice.start}${left}-${right}${notice.end}`));
   return new Set(bodies.flatMap(text => [text, ...intervals.map(interval => `${text} ${interval}`)]));
 }

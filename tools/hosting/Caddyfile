@@ -105,12 +105,10 @@ http://127.0.0.1:9080 {
 			}
 			file_server
 		}
-		handle_path /source/* {
-			root * /srv/app/source
-			header Cache-Control "public, max-age=31536000, immutable" {
-				match status 2xx 304
-			}
-			file_server
+		@retired_source path /source /source/*
+		handle @retired_source {
+			header Cache-Control no-store
+			respond 410
 		}
 		handle /sw.js {
 			root * /srv/app/current

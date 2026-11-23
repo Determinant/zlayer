@@ -270,7 +270,7 @@ Transport success alone does not admit a source observation. Catalog validation
 and rollback checks share one acquisition boundary in `progs-source.ts`.
 Catalog observations are reused for at most 30 seconds, matching the failure
 retry interval; healthy families still update every five minutes. A family's
-missing member or regressed horizon rejects only that family's replacement.
+failed advertised member or regressed source cycle rejects only that family's replacement.
 Other families can use the same observation, and the affected family reacquires
 the catalog at its next retry without discarding useful shared bytes.
 Malformed catalog envelopes and decoder-rejected chart/image inputs are quarantined by
@@ -307,9 +307,17 @@ reject the replacement. HTTP checks declared response lengths. As with other
 source products, a syntactically complete file missing whole records cannot be
 detected without an authoritative upstream record count.
 
-A rollback in a family's first/last valid time or an overlapping chart's reference
+A rollback in a family's first valid time or an overlapping chart's reference
 cycle is rejected immediately after catalog parsing, before acquiring or preparing
-chart files. Published bytes and source-check times remain intact. Equal-cycle
+chart files. A shorter last valid time or an omitted intermediate stop is a coverage
+change, not evidence of a rollback. [AWC's product schedule](https://aviationweather.gov/gfa/help/?page=tutorial)
+publishes analysis, short-range and day 3–7 products at different frequencies.
+Our acceptance policy therefore compares shared source cycles, not the length of
+the advertised horizon. Every advertised artifact must still validate; omitted
+stops are not carried forward or given new check times. Returning stops use the
+same checks. The November 11, 2026 captured catalogs and subset/restart tests in
+`test/weather-progs-horizon.test.ts` exercise this distinction.
+Published bytes and source-check times remain intact on rejection. Equal-cycle
 corrected files are accepted. One failed family does not block the other. Current/building files and ten minutes of
 preceding catalog references are protected from grid eviction inside the existing
 cache budget. Files remain eligible for retention up to 24 hours.

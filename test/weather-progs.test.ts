@@ -686,7 +686,9 @@ test('Progs catalog regressions isolate the affected families and share one acqu
     const older = structuredClone(current);
     if (regressed === 'analysis') {
       older.prog[0]!.file = '20260922_15_F000_wpc.geojson'; older.prog[0]!.vsecs -= 3 * 3600;
-    } else older.prog.pop(); // A retreating forecast horizon leaves analysis unchanged.
+    } else { // An older reference cycle for the same forecast validity is a rollback.
+      older.prog[1]!.file = '20260922_00_F024_wpc.geojson'; older.prog[1]!.fhr = 24;
+    }
     let body = Buffer.from(JSON.stringify(older));
     const cache = new WeatherCache({ directory, maxBytes: 1024 * 1024, now: () => now, load: async () => {
       calls++; return { body, checkedAt: now, status: 200, headers: {}, sha256: digest(body) };

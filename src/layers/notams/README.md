@@ -1545,10 +1545,10 @@ Publication builds these projections; query reads do no reconciliation or FAA wo
 Two qualified cases resolve through the ordinary comparator before that fallback:
 a supplied numbering year can supplement a witnessed omission, retaining both
 spellings in `sourceYears`; complete local or ICAO notice evidence can establish
-complementary station and FIR lookup scopes,
+complementary station and FIR or explicitly rendered airport lookup scopes,
 retaining their union and original sets in `sourceIcaoLocations`. These are source
 query memberships, not airport aliases. The conversion binds Q's FIR and A's
-station/region roles independently, accepting either numbering format and a
+station/association roles independently, accepting either numbering format and a
 witnessed leading keyword omission without removing any native notice content.
 The ICAO identity path binds every retained envelope to the same supplied FIR
 in Q and A and the affected station at the start of E, regardless of the
@@ -1955,7 +1955,7 @@ in `main.ts`, not in parsers or request handlers.
 | `tools/info-server/notams/service.ts` | Single ingestion owner, admission, bootstrap/delta/recovery state, query indexes and lifecycle |
 | `tools/info-server/notams/collection.ts` | Per-ID resolution, bounded source issues, and full-reconciliation evidence |
 | `tools/info-server/notams/identity.ts` | Precise revision ordering, shared notice identity/year evidence and source-ID cancellation predicate |
-| `tools/info-server/notams/association-scopes.ts` | Qualified complementary station and FIR source lookup scopes |
+| `tools/info-server/notams/association-scopes.ts` | Qualified complementary station and FIR/airport source lookup scopes |
 | `tools/info-server/notams/impact.ts` | Pure fixed-interval assessment for retained issues, independent of source resolution |
 | `tools/replay-notams.ts` | Isolated baseline/candidate checkpoint replay and reviewed release differences |
 | `tools/info-server/notams/revision.ts` | Qualified revision ordering, explicit comparison decisions and lifecycle precedence; no collection scheduling |

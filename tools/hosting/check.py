@@ -7,7 +7,6 @@ import re
 import subprocess
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--address', required=True)
@@ -66,9 +65,8 @@ conditional, _ = read(app, '/', 304, headers=['If-None-Match: ' + headers['etag'
 require(conditional.get('cache-control') == 'no-cache', 'HTML 304 must revalidate')
 release = re.search(r'name="zlayer-release" content="([a-f0-9]+)"', html.decode())
 require(release is not None, 'Shell has no release identity')
-headers, archive = read(app, f'/source/{release.group(1)}.tar.gz')
-require(archive.startswith(b'\x1f\x8b'), 'Frontend corresponding source is missing')
-require('immutable' in headers.get('cache-control', ''), 'Source archive caching')
+headers, _ = read(app, f'/source/{release.group(1)}.tar.gz', 410)
+require(headers.get('cache-control') == 'no-store', 'Retired source URLs must not be cached')
 headers, _ = read(app, '/sw.js')
 require(headers.get('cache-control') == 'no-store', 'Worker must not be cached')
 require(headers.get('service-worker-allowed') == '/', 'Worker scope')
@@ -84,7 +82,7 @@ path = sorted(assets)[0]
 headers, _ = read(app, path, method='HEAD')
 conditional, _ = read(app, path, 304, headers=['If-None-Match: ' + headers['etag']])
 require('immutable' in conditional.get('cache-control', ''), 'Asset 304 caching')
-for path in ['/assets/does-not-exist.js', '/source/does-not-exist.tar.gz',
+for path in ['/assets/does-not-exist.js',
              '/chart-data/does-not-exist.json', '/api/does-not-exist',
              '/faa-procedures/invalid/file.PDF', '/faa-procedures/2610/https://example.com/file.PDF']:
     headers, _ = read(app, path, 404)
@@ -137,10 +135,9 @@ for product in ['clouds', 'icing', 'winds']:
 for path in ['/api/weather/metars.geojson?ids=KSFO', '/api/weather/tafs.json?ids=KSFO', '/api/notams/healthz']:
     _, data = read(app, path)
     json.loads(data)
-source = urlsplit(health.get('source', ''))
-require(source.scheme == 'https' and source.hostname == app, 'Backend source offer must use the app host')
-_, archive = read(app, source.path)
-require(archive.startswith(b'\x1f\x8b'), 'Backend corresponding source is missing')
+require('source' not in health, 'Backend must not advertise implementation source')
+headers, _ = read(app, '/api/weather/healthz', method='HEAD')
+require('rel="source"' not in headers.get('link', ''), 'Backend must not advertise a source Link')
 
 if args.wasm:
     require(args.wasm.startswith('/assets/'), '--wasm must be an /assets/ path')

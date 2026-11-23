@@ -1,0 +1,115 @@
+{
+  "provenance": {
+    "capturedAt": "2026-11-11T03:30:00Z",
+    "source": "FAA NMS production retained issue",
+    "generationSha256": "e6fde501e7fb58202153408e103b69d6466fd2d624f223037da2b5e8af4f183f",
+    "generationBytes": 101462062,
+    "note": "Public notice records extracted from an authenticated retained generation; no credentials or unrelated records."
+  },
+  "issue": {
+    "id": "3086625455159247",
+    "reason": "revision-conflict",
+    "variants": [
+      {
+        "id": "3086625455159247",
+        "sourceId": "NMS_ID_3086625455159247",
+        "classification": "FDC",
+        "number": "5098",
+        "series": "",
+        "year": "2026",
+        "locations": [
+          "ZKC"
+        ],
+        "icaoLocations": [
+          "KZKC"
+        ],
+        "accountability": "FDC",
+        "issuedAt": 1793726100000,
+        "updatedAt": 1793726160000,
+        "sourceUpdatedAt": "2026-11-03T17:16:00.000Z",
+        "canceledAt": "",
+        "referred": null,
+        "startsAt": 1793725980000,
+        "endsAt": 1856768460000,
+        "effectiveStart": "202611031713",
+        "effectiveEnd": "202811020901EST",
+        "endKind": "estimated",
+        "schedule": "",
+        "changeType": "N",
+        "lifecycle": "active",
+        "text": "MO..ROUTE ZKC.\nV159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA.\nSTJ VOR RADIALS 110-167 UNUSABLE. 2611031713-2811020901EST",
+        "translations": [
+          {
+            "type": "LOCAL_FORMAT",
+            "text": "!FDC 6/5098 ZKC MO..ROUTE ZKC.\nV159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA.\nSTJ VOR RADIALS 110-167 UNUSABLE. 2611031713-2811020901EST"
+          },
+          {
+            "type": "OTHER:ICAO",
+            "text": "Q) KFDC/QARLC/IV/NBO/E/000/999/\nA) KZKC\nB) 2611031515\nC) 2706151513EST\nE) KZKC MO...ROUTE KZKC.\nV159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA.\nSTJ VOR RADIALS 110-167 UNUSABLE."
+          }
+        ],
+        "sequence": 1,
+        "correction": 0,
+        "revision": "0f4749ae4462db08ce2d4c7e7eb9046b9d15d46d45ace648d0faac528b81fb0e"
+      },
+      {
+        "id": "3086625455159247",
+        "sourceId": "NMS_ID_3086625455159247",
+        "classification": "FDC",
+        "number": "5098",
+        "series": "",
+        "year": "2026",
+        "locations": [
+          "ZKC"
+        ],
+        "icaoLocations": [
+          "KZKC"
+        ],
+        "accountability": "FDC",
+        "issuedAt": 1793726160000,
+        "updatedAt": 1793726160000,
+        "sourceUpdatedAt": "2026-11-03T17:16:00.000Z",
+        "canceledAt": "",
+        "referred": null,
+        "startsAt": 1793725980000,
+        "endsAt": 1856768460000,
+        "effectiveStart": "202611031713",
+        "effectiveEnd": "202811020901EST",
+        "endKind": "estimated",
+        "schedule": "",
+        "changeType": "N",
+        "lifecycle": "active",
+        "text": "ZKC. V159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA. STJ VOR RADIALS 110-167 UNUSABLE.",
+        "translations": [
+          {
+            "type": "LOCAL_FORMAT",
+            "text": "!FDC 6/5098 ZKC MO..ROUTE ZKC. V159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA. STJ VOR RADIALS 110-167 UNUSABLE. 2611031713-2811020901EST"
+          },
+          {
+            "type": "OTHER:ICAO",
+            "text": "A1601/26 NOTAMN Q) KZKC/QXXXX////000/999/3745N09651W005 A) KZKC B) 2611031713 C) 2811020901 E) MO..ROUTE ZKC. V159 ST JOSEPH (STJ) VORTAC, MO TO LASSO INT, MO NA. STJ VOR RADIALS 110-167 UNUSABLE."
+          }
+        ],
+        "sequence": 1,
+        "correction": 0,
+        "revision": "e20ab4500fa9cce79f29720500f08452697192ebd23f413daa2ea6e3d457d11b"
+      }
+    ],
+    "observations": {
+      "firstSeenAt": 1793726417371,
+      "lastSeenAt": 1794283800763,
+      "kinds": [
+        "bulk",
+        "delta"
+      ]
+    },
+    "variantsTruncated": false,
+    "locations": [
+      "ZKC"
+    ],
+    "icaoLocations": [
+      "KZKC"
+    ],
+    "unscoped": false
+  }
+}

@@ -28,9 +28,15 @@ export class MapNavigationControl extends NavigationControl {
     this.#toggle.append(this.#mode, up);
     this.#resume.type = 'button';
     this.#resume.className = 'map-follow-resume';
-    this.#resume.textContent = 'Follow';
+    const target = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    target.setAttribute('viewBox', '0 0 24 24');
+    target.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M12 3v3m0 12v3M3 12h3m12 0h3M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z');
+    target.append(path);
+    this.#resume.append(target);
     this.#resume.setAttribute('aria-label', 'Resume track up');
-    this.#resume.title = 'Resume track up · Center aircraft';
+    this.#resume.title = 'Resume following · Center aircraft and track up';
     this.#resume.hidden = true;
     this.#resume.addEventListener('click', () => this.#camera?.resume());
     this.#toggle.addEventListener('click', () => {

@@ -6,6 +6,7 @@ import { DEFAULT_WEATHER_CACHE_BYTES, WeatherCache } from './cache.ts';
 import { HttpError, routeFor, type PreparedFamily } from './weather-resources.ts';
 import { createSourceEvidence } from './source-evidence';
 import { createUpstream, type Payload } from './upstream.ts';
+import { createMetarRequests } from './metar-requests';
 import { createProcessing } from './processing';
 import { createForecastWarming, PUBLISHED_CATALOG } from './warming';
 import { createProgsCoverageWarming, PUBLISHED_COVERAGE } from './progs-coverage';
@@ -36,7 +37,7 @@ function acceptsGzip(value: string | undefined): boolean {
 }
 
 const INFO_SHUTDOWN_GRACE_MS = 330_000;
-export async function createInfoServer(options: { directory: string; maxBytes?: number; maxEntries?: number; origin?: string; sourceUrl?: string; notams?: NotamOptions;
+export async function createInfoServer(options: { directory: string; maxBytes?: number; maxEntries?: number; origin?: string; notams?: NotamOptions;
   shutdownGraceMs?: number;
   notamWait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   fetch?: typeof fetch; spacing?: number; userAgent?: string; now?: () => number; startUpdates?: boolean; log?: (message: string) => void }) {
@@ -72,7 +73,8 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   let tfrResponse: { snapshot: ReturnType<typeof tfrs.read>; body: Buffer; encoded?: Promise<Buffer> } | undefined;
   void notams.restore();
   const evidence = createSourceEvidence(options.directory, options);
-  const upstream = createUpstream({ ...options, evidence, signal: shutdown.signal });
+  const upstream = createMetarRequests(createUpstream({ ...options, evidence, signal: shutdown.signal }),
+    options.now ? { now: options.now } : {});
   const cache = new WeatherCache({ directory: options.directory, maxBytes: options.maxBytes ?? DEFAULT_WEATHER_CACHE_BYTES, now: options.now, signal: shutdown.signal,
     ...(options.maxEntries !== undefined ? { maxEntries: options.maxEntries } : {}),
     load: (resource, signal) => resource.kind === 'prepared' ? processing.load(resource) : upstream(resource, signal),
@@ -111,7 +113,6 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
     response.once('close', () => finishRequest(!response.writableFinished || response.statusCode >= 500));
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
-    if (options.sourceUrl) response.setHeader('Link', `<${options.sourceUrl}>; rel="source"`);
     if (options.origin) {
       response.setHeader('Access-Control-Allow-Origin', options.origin);
       response.setHeader('Access-Control-Expose-Headers', 'Content-Range, X-Weather-Checked-At, X-Weather-Cache, X-Weather-Artifact, X-Weather-Sha256, Retry-After');
@@ -152,12 +153,12 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
           response.setHeader('Content-Type', 'text/html; charset=utf-8');
           response.setHeader('Content-Security-Policy', statusPagePolicy);
           response.setHeader('Referrer-Policy', 'no-referrer');
-          response.end(request.method === 'HEAD' ? undefined : renderStatusPage(readiness, data.notams, now, options.sourceUrl)); return;
+          response.end(request.method === 'HEAD' ? undefined : renderStatusPage(readiness, data.notams, now)); return;
         }
         response.setHeader('Content-Type', 'application/json');
         response.end(request.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, ...data,
           readiness, runtime: metrics.status,
-          delivery: { ...deliveries }, cache: cache.stats, lifecycle: { ...lifecycle }, ...(options.sourceUrl ? { source: options.sourceUrl } : {}) })); return;
+          delivery: { ...deliveries }, cache: cache.stats, lifecycle: { ...lifecycle } })); return;
       }
       if (request.url?.startsWith('/api/notams/')) {
         const payload = notamResponses.read(request.url, request.headers.range);

@@ -75,12 +75,10 @@ renewing source times; user offline weather remains browser-owned.
   existing `/chart-data/` prefix serves this file without directory listing.
   Explicit date choices stay pinned; all saved downloads remain independent by date.
   `VITE_ZLAYERS_CHART_REVISION` is an optional initial date override.
-- Provide the corresponding source for the deployed build as described in the
-  [license and source requirements](../../README.md#license), including build scripts
-  and any local source changes.
-  About links to `/source/<zlayer-release>.tar.gz` for the exact running build.
-  Publish that archive before switching the shell, exclude private operations,
-  credentials and runtime caches, and retain older archives with hashed assets.
+- Deploy only compiled application assets and release-shell files. Keep build
+  receipts and source hashes in private operations records. The hosted `/source`
+  archive endpoint is retired and returns 410 with `Cache-Control: no-store`;
+  deployments must not create, upload or serve implementation source archives.
 
 ### Reset advisory option
 
@@ -151,10 +149,10 @@ loopback-only. A web-host migration can retain the backend and its state. Do not
 start a second collector or mount its state into another writer. A backend move
 must preserve single ownership and separately qualify its readiness.
 
-The app mount contains `current -> releases/<id>`, immutable release directories,
-shared `assets/`, and `source/`. Copy all of these when moving an existing origin;
-rebuilding is unnecessary for a hosting-only move. Publish assets and corresponding
-source before switching `current` atomically. Retain old assets, source archives
+The app mount contains `current -> releases/<id>`, immutable release directories
+and shared `assets/`. Copy these when moving an existing origin;
+rebuilding is unnecessary for a hosting-only move. Publish assets before switching
+`current` atomically. Source archives are excluded. Retain old assets
 and releases for existing tabs and rollback. The chart mount contains the complete
 published FAA root, including older editions and independently versioned products.
 Copy payloads before mutable manifests/catalogs and `cycles.json`; never use a
@@ -379,8 +377,8 @@ private `ops/` checkout. Deployment guides describe supported arrangements, not 
 topology or status of a particular live installation.
 
 Keep populated environment files, credentials, host-specific scripts and runbooks
-outside public Git, Docker build contexts and published source archives. Publish
-the corresponding application source and reusable build scripts as required by
-the [source contract](#static-host-contract). Public API domains used by the app
+outside public Git and Docker build contexts. Neither deployment path publishes
+implementation source; retain its build receipts privately as described in the
+[static host contract](#static-host-contract). Public API domains used by the app
 remain documented; they do not require documenting the machines behind them.
 Changes confined to private operations are not part of a public repository release.

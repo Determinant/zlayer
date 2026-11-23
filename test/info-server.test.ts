@@ -95,6 +95,38 @@ test('concurrent HTTP requests share one upstream read; hits retain the source-c
   assert.equal((await fetch(app.origin + metar, { method: 'POST' })).status, 405);
 });
 
+test('overlapping latest METAR queries share station checks and retain the oldest contributing source time', { timeout: 10_000 }, async t => {
+  let now = WEATHER_NOW;
+  const calls: string[][] = [];
+  const started = gate(), finish = gate();
+  t.after(() => finish.resolve());
+  const app = await http(t, async input => {
+    const ids = new URL(String(input)).searchParams.get('ids')!.split(',');
+    calls.push(ids);
+    if (ids.includes('KSFO')) { started.resolve(); await finish.promise; }
+    return Response.json({ type: 'FeatureCollection', features: ids.filter(id => id !== 'KSQL').map(id => ({
+      type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] }, properties: { id, rawOb: `METAR ${id}`, extraSourceField: 'preserved' },
+    })) });
+  }, () => now);
+  const first = fetch(app.origin + '/api/weather/metars.geojson?ids=KSFO,KSQL');
+  await started.promise;
+  now += 1000;
+  const second = fetch(app.origin + '/api/weather/metars.geojson?ids=KSFO,KOAK');
+  while (calls.length < 2) { t.signal.throwIfAborted(); await new Promise(resolve => setImmediate(resolve)); }
+  finish.resolve();
+  const a = await first, b = await second;
+  assert.deepEqual(calls, [['KSFO', 'KSQL'], ['KOAK']]);
+  assert.equal((await a.json()).features.length, 1);
+  assert.deepEqual((await b.json()).features.map((f: { properties: { id: string } }) => f.properties.id), ['KOAK', 'KSFO']);
+  assert.equal(b.headers.get('x-weather-checked-at'), String(WEATHER_NOW));
+  const third = await fetch(app.origin + '/api/weather/metars.geojson?ids=KSQL,KOAK');
+  const body = await third.json();
+  assert.equal(body.features.length, 1);
+  assert.equal(body.features[0].properties.extraSourceField, 'preserved');
+  assert.equal(third.headers.get('x-weather-checked-at'), String(WEATHER_NOW));
+  assert.equal(calls.length, 2, 'positive and empty checks are shared across different lists');
+});
+
 test('shared cache fills finish once even after every viewer stops waiting', async t => {
   const started = gate<AbortSignal>(), finish = gate<Payload>();
   let calls = 0;
@@ -133,7 +165,7 @@ test('server shutdown cancels shared work; a disconnected HTTP viewer does not',
 
 test('large catalogs use negotiated gzip without changing decoded content or source identity', async t => {
   const value = { ...collection, features: Array.from({ length: 100 }, () => ({ type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] },
-    properties: { text: 'forecast'.repeat(30) } })) };
+    properties: { id: 'KSFO', text: 'forecast'.repeat(30) } })) };
   const app = await http(t, async () => Response.json(value));
   const compressed = await fetch(app.origin + metar, { headers: { 'Accept-Encoding': 'gzip' } });
   assert.equal(compressed.headers.get('content-encoding'), 'gzip');

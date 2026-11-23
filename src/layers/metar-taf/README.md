@@ -70,11 +70,16 @@ keeps the last settled scope active so repeated animations cannot abort slow
 requests indefinitely; the next settled view still replaces obsolete station demand.
 Airport visibility, the METAR toggle, document visibility, and
 network availability control whether map requests run. Map METARs use gateway AWC
-queries containing up to 100 station IDs, with two batches in flight, a 20-second
+latest-report queries containing up to 100 station IDs, with two batches in flight, a 20-second
 timeout and one retry for transient failures. For example, 250 demanded airports
 need three requests, not 250 station lookups. Nearby METAR discovery uses a bounded
 geographic query, split at the dateline. Cached station checks avoid repeat requests
-when revisiting a view. Overlapping map/card station demand joins pending batches;
+when revisiting a view. Queries omit `hours`: requesting two hours of history
+downloads redundant observations and can reach AWC's 400-report limit in dense
+views. The two-hour map-color age limit remains independent of acquisition.
+The server also shares fresh station checks across overlapping viewers' lists;
+see its [cache contract](../../../tools/info-server/README.md#source-and-cache-contract).
+Overlapping map/card station demand joins pending batches;
 one consumer cancelling does not abort another, and the last consumer cancels
 its work. The client admits at most two station batches across all consumers.
 Freshness publishes per batch, but changed observations persist together when a
@@ -93,8 +98,12 @@ METAR and TAF demand through
 Each report checks the airport's station on opening and at its own interval while
 online and visible. If the local report is absent or no longer current, a nearby
 search covers 50 NM; a manually selected alternative keeps nearby refreshes active.
-The airport's own station is checked directly; alternatives are refreshed through
-the nearby-area response. Selecting an alternative keeps that area demand active.
+The airport's own station and the displayed nearby station are checked directly
+in parallel. Each completed check updates the card without waiting for the other.
+Nearby-area responses continue discovering and refreshing alternatives; selecting
+an alternative keeps that area demand active. An area-search failure does not
+mark a successfully checked displayed station unavailable. Failed station checks
+still retain their cached/error status unless a successful area response refreshes them.
 Changing airport, closing or stowing the card, or opening Plates cancels these requests without
 stopping map demand. Stowing preserves the selected stations and resumes demand
 when the card reopens. The card and map share the METAR client and cache. Nearby
@@ -197,7 +206,7 @@ oldest contributing check. A failed update preserves saved reports with visible
 cached/error state. The gateway never labels an expired response fresh.
 
 METAR batches up to 100 stations with
-two requests in flight, a two-hour lookback and one-minute demand cadence; TAF
+two requests in flight, latest reports and one-minute demand cadence; TAF
 refreshes the selected station every five minutes. Both use complete AWC area
 queries for nearby reports and share station caches between map/card/nearby demand.
 Explicit report URLs must implement the same AWC contracts.

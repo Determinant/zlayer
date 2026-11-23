@@ -246,7 +246,10 @@ airport's own report as zero distance. A manual selection survives refreshes.
 NIL observations and NIL/cancelled forecasts are excluded from station choices.
 
 Default METAR acquisition uses AWC through the shared info server for map,
-card and nearby queries. `X-Weather-Checked-At` preserves the upstream check time
+card and nearby queries, requesting the latest observation per station rather
+than two hours of history. The two-hour map-color age limit still applies.
+The server reuses latest-report station checks across overlapping ID lists.
+`X-Weather-Checked-At` preserves the oldest contributing upstream check time
 on cache hits; attempt time and observation time remain separate. Station batches,
 nearby area queries and card refreshes retain the original AWC semantics. Older
 reports cannot replace newer usable observations. Saved reports from the retired
@@ -465,9 +468,10 @@ spellings after a qualified omission: an empty string and the supplied four-digi
 `year`. This identity evidence can survive an original-ID cancellation and sparse
 repeats at the same precise source revision; it grants no operational-content or
 lifecycle authority by itself. Optional `sourceIcaoLocations` retains two distinct original singleton
-association sets when complete native/FIR evidence establishes complementary
-station and FIR lookup scopes. `icaoLocations` is then their union; the codes are
-source query memberships, not aliases for one physical airport. This field and
+association sets when complete native/ICAO evidence establishes complementary
+station and FIR or explicitly rendered airport lookup scopes. `icaoLocations` is
+then their union; the codes are source query memberships, not aliases for one
+physical airport. This field and
 the disputed-association projection `icaoLocationVariants` are mutually exclusive.
 The [source comparison rules](../../src/layers/notams/source-comparison.md#field-and-transformation-rules)
 define evidence, profile and rejection boundaries for both additive fields.

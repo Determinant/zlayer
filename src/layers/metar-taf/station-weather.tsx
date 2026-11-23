@@ -57,7 +57,17 @@ export function StationWeather<Report extends WeatherReport>({ feature, client, 
   // Read the latest selection without restarting the product's refresh cadence.
   const onRefresh = useEffectEvent(async (signal: AbortSignal) => {
     if (!client) return;
-    if (stationId) await refreshStation(stationId, signal);
+    const cached = read();
+    const choices = stationChoices(cached.own?.report, cached.nearby, Date.now());
+    const displayed = choices.find(station => station.stationId === selectedId) ?? choices[0];
+    // A known nearby report has its own station demand. Do not make its refresh
+    // depend on the airport having a report, or on a successful area search.
+    const ids = new Set([stationId, displayed?.stationId].filter((id): id is string => !!id));
+    await Promise.all([...ids].map(async id => {
+      await refreshStation(id, signal);
+      signal.throwIfAborted();
+      update();
+    }));
     signal.throwIfAborted();
     update();
     if (selectedId || !hasCurrentReport(stationId ? client.get(stationId)?.report : undefined, Date.now())) {
@@ -102,7 +112,9 @@ export function StationWeather<Report extends WeatherReport>({ feature, client, 
   const selected = choices.find(station => station.stationId === selectedId) ?? choices[0];
   const nearby = selected && selected.stationId !== stationId ? selected : undefined;
   const entry = nearby ? client?.get(nearby.stationId) : data.own;
-  const error = !ownCurrent || nearby ? data.nearbyStatus?.error : undefined;
+  // Discovery can fail independently of a successful direct station check.
+  const error = (!ownCurrent || nearby) && (!entry?.report || summarize(entry, now).cached)
+    ? data.nearbyStatus?.error : undefined;
   const reportStatus: ReportStatus = loading ? 'loading' : !entry?.report ? 'unavailable'
     : !online || error || summarize(entry, now).cached || !hasCurrentReport(entry.report, now) ? 'cached' : 'ready';
   const reportActivity = useEffectEvent((status: ReportStatus | undefined) => onStatus?.(name, status));

@@ -22,7 +22,7 @@ export function translationsByType(record: NotamRecord) {
 /** Processed views are comparison evidence only. Raw source fields and every
  * distinct retained translation survive merging. Rules apply to the complete
  * set, so sparse input cannot erase a disagreement or manufacture a correction. */
-type IcaoProof = { body: string; proof: 'icao-notice' | 'icao-rendering' | 'icao-distribution-annotation' | IcaoQualificationProof };
+type IcaoProof = { body: string; proof: 'icao-notice' | 'icao-rendering' | 'icao-body-encoding' | 'icao-distribution-annotation' | IcaoQualificationProof };
 function sharedIcaoProof(previous: NotamRecord, next: NotamRecord): IcaoProof | undefined {
   const before = icaoEvidence(previous, 'aixm'), after = icaoEvidence(next, 'aixm');
   if (!before || !after) return;
@@ -37,6 +37,7 @@ function sharedIcaoProof(previous: NotamRecord, next: NotamRecord): IcaoProof | 
   const notices = [...before.notices, ...after.notices], first = notices[0]!;
   if (notices.every(notice => icaoContentKey(notice) === icaoContentKey(first))) {
     if (annotated) return witness('icao-distribution-annotation');
+    if (before.bodyEntityLayer || after.bodyEntityLayer) return witness('icao-body-encoding');
     return witness(before.recordBound && after.recordBound ? 'icao-notice' : 'icao-rendering');
   }
   // Corrections and qualification upgrades need stronger authority than equality

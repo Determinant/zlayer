@@ -3,7 +3,7 @@ import type { MetarFeature, MetarFeatureCollection, PointGeometry } from '@zlaye
 import { isMetarFeatureCollection } from '@zlayer/contracts';
 import { normalizeIdentifier, metarStationId as reportStationId, metarObservationTime as observationTime } from '@zlayer/domain';
 
-import { METAR_LOOKBACK_HOURS, stationIdBatches } from './requests';
+import { stationIdBatches } from './requests';
 import { NEARBY_STATION_RADIUS_NM, nearbyStationBoxes, nearbyStations, stationDistance } from '../nearby-stations';
 
 import { withAbort } from '../../../core/data/abort';
@@ -211,7 +211,10 @@ export class MetarClient {
     url.searchParams.delete('bbox');
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
     url.searchParams.set('format', 'geojson');
-    url.searchParams.set('hours', String(METAR_LOOKBACK_HOURS));
+    // Omitting hours asks AWC for the latest report per station. A history query
+    // wastes bandwidth and can exceed its 400-report cap in a dense viewport.
+    // The map independently enforces the two-hour observation-age limit.
+    url.searchParams.delete('hours');
     for (let attempt = 0; ; attempt++) {
       signal.throwIfAborted();
       try {

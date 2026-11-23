@@ -92,6 +92,42 @@ const nearbyReports = [
   { icaoId: 'KTOA', lat: 33.80, lon: -118.34 },
 ].map(station => ({ ...report, ...station, rawTAF: rawTAF.replaceAll('KSBA', station.icaoId) }));
 
+test('nearby TAFs refresh their displayed station even when area discovery fails', async ({ page, context }) => {
+  await page.clock.install({ time: now });
+  let areaFailed = false, stationFailed = false;
+  const direct: string[] = [];
+  await context.route('**/api/weather/tafs.json?*', route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has('bbox')) return route.fulfill({ status: areaFailed ? 503 : 200, json: areaFailed ? {} : nearbyReports });
+    const id = params.get('ids')!;
+    direct.push(id);
+    const selected = nearbyReports.find(report => report.icaoId === id);
+    return selected ? route.fulfill({ status: stationFailed ? 503 : 200, json: stationFailed ? {} : [selected] })
+      : route.fulfill({ status: 204 });
+  });
+  await page.goto('/');
+  await selectAirport(page, 'KSMO');
+  const taf = page.getByRole('region', { name: 'TAF', exact: true });
+  const selector = taf.getByRole('combobox', { name: 'TAF station' });
+  await expect(selector).toHaveValue('KLAX');
+  areaFailed = true;
+  await page.clock.runFor(5 * 60_000 + 1000);
+  await expect.poll(() => direct.includes('KLAX')).toBe(true);
+  await expect(taf).toHaveAttribute('aria-busy', 'false');
+  await expect(taf).not.toContainText('Refresh unavailable');
+  await expect(taf).not.toContainText('Cached forecast');
+  await selector.selectOption('KBUR');
+  await page.clock.runFor(5 * 60_000 + 1000);
+  await expect.poll(() => direct.includes('KBUR')).toBe(true);
+  await expect(taf).toHaveAttribute('aria-busy', 'false');
+  await expect(taf).not.toContainText('Refresh unavailable');
+  stationFailed = true;
+  await page.clock.runFor(5 * 60_000 + 1000);
+  await expect(taf).toContainText('Refresh unavailable');
+  await expect(taf).toContainText('Cached forecast');
+  await expect(selector).toHaveValue('KBUR');
+});
+
 test('airports without a TAF choose the nearest current station, allow switching, and retain all choices offline', async ({ page, context }, testInfo) => {
   await page.clock.install({ time: now });
   await page.setViewportSize({ width: 390, height: 844 });
