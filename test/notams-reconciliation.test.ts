@@ -189,7 +189,7 @@ test('captured filing-scope content remains usable while health distinguishes as
     const html = await (await fetch(origin + '/api/weather/healthz', { headers: { Accept: 'text/html' } })).text();
     const row = html.match(/<tr><th scope="row">NOTAMs[\s\S]*?<\/tr>/)?.[0];
     assert.ok(row); assert.match(row, /class="good">Ready/);
-    assert.match(row, /metadata discrepancy; no supported queries affected/);
+    assert.match(row, /metadata discrepancy affecting no supported queries/);
     assert.match(row, /Partial source metadata/);
     assert.doesNotMatch(row, />Warning<|>Attention</);
     assert.deepEqual(health.notamSourceIssues, service.sourceIssues);

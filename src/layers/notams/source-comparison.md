@@ -48,7 +48,7 @@ text by format or a numerical confidence score.
 | 1. Establish identity and completeness | Match the canonical NMS source ID; validate the envelope and lifecycle; require all parts and retained variants for a content proof. Notice number, airport or similar prose alone cannot link two source IDs. | Implemented, including bounded/truncated evidence handling. |
 | 2. Apply a qualified source revision | A later NMS source update supersedes the prior revision for that ID. Retrieval time, issue time and unqualified AIXM counters do not establish that relationship. | Implemented using update time through nanoseconds. Equal-time observations remain subject to content/lifecycle comparison; counter differences cannot select a winner. A separate publisher-correction message workflow is not implemented. |
 | 3. Establish notice identity, then apply lifecycle evidence | All supplied classification, number, series, year and change-type values must agree through the shared identity rules. At equal ordering, a qualified original-ID cancellation timestamp takes precedence over omission of that optional timestamp. A replacement/cancellation notice's textual reference alone does not authorize deleting another NMS ID. | `identity.ts` owns precise source ordering, identity/year evidence and the cancellation predicate; `revision.ts` applies lifecycle authority only after identity agrees, including for duplicate inactive observations. |
-| 4. Prefer a demonstrated native witness over its conversion | When both DOMESTIC/FDC variants contain the same complete, record-bound native notice, use that witness to reconcile auxiliary conversion differences. A `LOCAL_FORMAT` or `OTHER:ICAO` label alone supplies no authority; an INTL translation is not automatically inferior to structured XML. | Implemented for the documented native-notice grammars; all structured operational fields still undergo comparison. |
+| 4. Prefer a demonstrated native witness over its conversion | When DOMESTIC/FDC variants establish the same complete, record-bound native notice, use that witness to reconcile auxiliary conversion differences. A local rendering may omit only the terminal validity interval under the complete-witness rule below. A `LOCAL_FORMAT` or `OTHER:ICAO` label alone supplies no authority; an INTL translation is not automatically inferior to structured XML. | Implemented for the documented native-notice grammars; all structured operational fields still undergo comparison. |
 | 5. Resolve a qualified coding discrepancy | Use a complete operational statement to establish a dependent coding value only through a named, bounded rule. Require record-bound envelopes and agreement on all unaffected fields. | Implemented for the four closure subjects, QXXXX replacement and supplied purpose-upgrade chain below. Other code/qualifier corrections are not implemented. |
 | 6. Supplement a demonstrated omission | A supplied numbering year, optional association, reference, translation or schedule may supplement an absent value only under that field's qualified compatibility rule. Identity/year proof is also available before lifecycle decisions. Two supplied, different values are not an omission. | Implemented for the documented field cases below; there is no generic nonempty-field-wins merge. |
 | 7. Reconcile equivalent representations | Compare complete meanings using the supported lexical, schedule, multipart and distribution-annotation rules. Select a retained original for presentation only after equivalence is established. | Implemented; distinct qualified raw translations remain retained. Shorter text is a presentation choice, never evidence of truth. |
@@ -532,6 +532,7 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Lost line separator before a time interval | `icao-line-break`: an actual ICAO body line break after a letter and before a valid `YYMMDDHHMM-YYMMDDHHMM` interval witnesses a space or its omission at that exact position | Every active NOTAMN observation has a complete record-bound single-part ICAO notice; all envelopes and unaffected body characters agree. At most 32 boundaries; no F/G limits, unknown translations, arbitrary word splitting or missing interval digits. Supplied local envelopes must match identity, accountability, location and interval. |
 | Complete enclosing ICAO notice | Same identity, reference, all eight Q components, A/B/C/D/E/F/G across every retained rendering | Each primary body matches its complete E field or E-through-G rendering; reports `icao-notice` when record-bound, otherwise `icao-rendering` |
 | Native DOMESTIC/FDC notice | Same complete record-bound local notice, including supported schedule/body wrappers | Authoritative native evidence can coexist with differing auxiliary ICAO conversions; it does not assert that their Q fields are equal |
+| Omitted native validity suffix | `local-interval-omission`: a complete retained DOMESTIC/FDC local notice witnesses another rendering's omission of only its terminal validity interval | Every record binds to the complete witness's identity, body and structured validity; every retained local rendering equals that notice or its entire header/body prefix. Internal body intervals and punctuation remain significant; no inferred endpoints or arbitrary suffix removal. |
 | E-only versus full ICAO primary text | Identical retained ICAO rendering and complete E-onward match | Existing `icao-body` proof may preserve an omitted C field, but cannot supply that end or authorize a correction |
 | Optional ICAO traffic/purpose/scope | A missing value can coexist with a supplied value | Supplied differences need an independent qualification proof; omission does not authorize that proof |
 | Selection code | Qualified `QFALC`/`QMNLC`/`QMRLC`/`QMXLC` and `QXXXX` alternatives | Record-bound complete notice, exact whole-body grammar, one retained agreeing code; other fields equal except a separately proved purpose upgrade |
@@ -575,6 +576,22 @@ followed immediately by `EST`, or the literal `PERM`. Appendix A uses spaces
 around the hyphen; all four spacing choices share the same interval fields.
 The validity scanner also recognizes those spaces when qualifying a supplied
 estimated end. Changed endpoints and conflicting estimates remain significant.
+
+The [retained November 24 IWD, MKG and IMT pairs](../../../test/fixtures/notams-local-interval-2026-11-24.json)
+show complete local notices paired with renderings that omit the overall validity
+suffix. Their bodies contain separate `COND NOT MNT` intervals, which remain
+operational body text. The comparison layer can prove this one omission from an
+actual complete native rendering whose identity, body and interval bind every
+record. Each local rendering must equal the complete notice or its entire prefix
+through the body's final character, using existing lexical and domestic number
+padding rules. All raw renderings survive merging. No complete witness means no
+omission proof; an internal interval cannot substitute for it. Changed body words,
+punctuation, supplied times or headers remain unresolved. This is a project
+reconciliation policy supported by retained NMS evidence, not a relaxation of the
+local parser or an assertion that incomplete notices satisfy the FAA grammar.
+The compact evidence is recomputed from the retained complete rendering after
+merging and authenticated restore, so sparse repeats cannot withdraw the proof
+or erase a contradictory third rendering.
 
 The FDC comparison policy permits a structured body to omit the recognized state
 header, keyword and/or terminal interval only through complete record-bound native
@@ -811,6 +828,11 @@ Server-scoped conformance coverage:
   The composition suite combines these
   invented cases with XML ingestion, missing years/associations, number padding,
   counters, UTC spellings, body wrappers, cancellation, sparse replay and rebasing.
+- `test/notams-local-interval.test.ts`: captured missing-suffix pairs through XML,
+  order, partitioning, repeat delivery, rebasing and authenticated restart;
+  generated DOMESTIC/FDC headers, EST/PERM, encoding, padding and cancellation;
+  internal body intervals and changed body/header/validity counterexamples.
+  Restore preserves source clocks and admission bytes without source requests.
 - `test/notams-fdc-continuations.test.ts` and `test/notams-reconciliation.test.ts`:
   native authority, retained conflict families, schedules, associations,
   cancellations, full-sync/delta and persistence behavior.

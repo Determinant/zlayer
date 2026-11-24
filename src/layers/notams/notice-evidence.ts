@@ -32,31 +32,56 @@ function completeLocalNotice(record: NotamRecord, notice: LocalNotice, source: s
 }
 
 type LocalContent = Readonly<Omit<LocalNotice, 'representation' | 'segments'>>;
-export type LocalEvidence = Readonly<{ key: string; notice: LocalContent }>;
+export type LocalEvidence = Readonly<{ key: string; notice: LocalContent; intervalOmission: boolean }>;
+const localContentKey = (record: NotamRecord, content: LocalContent) => JSON.stringify({ ...content,
+  number: record.classification === 'DOMESTIC' ? domesticNoticeNumber(content.number) : content.number });
+
+/** An actual complete native notice witnesses its own terminal interval's
+ * omission. The entire remaining header/body must match; an interval inside
+ * operational prose never supplies validity. Every retained rendering constrains
+ * the proof, including after a merge or authenticated restore. */
+function collectLocalEvidence(records: readonly NotamRecord[]): LocalEvidence | undefined {
+  const renderings = records.map(record => record.translations.filter(t => t.type === 'LOCAL_FORMAT')
+    .map(({ text }) => ({ record, text, parsed: parseLocalNotice(text) })));
+  if (renderings.some(local => !local.length)) return;
+  const all = renderings.flat();
+  const witness = all.find(({ record, text, parsed }) => parsed.ok && completeLocalNotice(record, parsed.value, text));
+  if (!witness?.parsed.ok) return;
+  const notice = witness.parsed.value;
+  if (!records.every(record => completeLocalNotice(record, notice, witness.text))) return;
+  const { representation, segments, ...content } = notice;
+  const key = localContentKey(witness.record, content);
+  const prefix = (view: Representation, end = Infinity) => view.tokens.filter(token => token.end <= end)
+    .map((token, i) => i === 1 && witness.record.classification === 'DOMESTIC'
+      ? domesticNoticeNumber(token.value) ?? token.value : token.value).join(' ');
+  const withoutInterval = prefix(representation, segments.at(-1)!.end);
+  let intervalOmission = false;
+  for (const { record, text, parsed } of all) {
+    if (parsed.ok && completeLocalNotice(record, parsed.value, text)) {
+      const { representation: _representation, segments: _segments, ...other } = parsed.value;
+      if (localContentKey(record, other) !== key) return;
+    } else {
+      const view = noticeRepresentation(text, true);
+      if (!view || prefix(view) !== withoutInterval) return;
+      intervalOmission = true;
+    }
+  }
+  return { key, notice: content, intervalOmission };
+}
 // Immutable record identity owns this compact evidence. Never retain token
 // graphs or change the record's original headers, translations or body.
 const localCache = new WeakMap<NotamRecord, LocalEvidence | null>();
 export function localEvidence(record: NotamRecord): LocalEvidence | undefined {
   if (localCache.has(record)) return localCache.get(record) ?? undefined;
-  localCache.set(record, null);
-  const local = record.translations.filter(t => t.type === 'LOCAL_FORMAT');
-  if (!local.length) return;
-  let evidence: LocalEvidence | undefined;
-  for (const { text } of local) {
-    const parsed = parseLocalNotice(text);
-    if (!parsed.ok || !completeLocalNotice(record, parsed.value, text)) return;
-    const { representation: _representation, segments: _segments, ...content } = parsed.value;
-    const key = JSON.stringify({ ...content, number: record.classification === 'DOMESTIC'
-      ? domesticNoticeNumber(content.number) : content.number });
-    if (evidence && evidence.key !== key) return;
-    evidence ??= { key, notice: content };
-  }
-  localCache.set(record, evidence!); return evidence;
+  const evidence = collectLocalEvidence([record]);
+  localCache.set(record, evidence ?? null); return evidence;
 }
 export const localKey = (record: NotamRecord): string | undefined => localEvidence(record)?.key;
 export function sharedLocalEvidence(previous: NotamRecord, next: NotamRecord): LocalEvidence | undefined {
-  const before = localEvidence(previous);
-  return before && before.key === localEvidence(next)?.key ? before : undefined;
+  const before = localEvidence(previous), after = localEvidence(next);
+  if (before && after) return before.key === after.key
+    ? { ...before, intervalOmission: before.intervalOmission || after.intervalOmission } : undefined;
+  return collectLocalEvidence([previous, next]);
 }
 export function sharedLocalNotice(previous: NotamRecord, next: NotamRecord): boolean {
   return sharedLocalEvidence(previous, next) !== undefined;

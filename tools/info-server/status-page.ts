@@ -109,11 +109,13 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
     const warning = readiness.warnings.some(applies);
     const state = !value.available ? 'Unavailable' : !value.fresh ? 'Stale' : value.error || blocked ? 'Attention' : warning ? 'Warning' : 'Ready';
     const color = !value.available || !value.fresh || value.error || blocked ? 'bad' : warning ? 'warn' : 'good';
-    const details = [...new Set([...(value.error ? [value.error] : []), ...(value.errorDetail ? [value.errorDetail] : []),
+    const reason = (value: string) => product === 'notams' && value === 'unresolved-records'
+      ? `${blocking} unresolved NOTAM ${blocking === 1 ? 'record' : 'records'} affecting supported queries` : value;
+    const details = [...new Set([...(value.error ? [reason(value.error)] : []), ...(value.errorDetail ? [value.errorDetail] : []),
       ...(value.freshness ?? []).filter(check => !check.fresh).map(check => `${check.clock}: ${check.timestamp === null ? 'missing timestamp' : new Date(check.timestamp).toISOString()}${check.maxAgeMs ? ` (limit ${check.maxAgeMs / 60_000} min)` : ' (horizon expired)'}`), ...problems.filter(applies).map(problem =>
-      problem.product === product ? problem.reason : `${label(problem.product)}: ${problem.reason}`),
+      problem.product === product ? reason(problem.reason) : `${label(problem.product)}: ${problem.reason}`),
       ...readiness.notices.filter(applies).map(notice => notice.reason === 'association-metadata'
-        ? `${notice.count} metadata ${notice.count === 1 ? 'discrepancy' : 'discrepancies'}; no supported queries affected` : notice.reason),
+        ? `${notice.count} metadata ${notice.count === 1 ? 'discrepancy' : 'discrepancies'} affecting no supported queries` : notice.reason),
       ...(value.coverage === 'partial' ? [product === 'notams' && metadata > 0 && blocking === 0 && historical === 0
         ? 'Partial source metadata' : 'Partial coverage'] : value.coverage === 'unknown' ? ['Coverage unknown'] : [])])];
     const checked = value.checkedAt === null ? '—' : formatCheckedAt(value.checkedAt, now).replace(/^Checked /, '');

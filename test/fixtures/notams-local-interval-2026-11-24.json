@@ -1,0 +1,311 @@
+{
+  "source": "Retained FAA NMS variants read from the deployed ZLayer IWD/KIWD, MKG/KMKG and IMT/KIMT airport endpoints on 2026-11-24 UTC; no new FAA acquisition. checkedAt is the oldest retained feed source time.",
+  "checkedAt": 1795496305509,
+  "issues": [
+    {
+      "id": "1250316806203334",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795483286703,
+        "lastSeenAt": 1795495092368,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "IWD"
+      ],
+      "icaoLocations": [
+        "KIWD"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "1250316806203334",
+          "sourceId": "NMS_ID_1250316806203334",
+          "classification": "DOMESTIC",
+          "number": "173",
+          "series": "",
+          "year": "",
+          "locations": [
+            "IWD"
+          ],
+          "icaoLocations": [
+            "KIWD"
+          ],
+          "accountability": "IWD",
+          "issuedAt": 1795483020000,
+          "updatedAt": 1795483020000,
+          "sourceUpdatedAt": "2026-11-24T01:17:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795483020000,
+          "endsAt": 1795521600000,
+          "effectiveStart": "202611240117",
+          "effectiveEnd": "202611241200",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "RWY 27 FICON 20 PCT ICE OBS AT 2611240117. COND NOT MNT 2611240130-2611241200.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IWD 11/173 IWD RWY 27 FICON 20 PCT ICE OBS AT 2611240117. COND NOT MNT 2611240130-2611241200."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "58aab83464f74a674e25ac258e73bd5e401b222a1d470dc460da9b069766bbaa"
+        },
+        {
+          "id": "1250316806203334",
+          "sourceId": "NMS_ID_1250316806203334",
+          "classification": "DOMESTIC",
+          "number": "173",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "IWD"
+          ],
+          "icaoLocations": [
+            "KIWD"
+          ],
+          "accountability": "IWD",
+          "issuedAt": 1795483020000,
+          "updatedAt": 1795483020000,
+          "sourceUpdatedAt": "2026-11-24T01:17:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795483020000,
+          "endsAt": 1795521600000,
+          "effectiveStart": "202611240117",
+          "effectiveEnd": "202611241200",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "RWY 27 FICON 20 PCT ICE OBS AT 2611240117. COND NOT MNT 2611240130-2611241200.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IWD 11/173 IWD RWY 27 FICON 20 PCT ICE OBS AT 2611240117. COND NOT MNT 2611240130-2611241200. 2611240117-2611241200"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "11/173 NOTAMR  Q) KZMP/QMRXX/IV/NBO/A/000/999/4631N09007W005  A) KIWD  B) 2611240117  C) 2611241200   E) RWY 27 FICON 20 PCT ICE OBS AT 2611240117 COND NOT MNT 2611240130-2611241200."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "9aa00421db34de140f3f934e1799655351bf230dc799418c43d60e3efbaedbce"
+        }
+      ]
+    },
+    {
+      "id": "4331783786337270",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795496306691,
+        "lastSeenAt": 1795496306691,
+        "kinds": [
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "MKG"
+      ],
+      "icaoLocations": [
+        "KMKG"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "4331783786337270",
+          "sourceId": "NMS_ID_4331783786337270",
+          "classification": "DOMESTIC",
+          "number": "151",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "MKG"
+          ],
+          "icaoLocations": [
+            "KMKG"
+          ],
+          "accountability": "MKG",
+          "issuedAt": 1795496040000,
+          "updatedAt": 1795496040000,
+          "sourceUpdatedAt": "2026-11-24T04:54:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795496040000,
+          "endsAt": 1795582440000,
+          "effectiveStart": "202611240454",
+          "effectiveEnd": "202611250454",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "APRON ALL FICON WET OBS AT 2611240454. COND NOT MNT 2611240500-2611241100.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!MKG 11/151 MKG APRON ALL FICON  WET OBS AT 2611240454. COND NOT MNT 2611240500-2611241100. 2611240454-2611250454"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "11/151 NOTAMR  Q) KZAU/QMNXX/IV/NBO/A/000/999/4310N08614W005  A) KMKG  B) 2611240454  C) 2611250454  E) ALL FICON   WET OBS AT 2611240454 COND NOT MNT 2611240500-2611241100."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "5df43e3d1f7b47a0847db538a90ad9329a0c02d18e4f2707fed41f34a6702282"
+        },
+        {
+          "id": "4331783786337270",
+          "sourceId": "NMS_ID_4331783786337270",
+          "classification": "DOMESTIC",
+          "number": "151",
+          "series": "",
+          "year": "",
+          "locations": [
+            "MKG"
+          ],
+          "icaoLocations": [
+            "KMKG"
+          ],
+          "accountability": "MKG",
+          "issuedAt": 1795496040000,
+          "updatedAt": 1795496040000,
+          "sourceUpdatedAt": "2026-11-24T04:54:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795496040000,
+          "endsAt": 1795582440000,
+          "effectiveStart": "202611240454",
+          "effectiveEnd": "202611250454",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "APRON ALL FICON WET OBS AT 2611240454. COND NOT MNT 2611240500-2611241100.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!MKG 11/151 MKG APRON ALL FICON WET OBS AT 2611240454. COND NOT MNT 2611240500-2611241100."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "695d1ca36eac4d93da22e7a632a09e47adb8caf140188082c5d6956db43419b8"
+        }
+      ]
+    },
+    {
+      "id": "8856487244178400",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1795489166448,
+        "lastSeenAt": 1795495092368,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "IMT"
+      ],
+      "icaoLocations": [
+        "KIMT"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "8856487244178400",
+          "sourceId": "NMS_ID_8856487244178400",
+          "classification": "DOMESTIC",
+          "number": "075",
+          "series": "",
+          "year": "",
+          "locations": [
+            "IMT"
+          ],
+          "icaoLocations": [
+            "KIMT"
+          ],
+          "accountability": "IMT",
+          "issuedAt": 1795488900000,
+          "updatedAt": 1795488900000,
+          "sourceUpdatedAt": "2026-11-24T02:55:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795488900000,
+          "endsAt": 1795528800000,
+          "effectiveStart": "202611240255",
+          "effectiveEnd": "202611241400",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY ALL FICON PATCHY WET OBS AT 2611240255. COND NOT MNT 2611240300-2611241400.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IMT 11/075 IMT TWY ALL FICON PATCHY WET OBS AT 2611240255. COND NOT MNT 2611240300-2611241400."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "79c578e1e0f1f00630088a96bc63599abdb7990c6f9dfdda7c6b43e933108da8"
+        },
+        {
+          "id": "8856487244178400",
+          "sourceId": "NMS_ID_8856487244178400",
+          "classification": "DOMESTIC",
+          "number": "75",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "IMT"
+          ],
+          "icaoLocations": [
+            "KIMT"
+          ],
+          "accountability": "IMT",
+          "issuedAt": 1795488900000,
+          "updatedAt": 1795488900000,
+          "sourceUpdatedAt": "2026-11-24T02:55:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1795488900000,
+          "endsAt": 1795528800000,
+          "effectiveStart": "202611240255",
+          "effectiveEnd": "202611241400",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY ALL FICON PATCHY WET OBS AT 2611240255. COND NOT MNT 2611240300-2611241400.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IMT 11/075 IMT TWY ALL FICON  PATCHY WET OBS AT 2611240255. COND NOT MNT 2611240300-2611241400. 2611240255-2611241400"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "11/075 NOTAMR Q) ZMP/QMXXX/IV/M/A/000/999/4549N08806W005 A) KIMT B) 2611240255 C) 2611241400  E) TWY ALL FICON PATCHY WET OBS AT 2611240255 COND NOT MNT 2611240300-2611241400."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "a26d8a39c8b742911019ae9f946935bb102372fd5751e344d9dd12007c2cd881"
+        }
+      ]
+    }
+  ]
+}

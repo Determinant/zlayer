@@ -635,6 +635,10 @@ do not satisfy the freshness gate. An NMS feed with complete collection continui
 and blocking unresolved source records likewise fails the strict readiness check.
 Fully evidenced association metadata affecting no supported query remains visible
 as an informational notice, including after expiration, and needs no allowance.
+The status page names the blocking record count separately from metadata
+discrepancies affecting no supported queries. A metadata-only row says
+`Partial source metadata`; actual blocking records still show `Partial coverage`
+and require attention. These labels do not change the health JSON or query gates.
 Other historical conflicts remain warnings; legacy feeds without `blockingRecords`
 treat all issues as blocking. Retain that distinction in rollout evidence. Enabled NMS also requires an available
 reconciliation summary without an active error; fresh deltas do not clear failed

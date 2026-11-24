@@ -26,7 +26,7 @@ test('status page preserves readiness, expected partial coverage and nonblocking
   html = renderStatusPage(value, { ...feed, unresolvedRecords: 1, blockingRecords: 0 }, NOTAM_NOW);
   assert.match(html, /<title>Healthy \| ZLayer/);
   assert.match(html, /0 blocking NOTAM issues · 1 metadata discrepancy/);
-  assert.match(html, /1 metadata discrepancy; no supported queries affected/);
+  assert.match(html, /1 metadata discrepancy affecting no supported queries/);
   assert.doesNotMatch(html, />Warning<|Ready with warnings/);
   html = renderStatusPage(value, { ...feed, unresolvedRecords: 1, blockingRecords: 0,
     historicalIssues: 1, historicalMetadataIssues: 1 }, NOTAM_NOW);
@@ -48,6 +48,27 @@ test('status page preserves readiness, expected partial coverage and nonblocking
   html = renderStatusPage(value, feed, NOTAM_NOW);
   assert.match(html, />Stale<\/td>/);
   assert.match(html, />Unavailable<\/td>/);
+});
+
+test('NOTAM status separates blocking records from harmless metadata in the same row', () => {
+  const base = readiness();
+  for (const count of [1, 3]) {
+    const value = { ...base, ready: false, sources: { ...base.sources, notams: {
+      ...base.sources.notams, coverage: 'partial' as const, error: 'unresolved-records' } },
+      problems: [{ product: 'notams', reason: 'unresolved-records', severity: 'error' as const }],
+      notices: [{ product: 'notams', reason: 'association-metadata', severity: 'info' as const, count: 1 }] };
+    const html = renderStatusPage(value, { ...notamSnapshot().feed, unresolvedRecords: count + 1, blockingRecords: count }, NOTAM_NOW);
+    const row = html.match(/<tr><th scope="row">NOTAMs[\s\S]*?<\/tr>/)![0];
+    assert.ok(row.includes(`${count} unresolved NOTAM ${count === 1 ? 'record' : 'records'} affecting supported queries · 1 metadata discrepancy affecting no supported queries · Partial coverage`));
+    assert.doesNotMatch(row, /unresolved-records/);
+    assert.match(row, /class="bad">Attention/);
+  }
+  const value = { ...base, sources: { ...base.sources, notams: { ...base.sources.notams, coverage: 'partial' as const } },
+    notices: [{ product: 'notams', reason: 'association-metadata', severity: 'info' as const, count: 1 }] };
+  const html = renderStatusPage(value, { ...notamSnapshot().feed, unresolvedRecords: 1, blockingRecords: 0 }, NOTAM_NOW);
+  const row = html.match(/<tr><th scope="row">NOTAMs[\s\S]*?<\/tr>/)![0];
+  assert.match(row, /Partial source metadata/);
+  assert.doesNotMatch(row, /unresolved|Partial coverage|Attention/);
 });
 
 test('status HTML escapes source messages and uses a policy matching its static script and style', () => {
