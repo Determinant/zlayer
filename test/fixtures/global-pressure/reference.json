@@ -1,0 +1,82 @@
+{
+  "url": "https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.20261124/12/atmos/gfs.t12z.pgrb2.0p25.f000",
+  "indexRow": "1:0:d=2026112412:PRMSL:mean sea level:anl:",
+  "range": "bytes 0-1003456/506441396",
+  "etag": "\"a41cf09b6f0ed26dc02bd84927ce937d\"",
+  "bytes": 1003457,
+  "sections": [
+    {
+      "id": 1,
+      "length": 21
+    },
+    {
+      "id": 3,
+      "length": 72,
+      "template": 0
+    },
+    {
+      "id": 4,
+      "length": 34,
+      "template": 0
+    },
+    {
+      "id": 5,
+      "length": 49,
+      "template": 3
+    },
+    {
+      "id": 6,
+      "length": 6
+    },
+    {
+      "id": 7,
+      "length": 1003255
+    }
+  ],
+  "sourceSha256": "97fde7acdc4c046f0d1c16165175e4e1380cdc2fcb02d0b521d969280d851807",
+  "gdalVersion": "3.12.2",
+  "runTime": 1795521600000,
+  "expectedIntegerPaSha256": "ad21412f0199fe39e21e838bd243169aa5f08646eda2bef9ce0a220d1ee92b8a",
+  "samples": [
+    {
+      "row": 0,
+      "column": 0,
+      "pressurePa": 102746.5546875
+    },
+    {
+      "row": 720,
+      "column": 0,
+      "pressurePa": 99910.359375
+    },
+    {
+      "row": 236,
+      "column": 488,
+      "pressurePa": 103113.5546875
+    },
+    {
+      "row": 280,
+      "column": 416,
+      "pressurePa": 102064.359375
+    },
+    {
+      "row": 480,
+      "column": 600,
+      "pressurePa": 101667.359375
+    },
+    {
+      "row": 600,
+      "column": 900,
+      "pressurePa": 99664.7578125
+    },
+    {
+      "row": 360,
+      "column": 0,
+      "pressurePa": 101273.9609375
+    },
+    {
+      "row": 400,
+      "column": 1439,
+      "pressurePa": 101517.7578125
+    }
+  ]
+}

@@ -284,6 +284,7 @@ corrections neither stall requests nor shorten a source-requested backoff.
 | `/api/weather/radar/motion/latest.json` and `/api/weather/radar/motion/<hash>.json` | NOAA STI projected cell tracks, with individual station observation times | Independent background rounds; prepared snapshots with accumulated two-hour history |
 | `/api/weather/progs/{analysis,forecast}.json` | Small catalogs of complete prepared AWC/WPC chart families | Source checks every five minutes |
 | `/api/weather/progs/{analysis,forecast}/<sha256>.json` | Immutable native-vector pressure chart | Protected while referenced; released files expire at ten minutes within the shared byte budget |
+| `/api/weather/progs/global-pressure.json` and `/api/weather/progs/global-pressure/<sha256>.json` | Complete GFS 0–72h global pressure catalog and immutable 4 hPa contours | Five-minute source checks; selected-frame PWA loading |
 | `/api/weather/progs/coverage.json` and `/api/weather/progs/coverage/<sha256>.png` | Independent NDFD weather-image catalog with explicit unpublished stops, and authenticated AWC PNGs | Source checks every five minutes; 30-second failure retry; immutable images retained within the shared budget |
 | `/api/weather/grids/{clouds,icing,winds}.json` | Latest complete prepared generation | Up to 24 hours; original source times retained |
 | `/api/weather/grids/<product>/<run>-<lead>-<level>-<identity>.zwp.gz` | Immutable native numeric grid; wind levels use `p<pressure-hPa>` | Protected while referenced; released files expire at one hour within the shared byte budget |
@@ -470,7 +471,7 @@ files remain readable beyond their product's ordinary retention age, including
 across restart; unchanged source checks do not rewrite their bytes or timestamps.
 Catalogs and raw responses still expire at their original TTLs. Unprotected grid
 artifacts expire one hour after their original source check, allowing reuse within
-a model cycle; Progs and coverage artifacts expire at ten minutes, and radar and
+a model cycle; WPC Progs and coverage artifacts expire at ten minutes, and radar and
 motion artifacts at six minutes. Current/building generations, published radar
 history and each owner's preceding-catalog grace remain protected regardless of
 those ages. Startup applies current artifact retention to saved metadata and
@@ -575,6 +576,16 @@ including source interfaces, publication markers, format limits, polling/retry
 intervals, retention, migration and rollback/correction rules. It also describes weather
 meaning and PWA selection, rendering and recovery.
 
+### Global pressure
+
+The independent GFS updater publishes `/api/weather/progs/global-pressure.json`
+and content-addressed JSON frames beneath `/api/weather/progs/global-pressure/`.
+HTTP serves prepared artifacts only. `healthz.globalPressure` reports its own
+readiness, model run, horizon, source check and errors. It acquires only the
+version-pinned PRMSL GRIB range, reuses raw inputs, and prepares one frame at a time
+in a cancellable worker. See the [owning Progs contract](../../src/layers/weather-awc/progs/README.md#global-sea-level-pressure)
+for coverage, cadence, validation, retention and client behavior.
+
 ## Deployment
 
 Place the info backend behind the app's HTTPS reverse proxy, forwarding
@@ -597,7 +608,7 @@ Use the same checks on the backend's loopback listener, through the candidate
 proxy or tunnel before cutover, and through public HTTPS after activation:
 
 - Require `healthz.forecasts.clouds`, `.icing` and `.winds`, both `healthz.progs`
-  families, and `healthz.progsCoverage` to report `ready: true`.
+  families, `healthz.progsCoverage`, and `healthz.globalPressure` to report `ready: true`.
 - Require every weather source in `healthz.readiness.sources` to be available and
   fresh with no active refresh error. This includes all three advisory families.
   Expected partial radar/motion coverage and unpublished NDFD stops remain allowed.

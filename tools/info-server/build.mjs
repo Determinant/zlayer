@@ -10,6 +10,7 @@ await build({ configFile: false, publicDir: false, logLevel: 'warn', ssr: { noEx
     rolldownOptions: { input: { main: 'tools/info-server/main.ts', server: 'tools/info-server/server.ts', worker: 'tools/info-server/worker.ts',
       'radar-worker': 'tools/info-server/radar-worker.ts', 'progs-worker': 'tools/info-server/progs-worker.ts',
       'progs-coverage-worker': 'tools/info-server/progs-coverage-worker.ts',
+      'pressure-worker': 'tools/info-server/pressure-worker.ts',
       'notams-worker': 'tools/info-server/notams-worker.ts', 'check-info-api': 'tools/check-info-api.ts',
       'replay-notams': 'tools/replay-notams.ts', 'replay-notam-bulk': 'tools/replay-notam-bulk.ts',
       'replay-info-capacity': 'tools/replay-info-capacity.ts' },

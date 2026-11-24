@@ -1,3 +1,5 @@
+import { pressureFixture } from './global-pressure';
+import { GLOBAL_PRESSURE_PROCESSING } from '@zlayer/contracts';
 import { resourceFor } from '../../tools/info-server/weather-resources';
 import { digest } from '../../tools/info-server/upstream';
 import { forecastResource, terrainResource } from '../../tools/info-server/processing';
@@ -72,9 +74,19 @@ export async function fixtureWeather(directory: string, options: { onRaw?: (sign
       await app.cache.get(resourceFor(`/api/weather/advisories/${product}.json`));
     }
   }
+  async function warmPressure() {
+    const { catalog, files } = pressureFixture((options.now ?? (() => WEATHER_NOW))());
+    for (const [path, body] of files) await app.cache.put(resourceFor(`/api/weather/progs/global-pressure/${path}`),
+      { body, sha256: digest(body), status: 200, checkedAt: catalog.checkedAt,
+        headers: { 'content-type': 'application/json', 'x-weather-artifact': GLOBAL_PRESSURE_PROCESSING } });
+    const body = Buffer.from(JSON.stringify(catalog));
+    await app.cache.put(resourceFor('/api/weather/progs/global-pressure.json'), { body, sha256: digest(body), status: 200,
+      checkedAt: catalog.checkedAt, headers: { 'content-type': 'application/json', 'x-weather-catalog': GLOBAL_PRESSURE_PROCESSING } });
+    await app.pressure.restore();
+  }
   async function warmProgs() {
     app.progs.refresh(); app.coverage.refresh();
     await Promise.all([app.progs.close(), app.coverage.close()]);
   }
-  return { ...app, warmForecast, warmAdvisories, warmProgs, warmRadar: () => seedRadar(app.cache) };
+  return { ...app, warmForecast, warmAdvisories, warmProgs, warmPressure, warmRadar: () => seedRadar(app.cache) };
 }

@@ -167,3 +167,22 @@ export function decodeGrib(bytes: ArrayBuffer, expected: GribIdentity): GribFiel
   const values = readSamples(section(5, 21), section(6, 6), section(7, 5), grid.width * grid.height);
   return { grid, values };
 }
+
+/** GFS 0.25-degree PRMSL: complete global regular latitude/longitude grid,
+ * north-to-south rows, one nonduplicated cyclic longitude column per 0.25°.
+ * Keep this source profile separate from the qualified HRRR/IFI Lambert grids. */
+export function decodeGlobalPressure(bytes: ArrayBuffer, expected: Pick<GribIdentity, 'runTime' | 'lead'>) {
+  const section = readSections(bytes);
+  checkIdentity(section(1, 21), section(4, 34), { ...expected, category: 3, parameter: 1, surface: 101 });
+  const g = section(3, 72), width = g.getUint32(30), height = g.getUint32(34);
+  const latitude = (at: number) => signed(g.getUint32(at), 32);
+  if (g.byteLength !== 72 || g.getUint8(5) !== 0 || g.getUint8(10) !== 0 || g.getUint16(12) !== 0 ||
+    g.getUint8(14) !== 6 || width !== 1440 || height !== 721 || g.getUint32(6) !== width * height ||
+    g.getUint32(38) !== 0 || g.getUint32(42) !== 0xffffffff ||
+    latitude(46) !== 90_000_000 || latitude(55) !== -90_000_000 ||
+    g.getUint32(50) !== 0 || g.getUint32(59) !== 359_750_000 ||
+    g.getUint32(63) !== 250_000 || g.getUint32(67) !== 250_000 || g.getUint8(71) !== 0) fail('global pressure geometry or scanning');
+  const values = readSamples(section(5, 21), section(6, 6), section(7, 5), width * height);
+  for (const value of values) if (!Number.isFinite(value) || value < 50_000 || value > 120_000) fail('global pressure value or missing cell');
+  return { width, height, values };
+}

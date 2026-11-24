@@ -9,6 +9,7 @@ import { mountWindMap } from './grids/wind-map';
 import { ADVISORY_COLORS } from './palette';
 import { mountRadarMap } from './radar/map';
 import { mountRadarMotionMap, MOTION_LAYERS } from './radar/motion-map';
+import { mountGlobalPressureMap } from './progs/pressure-map';
 import { mountProgsCoverageMap } from './progs/coverage-map';
 import { mountProgsMap, SURFACE_LAYERS } from './progs/map';
 
@@ -30,6 +31,7 @@ export function createWeatherMap(controller: WeatherController): MapLayerModule<
   let winds: ReturnType<typeof mountWindMap> | undefined;
   let radar: ReturnType<typeof mountRadarMap> | undefined;
   let motion: ReturnType<typeof mountRadarMotionMap> | undefined;
+  let pressure: ReturnType<typeof mountGlobalPressureMap> | undefined;
   let coverage: ReturnType<typeof mountProgsCoverageMap> | undefined;
   let pireps: ReturnType<typeof mountPirepMap> | undefined;
   let progs: ReturnType<typeof mountProgsMap> | undefined;
@@ -68,9 +70,10 @@ export function createWeatherMap(controller: WeatherController): MapLayerModule<
     if (selectionChanged || grid.data !== oldGrid?.data || grid.nearby !== oldGrid?.nearby ||
       grid.loading !== oldGrid?.loading || last?.forecastRetry !== state.forecastRetry) grids?.update();
     if (selectionChanged || last?.wind.data !== state.wind.data || last?.forecastRetry !== state.forecastRetry) winds?.update();
+    if (selectionChanged || last?.pressure !== state.pressure || last?.progsRetry !== state.progsRetry) pressure?.update();
     if (selectionChanged || last?.coverage !== state.coverage || last?.progsRetry !== state.progsRetry) coverage?.update();
     if (selectionChanged || last?.progs.analysis.snapshot !== state.progs.analysis.snapshot ||
-      last?.progs.forecast.snapshot !== state.progs.forecast.snapshot || last?.progsRetry !== state.progsRetry) progs?.update();
+      last?.progs.forecast.snapshot !== state.progs.forecast.snapshot || last?.pressureDisplay !== state.pressureDisplay || last?.progsRetry !== state.progsRetry) progs?.update();
     if (selectionChanged || last?.radar.snapshot !== state.radar.snapshot || last?.radarRetry !== state.radarRetry) radar?.update();
     if (selectionChanged || last?.radar.snapshot !== state.radar.snapshot || last?.radarMotion.snapshot !== state.radarMotion.snapshot ||
       last?.radarRetry !== state.radarRetry || last?.radarDisplay.sites !== state.radarDisplay.sites) motion?.update();
@@ -112,7 +115,7 @@ export function createWeatherMap(controller: WeatherController): MapLayerModule<
       scope.add(() => controller.setAdvisoryDisplay({ loading: false, ids: [] }));
       scope.add(() => {
         submission = undefined; grids = undefined; winds = undefined; radar = undefined;
-        pireps = undefined; motion = undefined; coverage = undefined; progs = undefined;
+        pireps = undefined; motion = undefined; coverage = undefined; pressure = undefined; progs = undefined;
         inputs = undefined; previous = ''; attempted = undefined; retry = -1;
       });
       scope.add(() => { if (next.getSource(SOURCE)) next.removeSource(SOURCE); });
@@ -147,6 +150,8 @@ export function createWeatherMap(controller: WeatherController): MapLayerModule<
       scope.add(winds.destroy);
       coverage = mountProgsCoverageMap(map, controller, ADVISORY_LAYERS[0]!);
       scope.add(coverage.destroy);
+      pressure = mountGlobalPressureMap(map, controller, PIREP_LAYER);
+      scope.add(pressure.destroy);
       progs = mountProgsMap(map, controller, PIREP_LAYER);
       scope.add(progs.destroy);
       controller.setPicker(point => {

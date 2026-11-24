@@ -105,6 +105,7 @@ async function resetWeather() {
     if (!weatherSeeded) {
       // Each reset gets a pristine copy; mutated data cannot leak between tests.
       await weather.warmProgs();
+      await weather.warmPressure();
       await weather.warmRadar();
       await cp(cacheDirectory, seedDirectory, { recursive: true });
       weatherSeeded = true;

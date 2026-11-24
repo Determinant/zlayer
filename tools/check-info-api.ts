@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
+import { isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
   isPirepSourceSnapshot, isRadarContours, isRadarMotionCatalog, isRadarMotionSnapshot, isAwcAdvisorySnapshot,
   isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
 import { isNativeManifest } from '../src/layers/weather-awc/grids/native-source';
@@ -97,7 +97,7 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   }
   const health = (await read('/api/weather/healthz')).json();
   assert.ok(isRecord(health) && health.ok === true && isRecord(health.forecasts) && isRecord(health.progs));
-  for (const group of [health.forecasts, health.progs, { coverage: health.progsCoverage, radar: health.radar, motion: health.radarMotion }]) {
+  for (const group of [health.forecasts, health.progs, { coverage: health.progsCoverage, pressure: health.globalPressure, radar: health.radar, motion: health.radarMotion }]) {
     for (const [name, state] of Object.entries(group)) assert.ok(isRecord(state) && state.ready === true, `${name}: not ready`);
   }
   assert.ok(isRecord(health.readiness) && isRecord(health.readiness.sources), 'Weather readiness status missing');
@@ -114,7 +114,7 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     if (actual === missing.analysisTime && status.checkedAt === expected && status.ready === true) return expected;
     return undefined;
   };
-  for (const name of ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'radar', 'radarMotion',
+  for (const name of ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'progs.global-pressure', 'radar', 'radarMotion',
     'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps']) {
     const state: unknown = health.readiness.sources[name];
     assert.ok(isRecord(state), `${name}: readiness status missing`);
@@ -167,6 +167,19 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     if (product === 'analysis') analysisFresh(catalog.frames[0]!.validTime, 'Surface analysis');
     else assert.ok(catalog.frames.some(frame => frame.validTime >= Date.now()), 'Surface forecast horizon has expired');
     for (const reference of catalog.frames) assert.ok(isSurfaceArtifact((await file('/api/weather/progs/', reference)).json()));
+  }
+  const pressureResponse = await read('/api/weather/progs/global-pressure.json'), pressure = pressureResponse.json();
+  assert.equal(pressureResponse.response.headers.get('x-weather-catalog'), GLOBAL_PRESSURE_PROCESSING);
+  assert.ok(isGlobalPressureCatalog(pressure), 'Invalid global pressure catalog');
+  fresh(pressure.checkedAt, INFO_FRESHNESS.charts, 'Global pressure source check');
+  fresh(pressure.runTime, INFO_FRESHNESS.globalPressureRun, 'Global pressure model run', 0);
+  assert.ok(pressure.frames.at(-1)!.validTime >= Date.now(), 'Global pressure forecast horizon expired');
+  // Qualify every native lead: publication promises all 25 immutable artifacts.
+  for (const reference of pressure.frames) {
+    const artifact = (await file('/api/weather/progs/global-pressure/', reference)).json();
+    assert.ok(isGlobalPressureArtifact(artifact), 'Invalid global pressure artifact');
+    assert.equal(artifact.runTime, pressure.runTime); assert.equal(artifact.validTime, reference.validTime);
+    assert.equal(artifact.leadHours, reference.leadHours); assert.equal(artifact.source.sha256, reference.sourceHash);
   }
   const coverage = (await read('/api/weather/progs/coverage.json')).json(); assert.ok(isProgsCoverageCatalog(coverage));
   const retainedCoverageCheck = missingAnalysis('progs.coverage');

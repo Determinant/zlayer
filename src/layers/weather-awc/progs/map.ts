@@ -2,6 +2,7 @@ import type { Map, ExpressionSpecification } from 'maplibre-gl';
 import { createSourceSubmission } from '../../../core/map/source-submission';
 import type { SurfaceBoundary, SurfaceFrame, SurfacePhase } from '@zlayer/contracts';
 import type { WeatherController } from '../controller';
+import { globalPressureShown } from './pressure-time';
 import { isSurfacePressureLabel, SURFACE_COLORS } from './palette';
 
 const SOURCE = 'weather-awc-progs';
@@ -71,7 +72,7 @@ function cycloneImage(hurricane: boolean): ImageData {
 
 export function mountProgsMap(map: Map, controller: WeatherController, before: string) {
   let shown: SurfaceFrame | undefined, key = '', destroyed = false;
-  let isobars = controller.getSnapshot().preferences.awcProgsIsobars;
+  let isobars = false;
   let retry = controller.getSnapshot().progsRetry;
   const images = new Set<string>();
   const clearResources = () => {
@@ -95,8 +96,9 @@ export function mountProgsMap(map: Map, controller: WeatherController, before: s
       clearResources(); controller.setProgsRenderError(undefined);
       return;
     }
-    if (isobars !== state.preferences.awcProgsIsobars) {
-      isobars = state.preferences.awcProgsIsobars;
+    const showIsobars = state.preferences.awcProgsIsobars && !globalPressureShown(state);
+    if (isobars !== showIsobars) {
+      isobars = showIsobars;
       for (const id of ISOBAR_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', shown && isobars ? 'visible' : 'none');
     }
     const frame = state.preferences.awcEnabled && state.preferences.awcProgs ? selection.frame : undefined;

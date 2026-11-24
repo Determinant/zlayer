@@ -36,6 +36,7 @@ export function forecastChanges(state: WeatherState) {
   if (product && product !== 'winds') add(product, gridTimes(state.grid, p.awcGridMode, p.awcGridAltitude));
   if (p.awcWindBarbs || product === 'winds') add('winds', gridTimes(state.wind, 'temperature', p.awcWindAltitude));
   if (p.awcProgs) add('progs', state.progs.forecast.snapshot?.frames.map(frame => frame.validTime) ?? []);
+  if (p.awcProgs && p.awcProgsIsobars) add('progs', state.pressure.snapshot?.frames.map(frame => frame.validTime) ?? []);
   if (p.awcProgs && p.awcProgsCoverage) add('progs', state.coverage.snapshot?.frames
     .filter(frame => frame.validTime > frame.chartReferenceTime).map(frame => frame.validTime) ?? []);
   if (p.awcRadar) add('radar', radarTimes(state.radar.snapshot, state.now));
@@ -63,7 +64,7 @@ export function createWeatherSelectors() {
       .filter(advisory => advisoryEnabled(advisory, state.preferences)));
   const changes = memoizeSelection(state => [state.preferences, ...snapshots(state),
     state.grid.products.clouds.manifest, state.grid.products.icing.manifest, state.wind.products.winds.manifest,
-    state.progs.forecast.snapshot, state.coverage.snapshot, state.radar.snapshot, state.preferences.awcRadar ? state.now : 0,
+    state.progs.forecast.snapshot, state.coverage.snapshot, state.pressure.snapshot, state.radar.snapshot, state.preferences.awcRadar ? state.now : 0,
   ], forecastChanges);
   const times = memoizeSelection(state => [changes(state)], state => changes(state).map(change => change.time));
   return { visibleAdvisories, forecastChanges: changes, forecastTimes: times };
@@ -80,6 +81,7 @@ export function reconcileWeatherTime(state: WeatherState, now: number, times = f
     ![...Object.values(next.grid.products), ...Object.values(next.wind.products)].some(product => product.manifest?.frames.some(frame => frame.validTime === next.selectedTime)) &&
     !next.progs.forecast.snapshot?.frames.some(frame => frame.validTime === next.selectedTime) &&
     !(next.progs.forecast.snapshot === undefined && next.retainedProgsTimes?.includes(next.selectedTime)) &&
+    !next.pressure.snapshot?.frames.some(frame => frame.validTime === next.selectedTime) &&
     !next.coverage.snapshot?.frames.some(frame => frame.validTime === next.selectedTime) &&
     !(next.selectedTime <= next.now && radarTimes(next.radar.snapshot, next.now).some(time => time <= next.selectedTime!))) {
     next.selectedTime = null;

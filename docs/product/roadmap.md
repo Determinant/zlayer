@@ -211,6 +211,9 @@ delivery checks for each release.
   prepared/cached independently by the info server. Captured source fixtures,
   native-time selection, optional offline snapshots and independent slim controls
   accompany the feature. Delivery requires matching server and app contracts.
+  Global GFS sea-level pressure now supplies 4 hPa contours at native three-hour
+  stops through 72 hours; WPC fronts/centers retain their regional coverage and
+  distinct chart times. Pressure acquisition is selected-frame-only in the PWA.
   Ridges use NOAA pressure contours and chart labels.
   NDFD precipitation/weather shading now uses independently prepared AWC images,
   an explicit chance/likely/fog legend and visible gaps at unpublished times.

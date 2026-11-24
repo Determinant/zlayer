@@ -13,6 +13,9 @@ import { weatherAwcPreferences, type WeatherAwcPreferences } from './preferences
 import { surfaceFrame, type SurfaceStates } from './progs/time';
 import type { RadarState } from './radar/client';
 import { isSurfacePressureLabel } from './progs/palette';
+import type { GlobalPressureState } from './progs/pressure-client';
+import { globalPressureFrame, globalPressureShown } from './progs/pressure-time';
+import type { GlobalPressureFile, GlobalPressureArtifact } from '@zlayer/contracts';
 import type { ProgsCoverageState } from './progs/coverage-client';
 import { progsCoverageFrame } from './progs/coverage-time';
 import type { ProgsCoverageFile } from '@zlayer/contracts';
@@ -62,6 +65,8 @@ export type WeatherState = {
   /** Inactive selection metadata survives release of decoded pressure charts. */
   retainedProgsTimes?: readonly number[] | undefined;
   progsRetry: number;
+  pressure: GlobalPressureState;
+  pressureDisplay: { loading: boolean; validTime?: number; runTime?: number; error?: string };
   coverage: ProgsCoverageState;
   coverageDisplay: { loading: boolean; validTime?: number; error?: string };
   progsRenderError?: string | undefined;
@@ -97,7 +102,7 @@ export function forecastPreparation(state: WeatherState) {
   }), { ready: 0, total: 0, failed: 0, limited: false });
 }
 export function createWeatherController(clients: WeatherClients) {
-  const { grids: gridClient, radar: radarClient, motion: motionClient, coverage: coverageClient } = clients;
+  const { grids: gridClient, radar: radarClient, motion: motionClient, coverage: coverageClient, pressure: pressureClient } = clients;
   const altitudeControls = createLayerEvents<'icing' | 'winds'>();
   const gridController = gridClient && createGridController(gridClient, grid => acceptGrid({ grid }));
   const windController = gridClient && createGridController(gridClient, wind => acceptGrid({ wind }), ['winds']);
@@ -108,6 +113,7 @@ export function createWeatherController(clients: WeatherClients) {
     pireps: { loading: false }, pirepRetry: 0, pirepView: [], pirepSelection: null, pirepDisplay: { loading: false },
     radar: { loading: false }, radarRetry: 0, radarDisplay: { loading: false, sites: [] },
     radarMotion: { loading: false }, radarMotionDisplay: { loading: false, cells: 0, stations: 0 },
+    pressure: { loading: false }, pressureDisplay: { loading: false },
     coverage: { loading: false }, coverageDisplay: { loading: false },
     progsRetry: 0, progs: { analysis: { loading: false }, forecast: { loading: false } },
     products: { gairmet: { loading: false }, sigmet: { loading: false }, cwa: { loading: false } } });
@@ -227,6 +233,17 @@ export function createWeatherController(clients: WeatherClients) {
       reconcileAndPublish({ radarRetry: store.getSnapshot().radarRetry + 1 });
       products.retry(['motion', 'radar']); demand();
     },
+    pressureSelection() {
+      const state = store.getSnapshot();
+      return globalPressureFrame(state.pressure.snapshot, state.selectedTime, state.now);
+    },
+    loadPressure(file: GlobalPressureFile, signal: AbortSignal, onReady?: (value: GlobalPressureArtifact) => void) {
+      if (!pressureClient) throw new Error('Global pressure client is unavailable');
+      return pressureClient.load(file, signal, onReady);
+    },
+    setPressureDisplay(pressureDisplay: WeatherState['pressureDisplay']) {
+      if (JSON.stringify(store.getSnapshot().pressureDisplay) !== JSON.stringify(pressureDisplay)) publishDisplay({ pressureDisplay });
+    },
     coverageSelection() {
       const state = store.getSnapshot();
       return progsCoverageFrame(state.coverage.snapshot, state.selectedTime, state.now);
@@ -244,7 +261,7 @@ export function createWeatherController(clients: WeatherClients) {
     },
     retryProgs() {
       reconcileAndPublish({ progsRetry: store.getSnapshot().progsRetry + 1 });
-      products.retry(['progs', 'coverage']);
+      products.retry(['progs', 'coverage', 'pressure']);
       demand();
     },
     setProgsRenderError(progsRenderError: string | undefined) {
@@ -304,7 +321,7 @@ export function createWeatherController(clients: WeatherClients) {
         const visible = new Set(visibleAdvisories().map(advisory => advisory.id));
         const s = store.getSnapshot();
         if (s.preferences.awcProgs && !s.progsRenderError) for (const feature of surfaceFrame(s.progs, s.selectedTime, s.now).frame?.features ?? []) {
-          if (s.preferences.awcProgsIsobars || feature.kind !== 'ISOBAR' && !isSurfacePressureLabel(feature)) visible.add(feature.id);
+          if (s.preferences.awcProgsIsobars && !globalPressureShown(s) || feature.kind !== 'ISOBAR' && !isSurfacePressureLabel(feature)) visible.add(feature.id);
         }
         const selectedIds = ids.filter(id => visible.has(id));
         const currentPoint = store.getSnapshot().gridDisplay || store.getSnapshot().windDisplay ? gridPoint : undefined;

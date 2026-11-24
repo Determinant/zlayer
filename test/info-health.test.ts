@@ -13,6 +13,7 @@ function healthy(): InfoHealthInput {
   const forecast = { ...published, runTime: NOTAM_NOW - 3600_000, validThrough: NOTAM_NOW + 3600_000 };
   return { forecasts: { clouds: forecast, icing: forecast, winds: forecast },
     progs: { analysis: { ...published, validTimes: [NOTAM_NOW] }, forecast: { ...published, validTimes: [NOTAM_NOW + 3600_000] } },
+    globalPressure: { ...published, runTime: NOTAM_NOW, validThrough: NOTAM_NOW + 72 * 3600_000 },
     progsCoverage: { ...published, analysisTime: NOTAM_NOW, validTimes: [NOTAM_NOW, NOTAM_NOW + 3600_000] },
     radar: { ...published, observedAt: NOTAM_NOW }, radarMotion: { ...published, newestObservedAt: NOTAM_NOW, unavailable: 0 },
     advisories: { gairmet: published, sigmet: published, cwa: published }, notams: notamSnapshot().feed,

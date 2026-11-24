@@ -5,7 +5,7 @@ import { ADVISORY_MAX_AGE_MS } from './weather-resources';
 // The HTTP summary and artifact probe share these freshness policies. Availability
 // still belongs to each product; expected geographic/publication gaps are coverage.
 export const INFO_FRESHNESS = { gridCheck: 90 * 60_000, modelRun: 3 * 3600_000, charts: 10 * 60_000,
-  analysis: 6 * 3600_000, advisory: ADVISORY_MAX_AGE_MS, radar: RADAR_MAX_AGE, notams: NOTAM_STALE_MS,
+  globalPressureRun: 18 * 3600_000, analysis: 6 * 3600_000, advisory: ADVISORY_MAX_AGE_MS, radar: RADAR_MAX_AGE, notams: NOTAM_STALE_MS,
   fullSync: NOTAM_FULL_SYNC_MAX_AGE, tfrs: TFR_STALE_MS } as const;
 export function freshAt(time: unknown, now: number, maxAge: number, futureTolerance = 30_000): boolean {
   return typeof time === 'number' && Number.isFinite(time) && time <= now + futureTolerance && now - time < maxAge;
@@ -28,6 +28,7 @@ type Motion = Published & { newestObservedAt?: number | null | undefined; unavai
 export type InfoHealthInput = {
   forecasts: Record<string, Forecast>; progs: Record<string, Charts>; progsCoverage: Charts & { analysisTime?: number | undefined };
   radar: Radar; radarMotion: Motion; advisories: Record<string, Published>; notams: NotamFeedStatus;
+  globalPressure: Forecast;
   pireps: Published;
   tfrs: Published & { unresolvedRecords: number };
   notamReconciliation: { state: string; error: string | null; nextAttemptAt: number } | null;
@@ -69,6 +70,9 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
   source('progs.coverage', { ...coverage, ready: coverage.ready && !!coverage.validTimes?.length }, INFO_FRESHNESS.charts,
     { checks: [age('analysis-valid', coverage.analysisTime, INFO_FRESHNESS.analysis), horizon(coverageTimes.length ? Math.max(...coverageTimes) : undefined)],
       coverage: coverage.unavailableTimes?.length ? 'partial' : 'complete' });
+  const pressure = input.globalPressure ?? { ready: false };
+  source('progs.global-pressure', pressure, INFO_FRESHNESS.charts,
+    { checks: [age('model-run', pressure.runTime, INFO_FRESHNESS.globalPressureRun), horizon(pressure.validThrough)] });
   source('radar', input.radar, INFO_FRESHNESS.radar, { checks: [age('radar-observation', input.radar.observedAt, INFO_FRESHNESS.radar)],
     coverage: input.radar.unavailable?.length ? 'partial' : 'complete' });
   source('radarMotion', input.radarMotion, INFO_FRESHNESS.radar, { checks: [age('radar-observation', input.radarMotion.newestObservedAt, INFO_FRESHNESS.radar)],

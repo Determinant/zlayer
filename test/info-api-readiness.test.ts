@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RADAR_MOTION_ROOT, progsCoverageSource, type RadarMotionSnapshot, type RadarMotionCatalog } from '@zlayer/contracts';
+import { pressureFixture } from './fixtures/global-pressure';
+import { GLOBAL_PRESSURE_PROCESSING } from '@zlayer/contracts';
 import { checkInfoApi } from '../tools/check-info-api';
 import { modelPath, SOURCE_ROOT, type NativeManifest } from '../src/layers/weather-awc/grids/native-source';
 import { digest, type Payload } from '../tools/info-server/upstream';
@@ -56,11 +58,15 @@ test('deployment readiness requires current weather as well as authenticated sav
     files: [{ path: `motion/${hash}.json`, sha256: hash, byteLength: motionBody.length, availableAt: WEATHER_NOW }] };
   json('/api/weather/radar/motion/latest.json', motionCatalog);
   responses.set(`/api/weather/radar/motion/${hash}.json`, { body: motionBody, headers: {} });
+  const pressure = pressureFixture(WEATHER_NOW);
+  responses.set('/api/weather/progs/global-pressure.json', { body: Buffer.from(JSON.stringify(pressure.catalog)),
+    headers: { 'x-weather-catalog': GLOBAL_PRESSURE_PROCESSING } });
+  for (const [path, body] of pressure.files) responses.set(`/api/weather/progs/global-pressure/${path}`, { body, headers: {} });
   const ready = { ready: true };
-  const weatherSources = ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'radar', 'radarMotion',
+  const weatherSources = ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'progs.global-pressure', 'radar', 'radarMotion',
     'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps'];
   json('/api/weather/healthz', { ok: true, forecasts: { clouds: ready, icing: ready, winds: ready },
-    progs: { analysis: ready, forecast: ready }, progsCoverage: ready, radar: ready, radarMotion: ready,
+    progs: { analysis: ready, forecast: ready }, progsCoverage: ready, globalPressure: ready, radar: ready, radarMotion: ready,
     readiness: { sources: Object.fromEntries(weatherSources.map(name => [name,
       { available: true, fresh: true, coverage: ['radar', 'radarMotion', 'progs.coverage'].includes(name) ? 'partial' : 'complete', error: null }])) } });
   for (const product of ['gairmet', 'sigmet', 'cwa'] as const) json(`/api/weather/advisories/${product}.json`, advisorySnapshot(product));
@@ -74,6 +80,9 @@ test('deployment readiness requires current weather as well as authenticated sav
 
   type Edit = { path: string; update: (value: any) => void; error?: RegExp; warnings?: string[] };
   const edits: Edit[] = [
+    { path: '/api/weather/progs/global-pressure.json', update: v => { v.frames.pop(); }, error: /Invalid global pressure catalog/ },
+    { path: '/api/weather/progs/global-pressure.json', update: v => { v.checkedAt -= 11 * MINUTE; }, error: /source check: stale/ },
+
     { path: '/api/weather/pireps.json', update: v => { v.records = ['<AircraftReport/>']; }, warnings: [] },
     { path: '/api/weather/pireps.json', update: v => { v.records = ['<AircraftReport><quality_control_flags><bad_location>TRUE</bad_location></quality_control_flags></AircraftReport>']; }, warnings: [] },
     { path: '/api/weather/pireps.json', update: v => { v.records = [null]; }, error: /Invalid aircraft-report source snapshot/ },

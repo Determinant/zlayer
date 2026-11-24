@@ -1,4 +1,4 @@
-import { PIREP_MAX_BYTES, PIREP_SOURCE_MAX_AGE_MS, PROGS_COVERAGE_MAX_BYTES, PROGS_COVERAGE_CATALOG_MAX_BYTES, RADAR_MOTION_MAX_BYTES, SURFACE_MAX_BYTES, SURFACE_CATALOG_MAX_BYTES } from '@zlayer/contracts';
+import { GLOBAL_PRESSURE_MAX_BYTES, GLOBAL_PRESSURE_CATALOG_MAX_BYTES, PIREP_MAX_BYTES, PIREP_SOURCE_MAX_AGE_MS, PROGS_COVERAGE_MAX_BYTES, PROGS_COVERAGE_CATALOG_MAX_BYTES, RADAR_MOTION_MAX_BYTES, SURFACE_MAX_BYTES, SURFACE_CATALOG_MAX_BYTES } from '@zlayer/contracts';
 import { isModelVersion, modelVersionKey, type ModelVersion, type ModelMirror } from '../../src/layers/weather-awc/grids/source-version';
 
 export const MiB = 1024 * 1024;
@@ -7,7 +7,7 @@ const GAIRMET_REFRESH_MS = 60_000;
 export const ADVISORY_MAX_AGE_MS = 10 * 60_000;
 export const advisoryRefreshAge = (product: string) => product === 'gairmet' ? GAIRMET_REFRESH_MS : 20_000;
 export type Resource = {
-  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'radar' | 'prepared'; url: string; kind: 'json' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
+  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'gfs' | 'radar' | 'prepared'; url: string; kind: 'json' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
   ttl: number; maxBytes: number; range?: string; indexHash?: string; multipleGribs?: true;
   version?: ModelVersion;
   /** Ask intermediary caches to revalidate on acquisition; local TTL still applies. */
@@ -28,7 +28,7 @@ export class InvalidForecastSourceError extends HttpError {
 export class InvalidForecastIndexError extends InvalidForecastSourceError {}
 const awc = 'https://aviationweather.gov/api/data/';
 const nomads = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/';
-export type PreparedFamily = 'forecast' | 'progs' | 'coverage' | 'radar' | 'motion' | 'pireps';
+export type PreparedFamily = 'forecast' | 'progs' | 'pressure' | 'coverage' | 'radar' | 'motion' | 'pireps';
 type WeatherRoute = { type: 'query'; resource: Resource } |
   { type: 'catalog' | 'artifact'; family: PreparedFamily; resource: Resource };
 const preparedRoutes: { pattern: RegExp; type: 'catalog' | 'artifact'; family: PreparedFamily; maxBytes: number }[] = [
@@ -36,6 +36,8 @@ const preparedRoutes: { pattern: RegExp; type: 'catalog' | 'artifact'; family: P
   { pattern: /^\/api\/weather\/grids\/(clouds|icing|winds)\.json$/, type: 'catalog', family: 'forecast', maxBytes: 4 * MiB },
   { pattern: /^\/api\/weather\/progs\/(analysis|forecast)\.json$/, type: 'catalog', family: 'progs', maxBytes: SURFACE_CATALOG_MAX_BYTES },
   { pattern: /^\/api\/weather\/progs\/coverage\.json$/, type: 'catalog', family: 'coverage', maxBytes: PROGS_COVERAGE_CATALOG_MAX_BYTES },
+  { pattern: /^\/api\/weather\/progs\/global-pressure\.json$/, type: 'catalog', family: 'pressure', maxBytes: GLOBAL_PRESSURE_CATALOG_MAX_BYTES },
+  { pattern: /^\/api\/weather\/progs\/global-pressure\/[a-f0-9]{64}\.json$/, type: 'artifact', family: 'pressure', maxBytes: GLOBAL_PRESSURE_MAX_BYTES },
   { pattern: /^\/api\/weather\/radar\/latest\.json$/, type: 'catalog', family: 'radar', maxBytes: 16 * MiB },
   { pattern: /^\/api\/weather\/radar\/motion\/latest\.json$/, type: 'catalog', family: 'motion', maxBytes: 32 * 1024 },
   { pattern: /^\/api\/weather\/progs\/(analysis|forecast)\/[a-f0-9]{64}\.json$/, type: 'artifact', family: 'progs', maxBytes: SURFACE_MAX_BYTES },
@@ -49,7 +51,7 @@ const preparedRoutes: { pattern: RegExp; type: 'catalog' | 'artifact'; family: P
 // Immutable files remain available while their owner retains them. These ages
 // only reclaim released files; catalogs keep their independent delivery TTL.
 const artifactRetention: Record<PreparedFamily, number> = {
-  forecast: 60 * 60_000, progs: 10 * 60_000, coverage: 10 * 60_000, radar: 6 * 60_000, motion: 6 * 60_000, pireps: PIREP_SOURCE_MAX_AGE_MS,
+  forecast: 60 * 60_000, progs: 10 * 60_000, pressure: 60 * 60_000, coverage: 10 * 60_000, radar: 6 * 60_000, motion: 6 * 60_000, pireps: PIREP_SOURCE_MAX_AGE_MS,
 };
 
 /** Fixed-cardinality accounting. Shared model inputs cannot be charged to one
@@ -57,6 +59,7 @@ const artifactRetention: Record<PreparedFamily, number> = {
 export function cacheProduct(resource: Resource): string {
   const path = new URL(resource.url).pathname;
   if (resource.upstream === 'hrrr') return 'hrrr-inputs';
+  if (resource.upstream === 'gfs') return 'gfs-inputs';
   if (resource.upstream === 'nomads') return 'ifi-inputs';
   if (resource.kind === 'gairmet-cache') return 'gairmet';
   if (resource.kind === 'pirep-cache') return 'pireps';
@@ -68,6 +71,7 @@ export function cacheProduct(resource: Resource): string {
   if (product) return product.replace('-v3', '');
   if (path.startsWith('/api/weather/radar/')) return path.includes('/motion/') ? 'motion' : 'radar';
   if (path.startsWith('/api/weather/progs/coverage')) return 'coverage';
+  if (path.startsWith('/api/weather/progs/global-pressure')) return 'global-pressure';
   const progs = /^\/api\/weather\/progs\/(analysis|forecast)[/.]/.exec(path)?.[1];
   if (progs) return `progs-${progs}`;
   if (path === '/api/weather/pireps.json') return 'pireps';

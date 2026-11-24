@@ -21,7 +21,7 @@ const evidenceHeaders = (response: Response) => Object.fromEntries(['last-modifi
 
 export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fetch; spacing?: number; userAgent?: string; now?: () => number; evidence?: ReturnType<typeof createSourceEvidence> }) {
   const queues = { awc: new UpstreamQueue(2, options.spacing ?? 1000), nomads: new UpstreamQueue(4, options.spacing ?? 600),
-    hrrr: new UpstreamQueue(4, options.spacing ?? 100), radar: new UpstreamQueue(2, options.spacing ?? 250) };
+    hrrr: new UpstreamQueue(4, options.spacing ?? 100), gfs: new UpstreamQueue(2, options.spacing ?? 250), radar: new UpstreamQueue(2, options.spacing ?? 250) };
   const fetcher = options.fetch ?? fetch;
   async function read(resource: Resource, signal: AbortSignal): Promise<Payload> {
     if (resource.upstream === 'prepared') throw new HttpError(500, 'Prepared data needs the processor');

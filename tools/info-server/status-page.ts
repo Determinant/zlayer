@@ -21,7 +21,7 @@ export function prefersStatusPage(accept = ''): boolean {
   return html > 0 && html >= json;
 }
 const names: Record<string, string> = { clouds: 'Clouds', icing: 'Icing', winds: 'Winds',
-  'progs.analysis': 'Surface analysis', 'progs.forecast': 'Surface forecast', 'progs.coverage': 'Chart coverage',
+  'progs.analysis': 'Surface analysis', 'progs.forecast': 'Surface forecast', 'progs.coverage': 'Chart coverage', 'progs.global-pressure': 'Global pressure',
   radar: 'Radar', radarMotion: 'Storm motion', 'advisory.gairmet': 'G-AIRMETs', 'advisory.sigmet': 'SIGMETs',
   'advisory.cwa': 'CWAs', pireps: 'Pilot reports', tfrs: 'TFRs', notams: 'NOTAMs', 'notams.reconciliation': 'NOTAM full sync' };
 const escape = (value: string) => value.replace(/[&<>"']/g, character => ({

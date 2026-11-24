@@ -1,5 +1,6 @@
 import { PirepClient } from '../../src/layers/weather-awc/pireps/client';
 import type { NavigationData } from '@zlayer/contracts';
+import { GlobalPressureClient } from '../../src/layers/weather-awc/progs/pressure-client';
 import { ProgsCoverageClient } from '../../src/layers/weather-awc/progs/coverage-client';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
@@ -22,6 +23,7 @@ const errors: string[] = [];
 map.on('error', event => errors.push(event.error.message));
 const controller = createWeatherController({ advisories: new AdvisoryClient(new URL('/api/weather/advisories/', location.href).href, true),
     pireps: new PirepClient(new URL('/api/weather/pireps.json', location.href).href),
+    ...(new URLSearchParams(location.search).has('global') ? { pressure: new GlobalPressureClient(new URL('/api/weather/progs/', location.href).href) } : {}),
     coverage: new ProgsCoverageClient(new URL('/api/weather/progs/', location.href).href),
     progs: new ProgsClient(new URL('/api/weather/progs/', location.href).href),
     radar: new RadarClient(new URL('/api/weather/radar/', location.href).href) });

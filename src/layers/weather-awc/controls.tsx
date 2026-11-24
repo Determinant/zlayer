@@ -173,7 +173,7 @@ function WeatherToolboxContent({ controller, panel }: { controller: WeatherContr
     setFocusAltitude(false);
   }, [panel.open, focusAltitude, category]);
   return <section ref={content} className="ui-toolbox awc-toolbox" aria-label="AWC Weather toolbox">
-      <div className="awc-toolbox-heading"><h3 className="ui-toolbox-title">AWC Weather</h3><span>{category === 'pireps' ? 'AWC reports' : category === 'progs' ? 'N. America' : 'CONUS'}</span>
+      <div className="awc-toolbox-heading"><h3 className="ui-toolbox-title">AWC Weather</h3><span>{category === 'pireps' ? 'AWC reports' : category === 'progs' ? 'Global pressure' : 'CONUS'}</span>
         <button className="ui-switch" type="button" role="switch" aria-label="Show AWC weather"
           aria-checked={p.awcEnabled} onClick={() => controller.change({ awcEnabled: !p.awcEnabled })}>
           <span className="switch" aria-hidden="true"><i /></span>

@@ -4,7 +4,7 @@
 
 The independent `weather-awc` plugin supplies G-AIRMETs, domestic/convective SIGMETs,
 CWAs and freezing contours, [PIREPs/AIREPs](pireps/README.md), CONUS cloud/freezing/icing/wind/temperature forecasts,
-WPC pressure charts and NDFD weather coverage through [Progs](progs/README.md), and current/recent
+global GFS pressure, regional WPC charts and NDFD weather coverage through [Progs](progs/README.md), and current/recent
 [NEXRAD/TDWR radar](radar/README.md) with optional storm-motion tracks.
 Map weather starts off. METAR/TAF and navigation remain independent plugins.
 The parent map attachment uses core's `LayerScope` for independent child disposal,
@@ -401,7 +401,7 @@ The service worker bypasses `/api/weather/` and `cache: no-store` requests so a
 failed live check cannot silently become a successful cached response.
 
 Core storage slots retain the last validated snapshot for each advisory family,
-three forecast catalogs, Progs chart/coverage pointers, and radar/motion catalogs.
+three forecast catalogs, Progs chart/coverage/global-pressure pointers, and radar/motion catalogs.
 Each record is capped at 4 MiB of UTF-16 text, subject to browser quota; individual
 catalog contracts impose smaller bounds. The [Progs guide](progs/README.md) describes
 its larger, server-smoothed chart files and compatibility with former inline snapshots.

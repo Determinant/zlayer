@@ -1,4 +1,9 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { prepareGlobalPressure } from '../../tools/info-server/pressure-worker';
+import { digest } from '../../tools/info-server/upstream';
+import { pressureFixture } from '../fixtures/global-pressure';
+import pressureReference from '../fixtures/global-pressure/reference.json' with { type: 'json' };
 import { advisorySource, WEATHER_NOW } from '../fixtures/awc-advisories';
 
 test.beforeEach(async ({ request }) => {
@@ -7,7 +12,10 @@ test.beforeEach(async ({ request }) => {
     sigmet: advisorySource('sigmet'), cwa: advisorySource('cwa') } });
 });
 
-async function enable(page: Page, prepared = true) {
+async function enable(page: Page, prepared = true, global = false) {
+  // Existing WPC regressions exercise regional fallback when global acquisition
+  // is unavailable. Dedicated global cases cover the combined default view.
+  if (!global) await page.route('**/api/weather/progs/global-pressure.json', route => route.fulfill({ status: 503, json: { error: 'Global pressure unavailable in fallback fixture' } }));
   await page.clock.install({ time: WEATHER_NOW });
   await page.goto('/');
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
@@ -22,6 +30,63 @@ async function enable(page: Page, prepared = true) {
     await expect(page.locator('.awc-time-dates')).toContainText('Sep 29');
   }
 }
+
+test('global pressure renders in both hemispheres and wrapped worlds, follows native time and restores after style changes', async ({ page }, testInfo) => {
+  const frames: string[] = [];
+  page.on('request', request => { if (/\/progs\/global-pressure\/[a-f0-9]+\.json$/.test(request.url())) frames.push(request.url()); });
+  await page.clock.install({ time: WEATHER_NOW });
+  await page.goto('/test/browser/weather-progs.html?global');
+  await page.evaluate(() => window.progsMapAudit.change({ awcProgsCoverage: false }));
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(WEATHER_NOW);
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('none');
+  const features = () => page.evaluate(() => window.progsMapAudit.map.queryRenderedFeatures(undefined,
+    { layers: ['weather-awc-global-pressure-lines'] }).map(f => f.properties.pressureHpa));
+  for (const [longitude, latitude] of [[120, -20], [-30, 20], [180, 0], [480, -20]]) {
+    await page.evaluate(({ longitude, latitude }) => window.progsMapAudit.map.jumpTo({ center: [longitude!, latitude!], zoom: 3 }), { longitude, latitude });
+    await expect.poll(features).toContain(latitude === -20 ? 1012 : latitude === 20 ? 1020 : 1016);
+  }
+  expect(new Set(frames).size, 'only the selected frame is acquired').toBe(1);
+  await page.evaluate(() => window.progsMapAudit.map.fire('error', { sourceId: 'weather-awc-global-pressure', error: new Error('Test pressure source failure') }));
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('visible');
+  await page.evaluate(() => window.progsMapAudit.retry());
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('none');
+  expect(await page.evaluate(() => window.progsMapAudit.errors)).toEqual(['Test pressure source failure']);
+  await page.evaluate(() => { window.progsMapAudit.errors.length = 0; });
+  const next = WEATHER_NOW + 3 * 3600_000;
+  await page.evaluate(time => window.progsMapAudit.select(time), next);
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(next);
+  expect(new Set(frames).size).toBe(2);
+  await page.evaluate(() => window.progsMapAudit.recover());
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(next);
+  await expect.poll(features).toContain(1012);
+  await page.screenshot({ path: testInfo.outputPath('global-pressure.png') });
+  await page.evaluate(() => window.progsMapAudit.change({ awcProgs: false }));
+  await expect.poll(() => page.evaluate(() => !!window.progsMapAudit.map.getSource('weather-awc-global-pressure'))).toBe(false);
+  expect(await page.evaluate(() => window.progsMapAudit.errors)).toEqual([]);
+});
+
+test('the captured full-resolution GFS globe renders without source errors or date-line chords', async ({ page }, testInfo) => {
+  const raw = await readFile(new URL('../fixtures/global-pressure/gfs-20261124-12-f000.grib2', import.meta.url));
+  const body = Buffer.from(prepareGlobalPressure({ bytes: Uint8Array.from(raw).buffer, runTime: pressureReference.runTime, leadHours: 0,
+    source: { url: pressureReference.url, sha256: pressureReference.sourceSha256, etag: pressureReference.etag,
+      range: 'bytes=0-1003456', byteLength: 506441396 } }));
+  const now = pressureReference.runTime + 3600_000, { catalog } = pressureFixture(now), hash = digest(body);
+  catalog.frames[0] = { validTime: catalog.runTime, leadHours: 0, path: `${hash}.json`, sha256: hash,
+    byteLength: body.length, sourceHash: pressureReference.sourceSha256 };
+  await page.route('**/api/weather/progs/global-pressure.json', route => route.fulfill({ json: catalog }));
+  await page.route(`**/api/weather/progs/global-pressure/${hash}.json`, route => route.fulfill({ body, contentType: 'application/json' }));
+  await page.clock.install({ time: now });
+  await page.goto('/test/browser/weather-progs.html?global');
+  await page.evaluate(() => {
+    window.progsMapAudit.map.jumpTo({ center: [120, 0], zoom: 1.3 });
+    window.progsMapAudit.change({ awcProgsCoverage: false });
+  });
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(catalog.runTime);
+  await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.queryRenderedFeatures(undefined,
+    { layers: ['weather-awc-global-pressure-lines'] }).length)).toBeGreaterThan(50);
+  await page.screenshot({ path: testInfo.outputPath('gfs-full-globe.png') });
+  expect(await page.evaluate(() => window.progsMapAudit.errors)).toEqual([]);
+});
 
 test('NDFD pixels follow chart times beneath pressure features, clear at gaps and recover after source failure and style replacement', async ({ page }, testInfo) => {
   await page.clock.install({ time: WEATHER_NOW });
@@ -82,26 +147,32 @@ test('NDFD pixels follow chart times beneath pressure features, clear at gaps an
   expect(await page.evaluate(() => window.progsMapAudit.errors)).toEqual(['Coverage test failure', 'Refresh recovery failure']);
 });
 
-test('coverage switch and legend explain precipitation and fog independently of isobars', async ({ page }) => {
-  await enable(page);
+test('coverage switch and legend explain precipitation and fog independently of isobars', async ({ page }, testInfo) => {
+  await enable(page, true, true);
+  const global = page.locator('[data-product="global-pressure"]');
+  await expect(global).toContainText('Shown · valid Sep 22 · 21:00Z');
+  await expect(global).toContainText('Model run Sep 22 · 18:00Z');
+  await expect(global).toContainText('4 hPa contours');
+  await page.screenshot({ path: testInfo.outputPath('global-pressure-panel.png') });
+  await expect(page.getByRole('group', { name: 'Pressure source' })).toHaveCount(0);
   const toggle = page.getByRole('switch', { name: 'Precipitation / weather', exact: true });
   await expect(toggle).toBeChecked();
-  await expect(page.locator('.awc-coverage-status')).toContainText('Shown · valid Sep 22 · 18:00Z');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Shown · valid Sep 22 · 18:00Z');
   await page.getByText('Weather coverage legend', { exact: true }).click();
   await expect(page.locator('.awc-coverage-legend')).toContainText('Rain');
   await expect(page.locator('.awc-coverage-legend')).toContainText('Snow');
   await expect(page.locator('.awc-coverage-legend')).toContainText('Fog');
   await expect(page.locator('.awc-coverage-legend')).toContainText('Chance: up to 50%');
   await toggle.click();
-  await expect(page.locator('.awc-coverage-status')).toHaveCount(0);
-  await expect(page.locator('.awc-progs-frame')).toContainText('Surface analysis');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toHaveCount(0);
+  await expect(page.locator('.awc-progs-frame')).toContainText('WPC surface analysis');
   await page.reload();
   await page.getByRole('tab', { name: 'Progs', exact: true }).click();
   await expect(toggle).not.toBeChecked();
   await toggle.click();
-  await expect(page.locator('.awc-coverage-status')).toContainText('Shown');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Shown');
   await page.getByRole('slider', { name: 'Weather forecast time', exact: true }).press('End');
-  await expect(page.locator('.awc-coverage-status')).toContainText('Weather coverage not published for this chart');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Weather coverage not published for this chart');
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 29 · 12:00Z');
 });
 
@@ -187,7 +258,7 @@ test('surface charts still warming at startup retry automatically and share anal
   // Fail at the origin so the test follows the normal service-worker path in
   // both browsers, including the distinction between an error and no coverage.
   await request.post('/__test/progs', { data: { failure: true } });
-  await enable(page, false);
+  await enable(page, false, true);
   await expect(page.getByRole('button', { name: 'Retry surface weather', exact: true })).toBeVisible();
   await expect(page.locator('.awc-progs-frame')).toContainText('Surface weather unavailable');
   for (const product of ['analysis', 'forecast']) await expect(page.locator(`[data-product="progs-${product}"]`)).toContainText('Refresh failed');
@@ -207,11 +278,11 @@ test('surface charts still warming at startup retry automatically and share anal
   const next = page.getByRole('button', { name: 'Next weather time', exact: true });
   await next.click();
   await expect(page.getByRole('slider', { name: 'Weather forecast time', exact: true })).toHaveAttribute('aria-valuetext', 'Sep 22 · 23:00Z');
-  await expect(page.locator('.awc-progs-frame')).toContainText('Surface analysis');
+  await expect(page.locator('.awc-progs-frame')).toContainText('WPC surface analysis');
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 22 · 18:00Z');
   await expect(page.locator('.awc-progs-frame')).toContainText('Next chart Sep 23 · 00:00Z');
   await next.click();
-  await expect(page.locator('.awc-progs-frame')).toContainText('Surface forecast');
+  await expect(page.locator('.awc-progs-frame')).toContainText('WPC surface forecast');
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 23 · 00:00Z');
   await next.click();
   await expect(page.getByRole('slider', { name: 'Weather forecast time', exact: true })).toHaveAttribute('aria-valuetext', 'Sep 23 · 03:00Z');
@@ -220,7 +291,7 @@ test('surface charts still warming at startup retry automatically and share anal
   await next.click();
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 23 · 06:00Z');
   await page.getByRole('button', { name: 'Now', exact: true }).click();
-  await expect(page.locator('.awc-progs-frame')).toContainText('Surface analysis');
+  await expect(page.locator('.awc-progs-frame')).toContainText('WPC surface analysis');
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 22 · 18:00Z');
 });
 
@@ -273,7 +344,7 @@ test('the seven-day timeline keeps hourly spacing, pans independently and follow
 
 test('Progs keeps shared time and displayed overlays across tabs, stowing, refresh failures and offline reopening', async ({ page, request }) => {
   await enable(page);
-  await expect(page.locator('.awc-coverage-status')).toContainText('Shown');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Shown');
   await page.waitForFunction(() => !!localStorage.getItem('zlayer-plugin:weather-awc:progs-coverage'));
   const isobars = page.getByRole('switch', { name: 'Isobars', exact: true });
   await expect(isobars).toBeChecked();
@@ -281,7 +352,7 @@ test('Progs keeps shared time and displayed overlays across tabs, stowing, refre
   await isobars.click(); await expect(isobars).not.toBeChecked();
   expect((await (await request.get('/__test/awc-counts')).json()).progs).toBe(readsBeforeToggle);
   await page.getByRole('button', { name: 'Next weather time', exact: true }).click();
-  await expect(page.locator('.awc-progs-frame')).toContainText('Surface forecast');
+  await expect(page.locator('.awc-progs-frame')).toContainText('WPC surface forecast');
   await expect(page.locator('.awc-progs-frame')).toContainText('Valid Sep 23 · 00:00Z');
   const time = await page.getByRole('slider', { name: 'Weather forecast time', exact: true }).inputValue();
   await page.getByRole('tab', { name: 'Cloud', exact: true }).click();
@@ -316,8 +387,8 @@ test('Progs keeps shared time and displayed overlays across tabs, stowing, refre
   await expect(page.getByRole('switch', { name: 'Surface analysis / progs', exact: true })).toBeChecked();
   await expect(isobars).not.toBeChecked();
   await expect(page.locator('.awc-progs-frame')).toContainText('Cached / unverified');
-  await expect(page.locator('.awc-coverage-status')).toContainText('Shown');
-  await expect(page.locator('.awc-coverage-status')).toContainText('Cached / unverified');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Shown');
+  await expect(page.locator('.awc-coverage-status:not([data-product="global-pressure"])')).toContainText('Cached / unverified');
 });
 
 for (const [width, height] of [[393, 852], [320, 568], [852, 393]] as const) {

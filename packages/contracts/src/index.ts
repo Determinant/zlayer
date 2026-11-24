@@ -19,6 +19,7 @@ export * from './pireps.js';
 export * from './awc-grids.js';
 export * from './surface-weather.js';
 export * from './progs-coverage.js';
+export * from './global-pressure.js';
 export * from './radar-weather.js';
 export * from './radar-motion.js';
 export * from './glide.js';

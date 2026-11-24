@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import { workerError, type WorkerResult } from './worker-protocol';
 
-export function workerModule(owner: string, name: 'worker' | 'radar-worker' | 'progs-worker' | 'progs-coverage-worker' | 'notams-worker'): URL {
+export function workerModule(owner: string, name: 'worker' | 'radar-worker' | 'progs-worker' | 'progs-coverage-worker' | 'pressure-worker' | 'notams-worker'): URL {
   return new URL(`./${name}.${new URL(owner).pathname.endsWith('.ts') ? 'ts' : 'js'}`, owner);
 }
 export function createServerWorker(module: URL): Worker {

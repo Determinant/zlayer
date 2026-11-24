@@ -21,7 +21,7 @@ test('Progs disable releases map resources and late acceptance cannot reveal the
     setLayoutProperty(_id: string, _key: string, value: string) { if (value === 'visible') shown++; },
   } as unknown as MapLibreMap;
   const frame = { artifactHash: 'hash', validTime: 1, features: [] } as unknown as SurfaceFrame;
-  const controller = { getSnapshot: () => ({ preferences: { awcEnabled: true, awcProgs: enabled, awcProgsIsobars: true }, progsRetry: 0 }),
+  const controller = { getSnapshot: () => ({ preferences: { awcEnabled: true, awcProgs: enabled, awcProgsIsobars: true }, progsRetry: 0, pressure: { loading: false }, pressureDisplay: { loading: false } }),
     surfaceSelection: () => ({ product: 'analysis', frame }), setProgsRenderError() {} } as unknown as WeatherController;
   const adapter = mountProgsMap(map, controller, 'anchor');
   adapter.update(); assert.ok(sources.size && layers.size && images.size);

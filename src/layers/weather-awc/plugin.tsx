@@ -1,5 +1,6 @@
 import { PirepClient } from './pireps/client';
 import { PirepDetails } from './pireps/controls';
+import { GlobalPressureClient } from './progs/pressure-client';
 import { ProgsCoverageClient } from './progs/coverage-client';
 import type { LayerPlugin } from '../../core/layers/plugin';
 import type { PluginExports } from '../../core/layers/bridge';
@@ -26,6 +27,7 @@ export function createWeatherAwcPlugin() {
   const controller = createWeatherController({ advisories: client,
     pireps: new PirepClient(new URL('/api/weather/pireps.json', origin).href),
     grids: new GridClient(new URL(gridEndpoint || '/api/weather/grids/', origin).href.replace(/\/?$/, '/'), !gridEndpoint),
+    pressure: new GlobalPressureClient(new URL(progsEndpoint || '/api/weather/progs/', origin).href.replace(/\/?$/, '/')),
     coverage: new ProgsCoverageClient(new URL(progsEndpoint || '/api/weather/progs/', origin).href.replace(/\/?$/, '/')),
     progs: new ProgsClient(new URL(progsEndpoint || '/api/weather/progs/', origin).href.replace(/\/?$/, '/')),
     radar: new RadarClient(new URL(radarEndpoint || '/api/weather/radar/', origin).href.replace(/\/?$/, '/')),

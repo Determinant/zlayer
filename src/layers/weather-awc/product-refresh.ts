@@ -6,6 +6,7 @@ import type { GridClient } from './grids/client';
 import type { ProgsClient, SurfaceState } from './progs/client';
 import type { RadarClient } from './radar/client';
 import type { RadarMotionClient } from './radar/motion-client';
+import type { GlobalPressureClient } from './progs/pressure-client';
 import type { ProgsCoverageClient } from './progs/coverage-client';
 import type { WeatherState } from './controller';
 import { catalogRefresh, stopRefresh } from './catalog-refresh';
@@ -17,21 +18,22 @@ export type WeatherClients = {
   progs?: Pick<ProgsClient, 'restore' | 'refresh'> & Partial<Pick<ProgsClient, 'release'>>;
   radar?: Pick<RadarClient, 'restore' | 'refresh' | 'load'>;
   motion?: Pick<RadarMotionClient, 'restore' | 'refresh' | 'load'>;
+  pressure?: Pick<GlobalPressureClient, 'restore' | 'refresh' | 'load' | 'release'>;
   coverage?: Pick<ProgsCoverageClient, 'restore' | 'refresh' | 'load'> & Partial<Pick<ProgsCoverageClient, 'release'>>;
 };
-type ProductGroup = 'pireps' | 'advisories' | 'progs' | 'radar' | 'motion' | 'coverage';
+type ProductGroup = 'pireps' | 'advisories' | 'progs' | 'radar' | 'motion' | 'coverage' | 'pressure';
 const PIREP_REFRESH_MS = 60_000;
 
 /** Owns acquisition demand, product retry cadence and optional restoration.
  * Selection reconciliation and renderer receipts belong to the parent. */
 export function createProductRefresh({ advisories: client, progs: progsClient, radar: radarClient,
-  pireps: pirepClient, motion: motionClient, coverage: coverageClient }: WeatherClients,
+  pireps: pirepClient, motion: motionClient, coverage: coverageClient, pressure: pressureClient }: WeatherClients,
   read: () => WeatherState, publish: (patch: Partial<WeatherState>) => void) {
   let schedulers: Partial<Record<ProductGroup, OnDemandRefresh>> = {};
   let progsRestore: AbortController | undefined, pirepsRestore: AbortController | undefined;
   let restored = false;
   let pirepsCheckedAt: number | undefined;
-  let progsEnabled = false, coverageEnabled = false;
+  let progsEnabled = false, coverageEnabled = false, pressureEnabled = false;
   const productState = (product: AwcAdvisoryProduct, patch: AdvisoryState) =>
     publish({ products: { ...read().products, [product]: patch } });
   const progsState = (product: SurfaceProduct, patch: SurfaceState) =>
@@ -106,6 +108,8 @@ export function createProductRefresh({ advisories: client, progs: progsClient, r
       if (motionClient) schedulers.motion = catalogRefresh({ intervalMs: 60_000,
         read: () => read().radarMotion, publish: radarMotion => publish({ radarMotion }),
         refresh: signal => motionClient.refresh(signal) });
+      if (pressureClient) schedulers.pressure = catalogRefresh({ intervalMs: ADVISORY_REFRESH_MS,
+        read: () => read().pressure, publish: pressure => publish({ pressure }), refresh: signal => pressureClient.refresh(signal) });
       if (coverageClient) schedulers.coverage = catalogRefresh({ intervalMs: ADVISORY_REFRESH_MS,
         read: () => read().coverage, publish: coverage => publish({ coverage }),
         refresh: (signal, ready) => coverageClient.refresh(signal, ready) });
@@ -117,6 +121,7 @@ export function createProductRefresh({ advisories: client, progs: progsClient, r
         publish({ products: { gairmet: client.restore('gairmet'), sigmet: client.restore('sigmet'), cwa: client.restore('cwa') },
           radar: radarClient?.restore() ?? { loading: false },
           radarMotion: motionClient?.restore() ?? { loading: false },
+          pressure: pressureClient?.restore() ?? { loading: false },
           coverage: coverageClient?.restore() ?? { loading: false } });
       }
       if (p.awcEnabled && p.awcProgs && progsClient && !progsRestore) {
@@ -144,6 +149,7 @@ export function createProductRefresh({ advisories: client, progs: progsClient, r
       if (p.awcCwa) ids.push('cwa');
       schedulers.advisories?.setDemand(ids, active);
       schedulers.progs?.setDemand(SURFACE_PRODUCTS, active && p.awcProgs);
+      schedulers.pressure?.setDemand(['pressure'], active && p.awcProgs && p.awcProgsIsobars);
       schedulers.coverage?.setDemand(['coverage'], active && p.awcProgs && p.awcProgsCoverage);
       schedulers.pireps?.setDemand(['pireps'], active && p.awcPireps);
       schedulers.radar?.setDemand(['radar'], active && p.awcRadar);
@@ -159,6 +165,9 @@ export function createProductRefresh({ advisories: client, progs: progsClient, r
           progs: { analysis: { loading: false }, forecast: { loading: false } }, progsRenderError: undefined });
       }
       if (coverageEnabled && !nextCoverage) coverageClient?.release?.();
+      const nextPressure = nextProgs && p.awcProgsIsobars;
+      if (pressureEnabled && !nextPressure) pressureClient?.release();
+      pressureEnabled = nextPressure;
       progsEnabled = nextProgs; coverageEnabled = nextCoverage;
     },
     retry(groups: ProductGroup[]) { for (const group of groups) schedulers[group]?.setDemand([], false); },

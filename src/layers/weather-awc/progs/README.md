@@ -2,7 +2,7 @@
 
 [AWC Weather](../README.md) / Progs
 
-Progs adds NOAA/WPC surface pressure charts to the existing weather map. It is an
+Progs combines global NOAA/GFS sea-level pressure with regional NOAA/WPC surface charts on the existing weather map. It is an
 independent overlay: changing a tab or shaded field does not turn it off. Progs
 starts off and its switch is saved with plugin preferences. NOAA's analysis and
 forecast coverage varies by chart; the numeric weather fields retain their CONUS
@@ -20,14 +20,76 @@ It hides contour lines and numeric pressure labels together, including
 pressure numbers near H/L centers. H/L symbols, fronts and nonnumeric chart
 annotations remain visible. NOAA's text records do not classify center versus
 contour pressure, so the switch groups all pressure numbers without guessing a
-geometric association. Hidden pressure numbers are not inspectable. Switching it neither fetches nor rebuilds a
-chart, and its state survives forecast changes, stowing and style recovery.
+geometric association. Hidden pressure numbers are not inspectable. Switching it does not rebuild a WPC chart; enabling it requests the selected
+global pressure frame when needed. Its state survives forecast changes, stowing and style recovery.
 
 The separate **Precipitation / weather** switch also starts on and saves its
 preference. It adds AWC's NDFD shading beneath advisory outlines, wind barbs,
 radar and the pressure-chart strokes. Turning it off leaves the pressure chart
 visible. Coverage has its own loading, displayed-valid-time and error status;
 chart readiness never implies that the shading is available.
+
+## Global sea-level pressure
+
+Progs automatically combines global GFS sea-level pressure with WPC fronts,
+H/L symbols and other regional chart annotations. There is no pressure-source
+switch. Once the selected GFS frame is accepted by the map, WPC pressure
+lines/numbers are hidden to avoid overlapping pressure fields. WPC pressure
+remains a regional fallback while global data is absent, loading, failed or
+outside its forecast horizon. This is composition of prepared sources; contours
+from different fields are not joined or interpolated at geographic boundaries.
+Each source retains its own coverage and valid time, and global model pressure
+does not extend human-analyzed fronts worldwide.
+The panel separately reports GFS model run, accepted displayed valid time, source
+checks and failures. Pressure is in hPa with 4 hPa contour intervals.
+
+The server reads PRMSL from NOAA's public GFS 0.25° GRIB2 objects at
+`https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.YYYYMMDD/HH/atmos/gfs.tHHz.pgrb2.0p25.fFFF`.
+Cycles are 00/06/12/18 UTC; this product publishes leads 0–72 hours every three
+hours. It discovers the last lead first, considers at most three recent cycles,
+and publishes only a complete 25-frame cycle. A still-publishing cycle (403/404
+or a changed pinned object) can fall back to a complete preceding cycle. Other
+acquisition/interpretation failures retain the previous publication with an error.
+It never rolls a retained cycle backward, except following wall-clock rollback.
+
+A strong object ETag and size pin the indexed PRMSL byte range. Index identity,
+forecast lead, GRIB identity, global geometry, scanning, packing and every scalar
+value are validated. Only the pressure range is acquired, not the full model file.
+Version-pinned raw ranges are reused for up to 24 hours; discovery checks every
+five minutes and retries failures after thirty seconds. Decoding/contouring runs
+in one cancellable worker at a time, outside HTTP. Complete cycles publish
+atomically; current/building files and ten minutes of previous references are
+protected in the shared cache. Restart validates all referenced immutable files.
+
+The 1,440 × 721 field covers 0…359.75° longitude and +90…−90° latitude. Marching
+squares joins cyclic longitude edges, resolves saddle cells with the bilinear
+asymptotic decider, and splits lines at the date line. It does not add raster-edge
+outlines, smooth or simplify the sampled contours. The map's Mercator projection
+limits the visible polar area; the underlying field still covers the poles.
+Independent GDAL reference values and geometry/recovery tests live in
+`test/fixtures/global-pressure/` and `test/global-pressure*.test.ts`.
+
+`/api/weather/progs/global-pressure.json` serves the complete catalog;
+`/api/weather/progs/global-pressure/<sha256>.json` serves immutable geometry.
+Catalogs are bounded to 64 KiB, frames to 8 MiB / 200,000 positions. Each artifact
+retains model/run/lead/valid time and raw URL, hash, byte range, ETag and object size.
+`healthz.globalPressure` reports availability, run/horizon, check time, pending
+candidate and errors. Readiness requires a source check under ten minutes, a model
+run under eighteen hours and an unexpired horizon. The release probe authenticates
+every native frame as well as the catalog.
+
+The PWA fetches only metadata until a frame is selected. Native times contribute
+to the shared timeline. Selection holds the preceding three-hour forecast until
+the next frame; it never extrapolates outside the published horizon or chooses a
+future frame for Now. Saved catalogs, failed/stale checks and old model runs are
+labelled cached/unverified. The browser authenticates the selected artifact's
+hash and identity, renders validated live bytes before optional persistence completes,
+retains one decoded frame, and saves at most eight visited
+files / 32 MiB with a 48-hour unused lifetime. A saved catalog does not promise
+that every forecast is available offline. Missing files remain visible errors.
+Changing selections hides the prior geometry until MapLibre accepts the new
+source. Disable/teardown releases resources; retry, catalog refresh and style
+recovery cannot let a superseded completion claim the displayed time.
 
 ## Precipitation and weather coverage
 

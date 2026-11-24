@@ -10,6 +10,7 @@ import { createMetarRequests } from './metar-requests';
 import { createProcessing } from './processing';
 import { createForecastWarming, PUBLISHED_CATALOG } from './warming';
 import { createProgsCoverageWarming, PUBLISHED_COVERAGE } from './progs-coverage';
+import { createPressureWarming, PUBLISHED_PRESSURE } from './pressure';
 import { createProgsWarming, PUBLISHED_PROGS } from './progs';
 import { createRadarWarming, PUBLISHED_RADAR } from './radar';
 import { createRadarMotionWarming, PUBLISHED_MOTION } from './radar-motion';
@@ -23,7 +24,7 @@ import { InfoMetrics } from './metrics';
 import { prefersStatusPage, renderStatusPage, statusPagePolicy } from './status-page';
 const compress = promisify(gzip);
 const catalogMarkers: Record<PreparedFamily, string> = {
-  pireps: PUBLISHED_PIREPS,
+  pireps: PUBLISHED_PIREPS, pressure: PUBLISHED_PRESSURE,
   forecast: PUBLISHED_CATALOG, progs: PUBLISHED_PROGS, coverage: PUBLISHED_COVERAGE, radar: PUBLISHED_RADAR, motion: PUBLISHED_MOTION,
 };
 
@@ -83,6 +84,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   const warming = createForecastWarming(cache, processing, shutdown.signal, { ...options, metrics });
   const progs = createProgsWarming(cache, shutdown.signal, { ...options, evidence });
   const coverage = createProgsCoverageWarming(cache, shutdown.signal, { ...options, evidence });
+  const pressure = createPressureWarming(cache, shutdown.signal, options);
   const radar = createRadarWarming(cache, shutdown.signal, options);
   const motion = createRadarMotionWarming(cache, shutdown.signal, options);
   const pireps = createPirepWarming(cache, shutdown.signal, options);
@@ -90,7 +92,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   async function stopProducers() {
     shutdown.abort(); collectors.abort();
     const results = await Promise.allSettled([tfrs.close(), notams.close(), processing.close(),
-      warming.close(), progs.close(), coverage.close(), radar.close(), motion.close(), advisories.close(), pireps.close()]);
+      warming.close(), progs.close(), coverage.close(), pressure.close(), radar.close(), motion.close(), advisories.close(), pireps.close()]);
     // Producers have settled, so no new cache publications can join this drain.
     results.push(...await Promise.allSettled([cache.drain(), evidence.close()]));
     metrics.close();
@@ -99,7 +101,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   }
   try {
     await cache.restore({ deferPruning: true });
-    await warming.restore(); await progs.restore(); await coverage.restore();
+    await warming.restore(); await progs.restore(); await coverage.restore(); await pressure.restore();
     await radar.restore(); await motion.restore(); await advisories.restore(); await pireps.restore();
     await cache.prune();
   } catch (cause) {
@@ -145,7 +147,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       }
       if (request.url === '/api/weather/healthz' || request.url === '/api/weather/healthz?format=json') {
         response.setHeader('Vary', 'Accept');
-        const data = { forecasts: warming.status, progs: progs.status, progsCoverage: coverage.status,
+        const data = { forecasts: warming.status, progs: progs.status, progsCoverage: coverage.status, globalPressure: pressure.status,
           radar: radar.status, radarMotion: motion.status, advisories: advisories.status, pireps: pireps.status, notams: notams.status,
           notamReconciliation: notams.reconciliation, notamSourceIssues: notams.sourceIssues, notamIngestion: notams.ingestion, tfrs: tfrs.status };
         const now = (options.now ?? Date.now)(), readiness = assessInfoHealth(data, now);
@@ -235,6 +237,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
     warming.refresh();
     progs.refresh();
     coverage.refresh();
+    pressure.refresh();
     radar.refresh();
     motion.refresh();
     advisories.refresh(); pireps.refresh();
@@ -274,6 +277,6 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       if (failures.length) throw new AggregateError(failures, 'Info server shutdown failed');
     } finally { clearTimeout(deadline); clearTimeout(forced); }
   })(); }
-  return { server, metrics, cache, processing, forecasts: warming, progs, coverage, radar, motion, notams, tfrs, pireps,
+  return { server, metrics, cache, processing, forecasts: warming, progs, coverage, pressure, radar, motion, notams, tfrs, pireps,
     get lifecycle() { return { ...lifecycle }; }, close };
 }
