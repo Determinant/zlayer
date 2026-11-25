@@ -12,7 +12,8 @@ import type {
 
 import { labelLayer, withMapLabelKeys } from '../../core/map/label';
 import { addFocusableLayer, focusedLayerId } from '../../core/map/focus';
-import { NAVIGATION_LAYERS, AIRPORT_MIN_ZOOM, AIRPORT_POINT_LAYER_IDS, VFR_WAYPOINT_MIN_ZOOM, type LayerVisibility } from './definitions';
+import { NAVIGATION_LAYERS, AIRPORT_MIN_ZOOM, IFR_FIX_MIN_ZOOM, AIRPORT_POINT_LAYER_IDS, VFR_WAYPOINT_MIN_ZOOM, type LayerVisibility } from './definitions';
+import { AIRPORT_DISPLAY_FILTER } from './airport-display';
 import { createNavigationIcon, FIX_ICON_IMAGE, NAVAID_ICON_IMAGE, NAVIGATION_ICON_IDS } from './symbols';
 import { priorityFixData } from './fix-display';
 
@@ -74,9 +75,9 @@ export function installNavigationLayers(map: MapLibreMap): void {
     });
   }
 
-  addAirportTier(map, 'major', AIRPORT_MIN_ZOOM, MAJOR_AIRPORT_FILTER);
-  addAirportTier(map, 'regional', 8.2, REGIONAL_AIRPORT_FILTER);
-  addAirportTier(map, 'local', 10.5, LOCAL_AIRPORT_FILTER);
+  addAirportTier(map, 'major', MAJOR_AIRPORT_FILTER);
+  addAirportTier(map, 'regional', REGIONAL_AIRPORT_FILTER);
+  addAirportTier(map, 'local', LOCAL_AIRPORT_FILTER);
 
   for (const id of NAVIGATION_ICON_IDS) {
     map.addImage(id, createNavigationIcon(id), { pixelRatio: 2 });
@@ -130,7 +131,7 @@ export function installNavigationLayers(map: MapLibreMap): void {
   const fixes = labelLayer(
     'fixes-icons',
     'nav-fixes',
-    AIRPORT_MIN_ZOOM,
+    IFR_FIX_MIN_ZOOM,
     ['get', 'ident'],
     '#b6eff7',
     ['>=', ['zoom'], ['get', 'mapFixMinZoom']],
@@ -192,9 +193,10 @@ export function syncVisibility(map: MapLibreMap, visibility: LayerVisibility): v
 function addAirportTier(
   map: MapLibreMap,
   tier: 'major' | 'regional' | 'local',
-  minzoom: number,
-  filter: ExpressionSpecification,
+  category: ExpressionSpecification,
 ): void {
+  const minzoom = AIRPORT_MIN_ZOOM;
+  const filter: ExpressionSpecification = ['all', category, AIRPORT_DISPLAY_FILTER];
   addFocusableLayer(map, {
     id: `airports-${tier}-halo`,
     type: 'circle',
@@ -202,7 +204,7 @@ function addAirportTier(
     minzoom,
     filter,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6.2, 11, 10.1],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 4.1, 6, 6.2, 11, 10.1],
       'circle-color': 'rgba(8, 17, 31, 0.78)',
       'circle-stroke-color': 'rgba(8, 17, 31, 0.92)',
       'circle-stroke-width': 1,
@@ -215,20 +217,21 @@ function addAirportTier(
     minzoom,
     filter,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 5.1, 11, 8.3],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.2, 6, 5.1, 11, 8.3],
       'circle-color': '#8795a1',
       'circle-stroke-color': 'rgba(255, 255, 255, 0.94)',
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 11, 1.7],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, .8, 6, 1.2, 11, 1.7],
     },
   });
-  map.addLayer(labelLayer(
+  const labels = labelLayer(
     `airports-${tier}-labels`,
     'nav-airports',
     minzoom + 0.35,
     ['coalesce', ['get', 'icaoId'], ['get', 'faaId']],
     '#d9f5ff',
     filter,
-  ));
+  );
+  map.addLayer({ ...labels, layout: { ...labels.layout, 'symbol-sort-key': ['get', 'mapAirportPriority'] } });
 }
 
 function navigationSourceId(layerId: NavigationLayerId): string {

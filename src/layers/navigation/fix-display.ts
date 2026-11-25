@@ -1,14 +1,14 @@
 import type { AirwayDataResponse, FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
 import { featureKey } from '@zlayer/domain';
-import { AIRPORT_MIN_ZOOM } from './definitions';
+import { IFR_FIX_MIN_ZOOM } from './definitions';
 
 export type FixDetail = 'enroute' | 'terminal' | 'all';
 export type FixAirspace = 'low' | 'high' | 'both';
 export type FixDisplaySettings = { detail: FixDetail; airspace: FixAirspace };
 export const DEFAULT_FIX_DISPLAY: FixDisplaySettings = { detail: 'enroute', airspace: 'low' };
-// Filters use integer tile zooms; the layer enforces the shared fractional cutoff.
+// Filters use integer tile zooms; the layer enforces the fractional cutoff.
 // Rank/density, not category, decides which enroute fixes survive above it.
-const ENROUTE_DENSITY_MIN_ZOOM = Math.floor(AIRPORT_MIN_ZOOM);
+const ENROUTE_DENSITY_MIN_ZOOM = Math.floor(IFR_FIX_MIN_ZOOM);
 const FIX_TIER_MIN_ZOOM = [ENROUTE_DENSITY_MIN_ZOOM, ENROUTE_DENSITY_MIN_ZOOM, ENROUTE_DENSITY_MIN_ZOOM, 11, 12] as const;
 const FIX_DENSITY_MAX_ZOOM = 10;
 export type FixMapContext = {

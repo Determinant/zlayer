@@ -58,8 +58,8 @@ Navigation supplements FAA airports with the info server's
 cache. Four-letter ICAO stations outside the US with METAR or TAF service appear
 on the map and in identifier/name search, including ZUUU and ZSPD. FAA features
 win exact ICAO matches and retain their original identity, coordinates and edition.
-Station points are independent of US chart coverage and use the existing airport
-zoom threshold and weather-color demand. Loading the reference does not acquire
+Station points are independent of US chart coverage and share adaptive airport
+density and weather-color demand. Loading the reference does not acquire
 weather for every station; visible pins and selected cards drive report requests.
 
 One validated catalog serves map and search. Loading is independent of FAA feeds
@@ -83,6 +83,26 @@ identity and bounds. This reference does not expand typed route resolution or
 replace the separate PIREP location-recovery lookup.
 
 ## Interaction efficiency
+
+Airport circles remain available down to the map's minimum zoom, 3. One density
+hierarchy covers all countries: below zoom 10, each world-anchored 64 CSS-pixel
+Web Mercator cell keeps its highest-ranked airport. Sparse areas retain their
+airports without a separate country or regional zoom cutoff. Crowded areas favor
+public towered airports, then other public fields, then private/unknown fields;
+longer published runways and stable feature identity break ties. International
+AWC references favor stations with TAF service, without inferring facility size.
+Other facility types, such as heliports, remain close-view detail from zoom 10.
+
+Cells subdivide at integer zooms: zooming in adds airports without removing earlier
+winners, and pan/rotation cannot reshuffle them. Labels use normal collision
+placement and share airport ranking; points use smaller circles at overview zooms.
+The map projection is computed once per immutable airport collection and weakly
+shared by Navigation and METAR. Both sources use the same per-airport threshold,
+so a cached observation cannot bypass decluttering and only rendered stations
+enter map weather demand. Search, route resolution, source records and the IFR-fix
+cutoff remain independent. [Density tests](../../../test/airport-display.test.ts)
+and [real-map cases](../../../test/e2e/weather-map.spec.ts) cover sparse/dense views,
+country-independent decisions, progressive detail, weather scope and camera reuse.
 
 An unstowed feature-details panel marks its selected point with a compact, open-center
 crosshair. This applies to airports, navaids, fixes, VFR waypoints, route points and

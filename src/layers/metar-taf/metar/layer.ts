@@ -14,6 +14,7 @@ import { visibleMetarStationIds } from './visible-stations';
 import { hasCurrentReport } from '../nearby-stations';
 import { createSourceSubmission } from '../../../core/map/source-submission';
 import { withMapLabelKeys } from '../../../core/map/label';
+import { airportDisplayData } from '../../navigation/map-contract';
 
 export type MetarLoadState = {
   status: 'idle' | 'loading' | 'current' | 'stale' | 'error';
@@ -82,7 +83,7 @@ export function createMetarLayer(client: MetarClient = createMetarClient()) {
   const mapData = (currentStations: ReadonlySet<string>) => {
     // Only weather-bearing airport features enter this source. Static navigation
     // never changes when observations refresh; both sources retain FAA identities.
-    const joined = mergeMetarsIntoAirports(input.airports ?? emptyAirports, cache.metars, { weatherOnly: true });
+    const joined = mergeMetarsIntoAirports(airportDisplayData(input.airports ?? emptyAirports), cache.metars, { weatherOnly: true });
     return setFlightCategoryDisplay(joined, input.enabled, currentStations);
   };
   const render = () => {

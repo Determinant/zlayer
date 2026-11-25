@@ -236,7 +236,7 @@ test('navigation loading updates only changed sources and clears removed data', 
   product.unmount();
 });
 
-test('background IFR fixes share the airport-circle cutoff without exposing VP or terminal fixes early', t => {
+test('airport overview does not expose background IFR, VP or terminal fixes early', t => {
   const { map, sources, layers } = mapFixture(t);
   const fixes: FeatureCollectionResponse = { type: 'FeatureCollection', meta: { layer: 'fixes', revision: 'test', returned: 5, truncated: false },
     features: [['JOIN', 'ENROUTE LOW'], ['AIRWY', 'ENROUTE LOW'], ['OFFRT', 'ENROUTE LOW'], ['TERM', 'STAR'], ['APPRO', 'IAP']]
@@ -256,12 +256,12 @@ test('background IFR fixes share the airport-circle cutoff without exposing VP o
   const layer = layers.get('fixes-icons')!;
   assert.equal(layer.type, 'symbol');
   assert.equal(layer.minzoom, 6.5);
-  assert.equal(layer.minzoom, layers.get('airports-major-points')!.minzoom);
-  assert.equal(layer.minzoom, layers.get('airports-major-halo')!.minzoom);
+  assert.equal(layers.get('airports-major-points')!.minzoom, 3);
+  assert.equal(layers.get('airports-major-halo')!.minzoom, 3);
   installMetarLayers(map, { ...fixes, features: [] });
-  assert.equal(layer.minzoom, layers.get('airports-weather-points')!.minzoom);
-  assert.equal(layer.minzoom, layers.get('airports-weather-halo')!.minzoom);
-  assert.ok(layers.get('airports-weather-labels')!.minzoom! >= layer.minzoom!);
+  assert.equal(layers.get('airports-weather-points')!.minzoom, 3);
+  assert.equal(layers.get('airports-weather-halo')!.minzoom, 3);
+  assert.ok(layers.get('airports-weather-labels')!.minzoom! >= 3);
   if (layer.type !== 'symbol') throw new Error('Fixes must use collision placement');
   const filter = featureFilter(layer.filter, 'fixes.filter').filter;
   const visible = (zoom: number) => sources.get('nav-fixes')!.features.filter(feature =>

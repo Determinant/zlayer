@@ -9,7 +9,7 @@ import { MetarClient } from '../../src/layers/metar-taf/metar/client';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 setWorkerUrl(workerUrl);
-const airports: FeatureCollectionResponse = { type: 'FeatureCollection',
+let airports: FeatureCollectionResponse = { type: 'FeatureCollection',
   meta: { revision: 'test', layer: 'airports', returned: 2, truncated: false },
   features: ['KAAA', 'KBBB'].map((icaoId, index) => ({ type: 'Feature', id: icaoId,
     geometry: { type: 'Point', coordinates: [-122 + index * 10, 37] },
@@ -37,6 +37,7 @@ Object.assign(window, { weatherMapAudit: {
   map, errors, queries: () => queries,
   stations: () => weather.getSnapshot().visibleStationIds,
   loadAirports() { loaded = true; update(); },
+  setAirports(value: FeatureCollectionResponse) { airports = value; loaded = true; update(); },
   setVisibility(value: boolean) { visible = value; update(); },
   setEnabled(value: boolean) { enabled = value; update(); },
 } });

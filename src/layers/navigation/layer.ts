@@ -10,6 +10,7 @@ import { type MapLayerModule, removeLayerResources } from '../../core/map/layer'
 import { withMapLabelKeys } from '../../core/map/label';
 import { focusedLayerId } from '../../core/map/focus';
 import { createSourceSubmission } from '../../core/map/source-submission';
+import { airportDisplayData } from './airport-display';
 
 type NavigationInput = {
   data: NavigationData; visibility: LayerVisibility;
@@ -98,6 +99,7 @@ export function createNavigationLayer(): MapLayerModule<NavigationInput> {
       if (rebuild) fixes = next.data.fixes ? indexFixDisplay(next.data.fixes, next.airways) : undefined;
       const previousData = displayed;
       displayed = { ...next.data };
+      if (next.data.airports) displayed.airports = airportDisplayData(next.data.airports);
       if (fixes) displayed.fixes = redrawFixes
         ? fixDisplayData(fixes, next.fixDisplay ?? DEFAULT_FIX_DISPLAY, next.priorityFixes) : previousData.fixes!;
       if (map) syncNavigationData(map, displayed, previousData, submit);

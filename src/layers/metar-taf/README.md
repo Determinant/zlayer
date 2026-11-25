@@ -141,6 +141,13 @@ circles. While Airports is hidden, card updates refresh the shared cache without
 rebuilding the hidden map source; showing Airports submits the latest data once.
 Shared airport identity ties circles, search, routes, and details together.
 
+Weather circles and labels share Navigation's
+[adaptive airport density](../navigation/README.md#interaction-efficiency), including
+overview zooms. The hierarchy uses the complete airport reference, not the subset
+with cached reports: obtaining weather cannot promote a hidden airport, and sparse
+countries follow the same rule as dense US regions. Zooming changes filters without
+rebuilding the projection or resubmitting navigation geometry.
+
 Weather station queries respond to camera, style, resize and airport-source
 changes, including late tiles. Status-only updates and visibility changes avoid
 redundant GeoJSON writes. Cached input identities do not retain another joined

@@ -24,14 +24,14 @@ eligible zooms; density limiting can defer crowded enroute fixes until zoom 10:
 
 | Minimum map zoom | Background category |
 | --- | --- |
-| 6.5 (shared with airport circles) | All eligible enroute fixes; density/rank chooses the regional representatives |
+| 6.5 | All eligible enroute fixes; density/rank chooses the regional representatives |
 | 11 | Terminal fixes, when enabled |
 | 12 | Approach-only and other fixes, when All fixes is enabled |
 
-Visibility cutoff and density are independent: background enroute fixes disappear
-at the same zoom as the last airport circles, using a shared cutoff constant for
-static and METAR-colored circles. A cross-layer regression test checks all three.
-Above that cutoff, ranking favors junctions (two or more distinct relevant
+Visibility cutoff and density are independent. Background enroute fixes retain
+their 6.5 cutoff while [adaptive airports](README.md#interaction-efficiency) remain
+available at wider zooms; a cross-layer regression keeps airport changes from
+exposing background fixes early. Above that cutoff, ranking favors junctions (two or more distinct relevant
 airways), other airway fixes, then off-airway enroute fixes, with airway count and
 stable identity breaking ties. Below zoom 10, only the highest-ranked eligible fix
 in each Web Mercator cell is admitted (128 CSS pixels at integer zoom levels).
@@ -54,7 +54,7 @@ identifiers and navaid endpoints do not promote a fix. These priorities
 describe chart/airway relevance, not measured flight frequency.
 
 Selected fixes and active-route fixes use an independent source with no category
-or background-toggle restriction, including below the airport-circle cutoff.
+or background-toggle restriction, including below the background-fix cutoff.
 Their symbols remain visible, while ordinary labels can move or declutter. An
 unstowed detail panel gives its selected fix the shared crosshair and persistent
 identifier, replacing the ordinary name until the panel is stowed.

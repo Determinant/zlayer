@@ -40,7 +40,7 @@ export function stationAirports(catalog: AirportStations): FeatureCollectionResp
       properties: { kind: 'airport', ident: station.id, icaoId: station.id, name: station.name, country: station.country,
         ...(station.state ? { state: station.state } : {}),
         ...(station.elevationM !== undefined ? { elevationFt: Math.round(station.elevationM / .3048) } : {}),
-        referenceSource: 'awc-station', dataRevision: revision, dataSourceKey,
+        referenceSource: 'awc-station', dataRevision: revision, dataSourceKey, mapStationTaf: station.taf,
       } })) };
 }
 

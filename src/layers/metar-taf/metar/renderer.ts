@@ -1,8 +1,10 @@
-import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
+import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import type { FeatureCollectionResponse } from '@zlayer/contracts';
 import { labelLayer, withMapLabelKeys } from '../../../core/map/label';
 import { addFocusableLayer, focusedLayerId } from '../../../core/map/focus';
-import { AIRPORT_MIN_ZOOM } from '../../navigation/map-contract';
+import { AIRPORT_MIN_ZOOM, AIRPORT_DISPLAY_FILTER } from '../../navigation/map-contract';
+
+const WEATHER_FILTER: ExpressionSpecification = ['all', ['has', 'displayFlightCategory'], AIRPORT_DISPLAY_FILTER];
 
 export const METAR_FOCUS_LAYER_IDS = ['airports-weather-halo', 'airports-weather-points'].map(focusedLayerId);
 export const METAR_LAYER_IDS = ['airports-weather-halo', 'airports-weather-points', 'airports-weather-labels', ...METAR_FOCUS_LAYER_IDS];
@@ -15,9 +17,9 @@ export function installMetarLayers(map: MapLibreMap, data: FeatureCollectionResp
     type: 'circle',
     source: 'metar-airports',
     minzoom: AIRPORT_MIN_ZOOM,
-    filter: ['has', 'displayFlightCategory'],
+    filter: WEATHER_FILTER,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 6.2, 11, 10.1],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 4.1, 6, 6.2, 11, 10.1],
       'circle-color': 'rgba(4, 10, 18, 0.9)',
       'circle-stroke-color': 'rgba(4, 10, 18, 0.96)',
       'circle-stroke-width': 1,
@@ -28,9 +30,9 @@ export function installMetarLayers(map: MapLibreMap, data: FeatureCollectionResp
     type: 'circle',
     source: 'metar-airports',
     minzoom: AIRPORT_MIN_ZOOM,
-    filter: ['has', 'displayFlightCategory'],
+    filter: WEATHER_FILTER,
     paint: {
-      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 5.1, 11, 8.3],
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 3.2, 6, 5.1, 11, 8.3],
       'circle-color': [
         'match',
         ['get', 'displayFlightCategory'],
@@ -41,17 +43,18 @@ export function installMetarLayers(map: MapLibreMap, data: FeatureCollectionResp
         '#8795a1',
       ],
       'circle-stroke-color': 'rgba(255, 255, 255, 0.94)',
-      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 6, 1.2, 11, 1.7],
+      'circle-stroke-width': ['interpolate', ['linear'], ['zoom'], 3, .8, 6, 1.2, 11, 1.7],
     },
   });
-  map.addLayer(labelLayer(
+  const labels = labelLayer(
     'airports-weather-labels',
     'metar-airports',
     AIRPORT_MIN_ZOOM + 0.35,
     ['coalesce', ['get', 'icaoId'], ['get', 'faaId']],
     '#f4fbff',
-    ['has', 'displayFlightCategory'],
-  ));
+    WEATHER_FILTER,
+  );
+  map.addLayer({ ...labels, layout: { ...labels.layout, 'symbol-sort-key': ['get', 'mapAirportPriority'] } });
 }
 
 

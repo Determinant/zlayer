@@ -1,7 +1,7 @@
 import type { NavigationLayerId } from '@zlayer/contracts';
 
-// Background IFR fixes share the cutoff of the last remaining airport circles.
-export const AIRPORT_MIN_ZOOM = 6.5;
+export const AIRPORT_MIN_ZOOM = 3;
+export const IFR_FIX_MIN_ZOOM = 6.5;
 export const VFR_WAYPOINT_MIN_ZOOM = 10;
 
 export type LayerDefinition = {

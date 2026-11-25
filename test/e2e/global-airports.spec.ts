@@ -3,7 +3,8 @@ import { test } from './persistent-webkit';
 import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_REFRESH_MS, type AirportStations } from '@zlayer/contracts';
 import { selectNavigationResult } from './navigation-search';
 
-const now = Date.parse('2026-11-25T01:00:00Z');
+// Keep a live clock for WebKit compositor screenshots; only recovery tests advance time.
+const now = Date.now();
 const catalog = (): AirportStations => ({ schemaVersion: 1, source: AIRPORT_STATIONS_SOURCE, sourceHash: 'a'.repeat(64),
   publishedAt: now - 3600_000, checkedAt: now, unlocated: [], stations: [
     { id: 'ZUUU', name: 'Chengdu/Shuangliu Intl', country: 'CN', coordinates: [103.95, 30.576], elevationM: 494, metar: true, taf: true },
@@ -42,9 +43,8 @@ for (const phone of [false, true]) test.describe(`global airport weather (${phon
   test.use(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 } : {});
   test('global pins load independently, acquire only visible reports, open METAR/TAF and survive offline restart', async ({ page, request }, testInfo) => {
     await control(request, { ...reports(), holdCatalog: true, holdMetars: true });
-    await page.clock.setFixedTime(new Date(now));
     await page.addInitScript(() => {
-      localStorage.setItem('zlayers-map-view-v1', JSON.stringify({ version: 1, center: [103.95, 30.576], zoom: 8 }));
+      localStorage.setItem('zlayers-map-view-v1', JSON.stringify({ version: 1, center: [103.95, 30.576], zoom: 5 }));
       localStorage.setItem('zlayer-ui:edge-tool', JSON.stringify({ version: 1, value: null }));
     });
     await page.goto('/');
