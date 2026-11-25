@@ -43,9 +43,9 @@ can resume when the provider is enabled again. Stowing releases visible NOTAM de
 | --- | --- |
 | [plugin.tsx](plugin.tsx) | Preferences, controls and navigation/inspection/identification map contributions |
 | [api.ts](api.ts) | Data-only navigation and airway loading, validation, resource identity and regional views |
-| [data.ts](data.ts) | Shared station-alignment supplementation for ID and route identification, restricted to the selected FAA cycle and exact station identity |
+| [data.ts](data.ts) | Identification supplements restricted to the same FAA cycle and exact station identity, and international airport merging for routes |
 | [use-data.ts](use-data.ts), [use-search.ts](use-search.ts) | Visible-data loading and search orchestration |
-| [airport-stations.ts](airport-stations.ts), [use-airport-stations.ts](use-airport-stations.ts) | Shared international weather-station reference for map and search, with refresh and offline retention |
+| [airport-stations.ts](airport-stations.ts), [use-airport-stations.ts](use-airport-stations.ts) | Shared international weather-station reference for map, search and routes, with refresh and offline retention |
 | [map.ts](map.ts), [layer.ts](layer.ts), [renderer.ts](renderer.ts) | Map resource lifecycle and rendering |
 | [selection-marker.ts](selection-marker.ts) | Unstowed detail focus and the selected entity's identifier |
 | [detail-card.tsx](detail-card.tsx), [airport-runways.tsx](airport-runways.tsx), [airport-frequencies.ts](airport-frequencies.ts) | Feature details and airport metadata |
@@ -56,18 +56,19 @@ can resume when the provider is enabled again. Stowing releases visible NOTAM de
 Navigation supplements FAA airports with the info server's
 `/api/weather/airport-stations.json`, adapted from AWC's daily worldwide station
 cache. Four-letter ICAO stations outside the US with METAR or TAF service appear
-on the map and in identifier/name search, including ZUUU and ZSPD. FAA features
-win exact ICAO matches and retain their original identity, coordinates and edition.
+on the map, in identifier/name search and in typed routes, including ZUUU and ZSPD.
+FAA features win exact ICAO matches and retain their original identity, coordinates and edition.
 Station points are independent of US chart coverage and share adaptive airport
 density and weather-color demand. Loading the reference does not acquire
 weather for every station; visible pins and selected cards drive report requests.
 
-One validated catalog serves map and search. Loading is independent of FAA feeds
-and app startup; visible, online Navigation checks at most every six hours,
-retrying failed checks after one minute. Optional local storage restores the last
+One validated catalog serves map, search and route resolution, including saved
+routes and recommendation previews. Loading is independent of FAA feeds and app
+startup. While Navigation or Routes is loaded, the visible, online app checks at
+most every six hours, retrying failed checks after one minute. Optional local storage restores the last
 valid catalog offline; refresh failures retain it and are visible in search and
 Navigation controls. Publication time remains separate from check time and report
-freshness. Disabling Navigation cancels reference demand.
+freshness. Reference demand stops when both Navigation and Routes are unloaded.
 The merged map collection retains identity when unrelated route or navigation
 layers change, avoiding an airport source rebuild on those interactions.
 
@@ -79,8 +80,9 @@ remain listed as unlocated in the catalog and counted in controls. No guessed
 positions, nearby identity joins or ICAO-prefix substitutions are used. The
 [shared contract](../../../docs/data/contracts.md#international-airport-stations)
 and [captured fixture](../../../test/fixtures/airport-stations.md) record source
-identity and bounds. This reference does not expand typed route resolution or
-replace the separate PIREP location-recovery lookup.
+identity and bounds. Routes retain these station positions and source identities;
+this does not supply international fixes, airways or procedures, or replace the
+separate PIREP location-recovery lookup.
 
 ## Interaction efficiency
 

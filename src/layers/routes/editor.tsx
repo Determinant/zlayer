@@ -23,6 +23,7 @@ import { routeTokenStates } from './waypoint-style';
 import { backspaceRouteTokenIndex, updateRouteEntry } from './entry';
 import type { RouteDraft } from './draft';
 import type { RouteLoadStatus } from './use-plan';
+import type { RouteAirportStations } from './use-references';
 import { useEditorGestures } from './use-editor-gestures';
 import type { DirectToAction } from './direct-to';
 import { DirectToIcon } from './direct-to-icon';
@@ -35,6 +36,7 @@ type RouteEditorProps = {
   plan: RoutePlan;
   catalog: CatalogResponse;
   navigationData?: NavigationData | undefined;
+  airportStations?: RouteAirportStations | undefined;
   status: RouteLoadStatus;
   navlogOpen: boolean;
   navlogId: string;
@@ -65,6 +67,7 @@ export function RouteEditor({
   plan,
   catalog,
   navigationData,
+  airportStations,
   status,
   navlogOpen,
   navlogId,
@@ -240,7 +243,7 @@ export function RouteEditor({
         else if (canFit) onFit();
       }}
     >
-      <RouteMenu plan={plan} catalog={catalog} navlogOpen={navlogOpen} navlogId={navlogId} onToggleNavlog={onToggleNavlog}
+      <RouteMenu plan={plan} catalog={catalog} airportStations={airportStations} navlogOpen={navlogOpen} navlogId={navlogId} onToggleNavlog={onToggleNavlog}
         onOpen={() => setMenu(undefined)} onLoadRoute={draft => {
         setEntry('');
         setInlineEdit(undefined);

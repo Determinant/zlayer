@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
-import type { CatalogResponse, ChartRecord } from '@zlayer/contracts';
+import type { CatalogResponse, ChartRecord, FeatureCollectionResponse } from '@zlayer/contracts';
+import type { RouteAirportStations } from '../src/layers/routes/use-references';
 import { Hooks, hookModule } from './helpers/hooks';
 
 const loader = registerHooks({ resolve(specifier, context, next) {
@@ -32,6 +33,62 @@ function setup(t: test.TestContext) {
   t.after(() => { hooks.unmount(); globalThis.document = previousDocument; globalThis.window = original; Reflect.deleteProperty(navigator, 'onLine'); });
   return { hooks, timers, visibility };
 }
+
+const internationalAirports = (): FeatureCollectionResponse => ({ type: 'FeatureCollection',
+  meta: { layer: 'airports', revision: '2026-11-25', returned: 2, truncated: false },
+  features: [{ id: 'ZUUU', coordinates: [103.95, 30.576] }, { id: 'ZSPD', coordinates: [121.8, 31.146] }]
+    .map(({ id, coordinates }) => ({ type: 'Feature', id: `awc-station:${id}`,
+      geometry: { type: 'Point', coordinates: coordinates as [number, number] },
+      properties: { kind: 'airport', ident: id, icaoId: id, referenceSource: 'awc-station', dataRevision: '2026-11-25' } })),
+});
+
+test('late international stations resolve typed and pinned routes, reuse indexes, and survive refresh failure', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/route-global/airports');
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async () => { requests++; return Response.json(document('USAPT')); });
+  const draft = { entries: routeDraftFromText('USAPT ZUUU ZSPD').entries.map((entry, i) =>
+    i === 2 ? { ...entry, pinnedFeatureId: 'awc-station:ZSPD' } : entry) };
+  let stations: RouteAirportStations = { collection: undefined, loading: true };
+  const render = () => hooks.render(() => useRoutePlan(current, draft, undefined, stations));
+  render(); await tick();
+  assert.equal(render().status, 'loading');
+  assert.deepEqual(render().plan.waypoints.map(p => p.ident), ['USAPT']);
+  stations = { collection: internationalAirports(), loading: false };
+  const complete = render();
+  assert.equal(complete.status, 'ready');
+  assert.deepEqual(complete.plan.waypoints.map(p => p.ident), ['USAPT', 'ZUUU', 'ZSPD']);
+  assert.equal(complete.plan.legs.length, 2);
+  assert.deepEqual(complete.plan.issues, []);
+  assert.equal(complete.plan.waypoints[1]!.feature, stations.collection!.features[0]);
+  stations = { ...stations, loading: true };
+  assert.equal(render().plan, complete.plan, 'refresh status does not rebuild the reference index or plan');
+  stations = { ...stations, loading: false, error: 'Unavailable' };
+  assert.equal(render().status, 'partial');
+  assert.equal(render().plan, complete.plan, 'last valid station references remain usable');
+  assert.equal(requests, 1, 'catalog updates do not refetch FAA navigation');
+});
+
+test('international routes survive FAA failure and exact FAA airports take precedence on recovery', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/route-global-failure/airports');
+  let available = false;
+  const faa = document('ZUUU'); Object.assign(faa.features[0]!.properties, { icaoId: 'ZUUU', kind: 'airport' });
+  t.mock.method(globalThis, 'fetch', async () => available ? Response.json(faa) : new Response(null, { status: 503 }));
+  const stations = { collection: internationalAirports(), loading: false }, draft = routeDraftFromText('ZUUU ZSPD');
+  const render = () => hooks.render(() => useRoutePlan(current, draft, undefined, stations));
+  render(); await tick();
+  assert.equal(render().status, 'partial');
+  assert.equal(render().plan.legs.length, 1);
+  available = true;
+  window.dispatchEvent(new Event('zlayer-offline-inventory'));
+  render(); await tick();
+  const recovered = render();
+  assert.equal(recovered.status, 'ready');
+  assert.equal(recovered.plan.waypoints[0]!.feature.id, 'ZUUU');
+  assert.deepEqual(recovered.plan.waypoints[0]!.feature.geometry.coordinates, [0, 0]);
+  assert.equal(recovered.plan.waypoints[1]!.feature.id, 'awc-station:ZSPD');
+  assert.equal(recovered.data.airports!.features.length, 2, 'do not keep duplicate FAA/AWC identifiers');
+  assert.deepEqual(stations.collection.features[0]!.geometry.coordinates, [103.95, 30.576]);
+});
 
 for (const delayed of ['fixes', 'airways', 'terminalProcedures', 'preferredRoutes'] as const) {
   test(`an empty route resolves its first two airports while ${delayed} is still loading`, async t => {

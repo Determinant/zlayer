@@ -1,10 +1,14 @@
-import { useEffect, useState } from 'react';
-import type { CatalogResponse } from '@zlayer/contracts';
+import { useEffect, useMemo, useState } from 'react';
+import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contracts';
+import { withStationAirports } from '../navigation/data';
 import { loadRouteResources, mergeRouteReferences, routeResourceKey, type RouteReferenceData } from './resources';
 import { useOnline } from '../../core/use-online';
 import { useInventoryVersion } from '../../offline/use-inventory-version';
 
 export type RouteLoadStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'error';
+export type RouteAirportStations = {
+  collection: FeatureCollectionResponse | undefined; loading: boolean; error?: string;
+};
 type LoadedReferences = {
   key: string;
   references: RouteReferenceData;
@@ -17,7 +21,7 @@ const MAX_RETRY_DELAY_MS = 60_000;
 
 /** Own reference demand and recovery separately from route resolution. Pending
  * describes the current round; status retains the last result during a retry. */
-export function useRouteReferences(catalog: CatalogResponse | undefined, active: boolean) {
+export function useRouteReferences(catalog: CatalogResponse | undefined, active: boolean, stations?: RouteAirportStations) {
   const online = useOnline();
   const inventoryVersion = useInventoryVersion();
   const [loaded, setLoaded] = useState<LoadedReferences>();
@@ -73,6 +77,13 @@ export function useRouteReferences(catalog: CatalogResponse | undefined, active:
   }, [active, catalog, key, online, inventoryVersion]);
 
   const current = active && loaded?.key === key ? loaded : undefined;
-  const status: RouteLoadStatus = !active ? 'idle' : current?.status ?? 'loading';
-  return { ...(current?.references ?? EMPTY_REFERENCES), status, pending: active && (current?.pending ?? true) };
+  const references = current?.references ?? EMPTY_REFERENCES;
+  const collection = active ? stations?.collection : undefined;
+  const airports = useMemo(() => withStationAirports(references.data.airports, collection), [references.data.airports, collection]);
+  const data = useMemo(() => !airports || airports === references.data.airports ? references.data : { ...references.data, airports },
+    [references.data, airports]);
+  let status: RouteLoadStatus = !active ? 'idle' : current?.status ?? 'loading';
+  if (active && status === 'ready' && stations?.loading && !collection) status = 'loading';
+  if (active && ((status === 'ready' && stations?.error !== undefined) || (status === 'error' && collection))) status = 'partial';
+  return { ...references, data, status, pending: active && ((current?.pending ?? true) || stations?.loading === true) };
 }

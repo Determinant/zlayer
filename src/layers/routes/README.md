@@ -8,9 +8,19 @@ and the availability of map editing. Terrain, obstructions and AHRS subscribe in
 revokes editing while plan data and unrelated map selection remain available.
 
 `use-controller.ts` owns the draft, planning demand, previews, direct-to and edit
-callbacks. The workspace supplies the routing catalog and GPS source, places the
-UI and publishes the controller's map inputs. Unloading clears temporary previews
-and stops planning demand while preserving the saved draft.
+callbacks. The workspace supplies the routing catalog, international airport-station
+reference and GPS source, places the UI and publishes the controller's map inputs.
+Unloading clears temporary previews and stops planning demand while preserving
+the saved draft.
+
+Typed airport identifiers, exact feature pins, Route Stash and recommendation
+previews share the [international airport references](../navigation/README.md#international-airport-weather-stations)
+used by map and search. The one FAA routing edition remains authoritative on exact
+ICAO matches; station coordinates and AWC source identity remain separate from
+FAA facilities. Late station discovery re-resolves existing text, cached stations
+work offline and with Navigation unloaded, and failures retain healthy references.
+Status-only refreshes reuse the merged airport collection and resolver. This adds
+airport points for direct route planning, not global fixes, airways or procedures.
 
 This guide covers route editing, resolution, recommendations and persistence.
 Supporting guides cover [terminal procedures](terminal-procedures.md),

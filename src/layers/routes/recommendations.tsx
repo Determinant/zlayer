@@ -11,12 +11,15 @@ import { usePreviewPanel } from './use-preview-panel';
 import { useRouteResource } from './use-resource';
 import { usePluginState } from '../../core/ui/use-persistent-state';
 import { isBoolean } from '../../core/storage/ui-state';
+import { withStationAirports } from '../navigation/data';
+import type { RouteAirportStations } from './use-references';
 
 const HINT = 'Enter at least two airports: departure first and destination last. Intermediate waypoints do not affect recommendations.';
 const NO_PREVIEW = () => {};
 
-export function RouteRecommendations({ catalog, tokens, pins, onUseRoute, onPreviewChange = NO_PREVIEW }: {
+export function RouteRecommendations({ catalog, airportStations, tokens, pins, onUseRoute, onPreviewChange = NO_PREVIEW }: {
   catalog: CatalogResponse;
+  airportStations?: RouteAirportStations | undefined;
   tokens: readonly string[];
   pins: RouteFeaturePins;
   onUseRoute: (draft: RouteDraft) => void;
@@ -33,16 +36,19 @@ export function RouteRecommendations({ catalog, tokens, pins, onUseRoute, onPrev
   const inset = usePreviewPanel(open, panel, closeButton, restoreFocus => {
     setOpen(false); if (restoreFocus) button.current?.focus();
   }, button);
-  const airports = catalog.navigation.find(layer => layer.id === 'airports');
   const key = routeResourceKey(catalog, 'recommendations');
   const canLoad = tokens.length >= 2;
-  const { data, error, retry } = useRouteResource(open && canLoad && airports ? key : undefined, async () => {
+  const { data, error, retry } = useRouteResource(open && canLoad ? key : undefined, async () => {
     const { data, unavailable, airways, terminal, failed } = await loadRouteResources(catalog, 'recommendations');
     if (unavailable.includes('airports')) throw new Error('Airport data unavailable');
     return { navigation: data, airways, terminal, partial: failed };
   });
-  const pair = useMemo(() => data ? preferredRouteAirports(tokens, data.navigation.airports?.features ?? [], pins) : undefined,
-    [data, canLoad, tokens[0], tokens.at(-1), pins[0], pins[tokens.length - 1]]);
+  const navigation = useMemo(() => {
+    const airports = withStationAirports(data?.navigation.airports, airportStations?.collection);
+    return airports ? { ...data?.navigation, airports } : data?.navigation;
+  }, [data, airportStations?.collection]);
+  const pair = useMemo(() => navigation ? preferredRouteAirports(tokens, navigation.airports?.features ?? [], pins) : undefined,
+    [navigation, canLoad, tokens[0], tokens.at(-1), pins[0], pins[tokens.length - 1]]);
   const useRoute = (draft: RouteDraft) => { onUseRoute(draft); setOpen(false); button.current?.focus(); };
 
   useEffect(() => { if (!sameEndpoints) setPreserveRestoredView(false); }, [sameEndpoints]);
@@ -69,15 +75,16 @@ export function RouteRecommendations({ catalog, tokens, pins, onUseRoute, onPrev
         <p className="route-recommend-error">{error}</p>
         <button className="ui-button ui-button--compact" type="button" onClick={retry}>Retry</button></div>}
       {!canLoad ? <p role="status">For example, enter <strong>KSBA KSMO</strong> in the route box.</p>
-        : !airports ? <p role="status">Airport data is unavailable for this cycle. Reload feeds online to retry.</p>
-        : !data ? !error && <p role="status">Loading FAA navigation data…</p>
+        : !navigation ? !error && <p role="status">Loading navigation data…</p>
+        : !navigation?.airports ? <div role="status"><p>Airport data unavailable.</p>
+          <button className="ui-button ui-button--compact" type="button" onClick={retry}>Retry navigation</button></div>
         : !pair ? <p role="status">The first and last entries must be airport identifiers, such as KSBA and KSMO.</p>
         : <>
-          <RecommendationResults catalog={catalog} pair={pair} navigation={data.navigation} airways={data.airways}
-            terminal={data.terminal}
+          <RecommendationResults catalog={catalog} pair={pair} navigation={navigation} airways={data?.airways}
+            terminal={data?.terminal}
             preserveView={preserveRestoredView && sameEndpoints} onPreviewInteraction={() => setPreserveRestoredView(false)}
             inset={inset} onPreviewChange={onPreviewChange} onUseRoute={useRoute} />
-          {data.partial && !error && <div role="status"><p>Some navigation data is unavailable. Route details may be incomplete.</p>
+          {data?.partial && !error && <div role="status"><p>Some navigation data is unavailable. Route details may be incomplete.</p>
             <button className="ui-button ui-button--compact" type="button" onClick={retry}>Retry navigation</button></div>}
         </>}
       </div>

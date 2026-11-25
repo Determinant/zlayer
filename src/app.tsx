@@ -117,11 +117,11 @@ export function App() {
   const { data: navigationData, loadState, loading: navigationPending, issues: navigationIssues, airways } = useNavigationData(
     loaded.navigation || loaded.notams || pirepReferences ? context : undefined, navigationDemand,
     !!loaded.navigation && visibility.fixes);
-  const route = useRouteController({ catalog: context?.routing, enabled: !!loaded.routes,
+  const globalAirports = useAirportStations(!!loaded.navigation || !!loaded.routes);
+  const route = useRouteController({ catalog: context?.routing, enabled: !!loaded.routes, airportStations: globalAirports,
     gps: ownshipLayer, directToEnabled: !!loaded.ownship });
   const routePreview = route.preview;
   const { metars } = metarSnapshot;
-  const globalAirports = useAirportStations(!!loaded.navigation);
   const search = useNavigationSearch(loaded.navigation ? context : undefined, query, loaded.metar ? metars : undefined, globalAirports.collection);
   const chartSelection = useMemo(() => loaded.charts ? resolveChartSelection(context?.charts ?? [], chartBase, chartOverlay) : NO_CHARTS,
     [loaded.charts, context?.charts, chartBase, chartOverlay]);

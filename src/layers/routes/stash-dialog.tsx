@@ -7,6 +7,7 @@ import { formatWaypointLabel } from '../../core/format/coordinates';
 import { updateRouteStash, editSavedDraft, readRouteStash, savedRoute, type SavedRoute } from './stash';
 import { useRouteStash } from './use-stash';
 import { useRouteResolver } from './use-plan';
+import type { RouteAirportStations } from './use-references';
 import { routeTokenStates, routeTokenStateClass } from './waypoint-style';
 import '../../core/ui/confirmation-dialog.css';
 import './stash.css';
@@ -21,8 +22,9 @@ function suggestedRouteName(draft: RouteDraft): string {
   return draft.entries.length === 1 ? origin : `${origin} to ${formatWaypointLabel(last.text)}`;
 }
 
-export function RouteStashDialog({ initial, catalog, onLoad, onClose }: {
+export function RouteStashDialog({ initial, catalog, airportStations, onLoad, onClose }: {
   initial: RouteStashView; catalog: CatalogResponse; onLoad: (draft: RouteDraft) => void; onClose: () => void;
+  airportStations?: RouteAirportStations | undefined;
 }) {
   const [view, setView] = useState<View>(initial);
   const [state, setState, refresh] = useRouteStash();
@@ -30,7 +32,7 @@ export function RouteStashDialog({ initial, catalog, onLoad, onClose }: {
   const [text, setText] = useState('');
   const referenceDraft = useMemo(() => view.mode === 'save' ? view.draft : view.mode === 'edit'
     ? routeDraftFromText(text) : { entries: state.routes.flatMap(route => route.draft.entries) }, [view, text, state.routes]);
-  const { resolver, status } = useRouteResolver(catalog, view.mode === 'save' || state.routes.length > 0, referenceDraft);
+  const { resolver, status } = useRouteResolver(catalog, view.mode === 'save' || state.routes.length > 0, referenceDraft, airportStations);
   const [query, setQuery] = useState('');
   const searchIndex = useMemo(() => state.routes.map(route => ({
     route, text: `${route.name} ${routeDraftText(route.draft)}`.toLowerCase(),

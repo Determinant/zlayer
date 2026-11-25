@@ -6,14 +6,16 @@ import type { RouteMapPreview } from './map-preview';
 import type { RouteEditingActions } from './public';
 import { useRouteDraft } from './use-draft';
 import { useRoutePlan } from './use-plan';
+import type { RouteAirportStations } from './use-references';
 import { useDirectTo } from './use-direct-to';
 import { appendRouteText, EMPTY_ROUTE_DRAFT, insertRouteFeature, insertRouteTextBefore, moveRouteEntry,
   removeRouteEntry, replaceRouteFeature, replaceRouteText, setRouteApproach, setRouteDeparture, setRouteArrival } from './draft';
 
 /** Own route intent, transient previews and edits together. Unloading stops plan
  * demand and clears previews without replacing the saved draft. */
-export function useRouteController({ catalog, enabled, gps, directToEnabled }: {
+export function useRouteController({ catalog, enabled, gps, directToEnabled, airportStations }: {
   catalog: CatalogResponse | undefined; enabled: boolean;
+  airportStations?: RouteAirportStations;
   gps: Pick<GpsService, 'subscribe' | 'getSnapshot'>; directToEnabled: boolean;
 }) {
   const [draft, update] = useRouteDraft();
@@ -24,7 +26,7 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled }: {
   useEffect(() => {
     if (!enabled) { setRecommendations(undefined); setApproach(undefined); }
   }, [enabled]);
-  const route = useRoutePlan(enabled ? catalog : undefined, enabled ? draft : EMPTY_ROUTE_DRAFT, enabled ? update : undefined);
+  const route = useRoutePlan(enabled ? catalog : undefined, enabled ? draft : EMPTY_ROUTE_DRAFT, enabled ? update : undefined, airportStations);
   const { action, confirmation } = useDirectTo(gps, route.plan, update);
   const directTo = directToEnabled ? action : undefined;
   const displayedRoutes = useMemo(() => preview?.routes.map(value => value.plan) ?? [route.plan], [route.plan, preview]);
@@ -34,7 +36,7 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled }: {
     remove: id => update(current => removeRouteEntry(current, id)),
   }), [update]);
   const barProps = {
-    plan: route.plan, navigationData: route.data, status: route.status,
+    plan: route.plan, navigationData: route.data, status: route.status, airportStations,
     onUseRoute: update, onEditDraft: update, onDirectTo: directTo,
     onApproachChange: (entry, selection) => update(current => setRouteApproach(current, entry, selection)),
     onDepartureChange: (entry, selection) => update(current => setRouteDeparture(current, entry, selection)),

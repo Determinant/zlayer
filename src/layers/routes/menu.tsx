@@ -4,11 +4,13 @@ import type { RouteDraft, RoutePlan } from '@zlayer/domain';
 import type { CatalogResponse } from '@zlayer/contracts';
 import { foreFlightRouteUrl, routeExportText, routeExportNotes, ROUTE_EXPORT_FORMATS, type RouteExportFormat } from './export';
 import { RouteStashDialog, type RouteStashView } from './stash-dialog';
+import type { RouteAirportStations } from './use-references';
 
 type ExportAction = 'copy' | 'share';
 
-export function RouteMenu({ plan, catalog, onOpen, onClear, onLoadRoute, navlogOpen, navlogId, onToggleNavlog }: {
+export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onLoadRoute, navlogOpen, navlogId, onToggleNavlog }: {
   plan: RoutePlan; catalog: CatalogResponse; onOpen: () => void; onClear: () => void; onLoadRoute: (draft: RouteDraft) => void;
+  airportStations?: RouteAirportStations | undefined;
   navlogOpen: boolean; navlogId: string; onToggleNavlog: () => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -202,7 +204,7 @@ export function RouteMenu({ plan, catalog, onOpen, onClear, onLoadRoute, navlogO
       <div role="status">{message}</div>
       {manualCopy !== undefined && <textarea className="ui-input" ref={textRef} aria-label="Route text to copy" value={manualCopy} readOnly rows={3} />}
     </div>}
-    {stash && <RouteStashDialog initial={stash} catalog={catalog} onLoad={onLoadRoute} onClose={() => {
+    {stash && <RouteStashDialog initial={stash} catalog={catalog} airportStations={airportStations} onLoad={onLoadRoute} onClose={() => {
       setStash(undefined);
       requestAnimationFrame(() => buttonRef.current?.focus());
     }} />}

@@ -109,3 +109,46 @@ test('global reference failure leaves FAA search usable; reconnect repairs disco
   await page.locator('.search-results button').filter({ hasText: 'ZSPD' }).click();
   await expect(page.locator('.feature-details-panel')).toContainText('Shanghai/Pudong Intl');
 });
+
+test('typed global routes, stash and recommendation previews share late references with Navigation disabled and survive offline restart', async ({ page, request }, testInfo) => {
+  await control(request, { ...reports(), holdCatalog: true });
+  await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navigation'] })));
+  await page.goto('/');
+  await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+  await expect(page.getByLabel('Search navigation data')).toHaveCount(0);
+  const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
+  await input.fill('ZUUU ZSPD'); await input.press('Enter');
+  await expect(page.locator('.route-editor .route-token.is-pending')).toHaveCount(2);
+  await control(request, { holdCatalog: false });
+  const resolved = page.locator('.route-editor .route-token.is-airports');
+  await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
+  await expect(page.locator('.route-editor .is-unresolved')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Fit route on map', exact: true }).click();
+  const action = async (name: string) => {
+    await page.getByRole('button', { name: 'Route actions', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await action('Save Route');
+  const dialog = page.getByRole('dialog', { name: 'Save route', exact: true });
+  await expect(dialog.locator('.route-stash-chip.is-airports')).toHaveText(['ZUUU', 'ZSPD']);
+  await dialog.getByRole('textbox', { name: 'Name (optional)', exact: true }).fill('China direct');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Close route stash', exact: true }).click();
+  await page.getByRole('button', { name: 'Advise', exact: true }).click();
+  const preview = page.getByRole('button', { name: 'Preview route China direct: ZUUU ZSPD', exact: true });
+  await expect(preview).toBeEnabled();
+  await expect(preview).toContainText('NM');
+  await page.screenshot({ path: testInfo.outputPath('global-route.png') });
+  await page.getByRole('button', { name: 'Use route China direct: ZUUU ZSPD', exact: true }).click();
+  await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
+  expect((await counts(request)).catalogs).toBe(1);
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
+  await request.post('/__test/disconnect');
+  await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
+  await page.reload();
+  await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+  await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
+  await action('Manage Routes');
+  await expect(page.getByRole('dialog', { name: 'Route Stash', exact: true }).locator('.route-stash-chip.is-airports')).toHaveText(['ZUUU', 'ZSPD']);
+  expect((await counts(request)).catalogs).toBe(1);
+});

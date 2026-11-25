@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import type { CatalogResponse, NavigationData } from '@zlayer/contracts';
 import { attachRouteDepartures, captureRadialPositions, featureIdentifiers, isVorReference, parseRadialDefinition, type RouteDraft, type RoutePlan } from '@zlayer/domain';
 import { useReferenceBearing } from './use-reference-bearing';
-import { useRouteReferences, type RouteLoadStatus } from './use-references';
+import { useRouteReferences, type RouteLoadStatus, type RouteAirportStations } from './use-references';
 import { routeResolver } from './resolver';
 
 export type { RouteLoadStatus } from './use-references';
@@ -11,9 +11,10 @@ export function useRoutePlan(
   catalog: CatalogResponse | undefined,
   draft: RouteDraft,
   onNormalize?: (edit: (current: RouteDraft) => RouteDraft) => void,
+  airportStations?: RouteAirportStations,
 ): { plan: RoutePlan; data: NavigationData; status: RouteLoadStatus } {
   const active = draft.entries.length > 0;
-  const { resolver, data, terminal, status, pending } = useRouteResolver(catalog, active, draft);
+  const { resolver, data, terminal, status, pending } = useRouteResolver(catalog, active, draft, airportStations);
   const resolved = useMemo(() => resolver(draft), [draft, resolver]);
   // Incremental resolution is provisional: later products can reveal an
   // ambiguous reference. Do not persist inferred positions or procedures yet.
@@ -25,8 +26,8 @@ export function useRoutePlan(
 }
 
 /** One resource subscription and shared national index for an active view. */
-export function useRouteResolver(catalog: CatalogResponse | undefined, active: boolean, draft?: RouteDraft) {
-  const { data, airways, terminal, preferred, status, pending } = useRouteReferences(catalog, active);
+export function useRouteResolver(catalog: CatalogResponse | undefined, active: boolean, draft?: RouteDraft, airportStations?: RouteAirportStations) {
+  const { data, airways, terminal, preferred, status, pending } = useRouteReferences(catalog, active, airportStations);
   const vorIdentifiers = useMemo(() => new Set(data.navaids?.features.filter(isVorReference).flatMap(featureIdentifiers)), [data.navaids]);
   const needsMagnetic = useMemo(() => draft?.entries.some(entry => {
     const definition = parseRadialDefinition(entry.text);

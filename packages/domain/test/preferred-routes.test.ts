@@ -7,6 +7,16 @@ const airport = (faaId: string, icaoId: string): GeoPointFeature => ({
   type: 'Feature', id: `airport:${faaId}`, geometry: { type: 'Point', coordinates: [-120, 35] },
   properties: { kind: 'landing-facility', faaId, icaoId },
 });
+
+test('international airport pairs resolve ICAO identifiers and exact pins without invented FAA aliases', () => {
+  const points: GeoPointFeature[] = ['ZUUU', 'ZSPD'].map(icaoId => ({ type: 'Feature', id: `awc-station:${icaoId}`,
+    geometry: { type: 'Point', coordinates: [100, 30] }, properties: { kind: 'airport', referenceSource: 'awc-station', icaoId } }));
+  const pair = preferredRouteAirports(['zuuu', 'ZSPD'], points)!;
+  assert.equal(pair.origin, points[0]); assert.equal(pair.destination, points[1]);
+  assert.deepEqual(preferredRouteAirports(['ZUUU', 'ZSPD'], points, { 0: 'awc-station:ZUUU' }), pair);
+  assert.equal(preferredRouteAirports(['UUU', 'SPD'], points), undefined);
+  assert.equal(preferredRouteAirports(['ZUUU', 'ZSPD'], [...points, { ...points[0]!, id: 'duplicate' }]), undefined);
+});
 const airports = [airport('SBA', 'KSBA'), airport('SMO', 'KSMO'), airport('ANC', 'PANC')];
 const route: PreferredRouteRecord = { id: 'preferred-route:SBA:SMO:TEC:4', originId: 'SBA', destinationId: 'SMO',
   routeType: 'TEC', routeNumber: 4, route: 'KWANG CMA VNY V186 DARTS', segments: [] };

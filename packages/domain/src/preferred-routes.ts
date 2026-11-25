@@ -1,6 +1,6 @@
 import type { GeoPointFeature, NavigationData, PreferredRouteRecord, PreferredRouteSegment } from '@zlayer/contracts';
 import { routeTokensFromText } from './route-text.js';
-import { airportIdentifiers } from './features.js';
+import { airportIdentifiers, isAirportFeature } from './features.js';
 import type { RouteFeaturePins } from './route-model.js';
 
 export type RouteAirportPair = { origin: GeoPointFeature; destination: GeoPointFeature };
@@ -18,7 +18,7 @@ function airportIndex(airports: readonly GeoPointFeature[]): AirportIndex {
   const add = (index: AirportMatches, key: string, airport: GeoPointFeature) =>
     index.set(key, index.has(key) ? undefined : airport);
   for (const airport of airports) {
-    if (!airport.properties.faaId) continue;
+    if (!airport.properties.faaId && !(isAirportFeature(airport) && airport.properties.icaoId)) continue;
     for (const ident of airportIdentifiers(airport)) add(identifiers, ident, airport);
     if (airport.id) add(ids, airport.id, airport);
   }

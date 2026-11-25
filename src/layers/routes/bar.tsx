@@ -8,6 +8,7 @@ import type { CatalogResponse, GeoPointFeature, NavigationData } from '@zlayer/c
 import { RouteEditor } from './editor';
 import { RouteNavLog } from './navlog';
 import type { RouteLoadStatus } from './use-plan';
+import type { RouteAirportStations } from './use-references';
 import { RouteRecommendations } from './recommendations';
 import type { RouteDraft } from './draft';
 import type { RouteMapPreview } from './map-preview';
@@ -20,6 +21,7 @@ type RouteBarProps = {
   status: RouteLoadStatus;
   catalog: CatalogResponse;
   navigationData?: NavigationData | undefined;
+  airportStations?: RouteAirportStations | undefined;
   onUseRoute: (draft: RouteDraft) => void;
   onEditDraft: (edit: (draft: RouteDraft) => RouteDraft) => void;
   onRecommendationPreview?: (preview: RouteMapPreview | undefined) => void;
@@ -44,6 +46,7 @@ export function RouteBar({
   status,
   catalog,
   navigationData,
+  airportStations,
   onUseRoute,
   onEditDraft,
   onRecommendationPreview,
@@ -72,6 +75,7 @@ export function RouteBar({
         plan={plan}
         catalog={catalog}
         navigationData={navigationData}
+        airportStations={airportStations}
         status={status}
         navlogOpen={navlogOpen === true}
         navlogId={navlogId}
@@ -96,7 +100,7 @@ export function RouteBar({
         onApproachPreview={onApproachPreview}
         onOpenPlate={onOpenPlate}
         tools={<>
-          <RouteRecommendations catalog={catalog} tokens={plan.tokens} pins={routeEntryPins(plan.entries)} onUseRoute={onUseRoute}
+          <RouteRecommendations catalog={catalog} airportStations={airportStations} tokens={plan.tokens} pins={routeEntryPins(plan.entries)} onUseRoute={onUseRoute}
             {...(onRecommendationPreview ? { onPreviewChange: onRecommendationPreview } : {})} />
           <button
             type="button"
