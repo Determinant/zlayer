@@ -42,6 +42,8 @@ Each source retains its own coverage and valid time, and global model pressure
 does not extend human-analyzed fronts worldwide.
 The panel separately reports GFS model run, accepted displayed valid time, source
 checks and failures. Pressure is in hPa with 4 hPa contour intervals.
+Radar and storm-motion layers stay beneath pressure lines regardless of enable
+order, source retry or style restoration; WPC fronts remain above global pressure.
 
 The server reads PRMSL from NOAA's public GFS 0.25° GRIB2 objects at
 `https://noaa-gfs-bdp-pds.s3.amazonaws.com/gfs.YYYYMMDD/HH/atmos/gfs.tHHz.pgrb2.0p25.fFFF`.
@@ -60,6 +62,9 @@ five minutes and retries failures after thirty seconds. Decoding/contouring runs
 in one cancellable worker at a time, outside HTTP. Complete cycles publish
 atomically; current/building files and ten minutes of previous references are
 protected in the shared cache. Restart validates all referenced immutable files.
+Semantic GRIB rejection quarantines only the exact rejected raw observation for
+thirty seconds, allowing a repaired range with the same object ETag to recover.
+Geometry limits and local worker failures retain valid raw inputs for retry.
 
 The 1,440 × 721 field covers 0…359.75° longitude and +90…−90° latitude. Marching
 squares joins cyclic longitude edges, resolves saddle cells with the bilinear
@@ -71,7 +76,13 @@ Independent GDAL reference values and geometry/recovery tests live in
 
 `/api/weather/progs/global-pressure.json` serves the complete catalog;
 `/api/weather/progs/global-pressure/<sha256>.json` serves immutable geometry.
-Catalogs are bounded to 64 KiB, frames to 8 MiB / 200,000 positions. Each artifact
+Catalogs are bounded to 64 KiB, frames to 8 MiB / 200,000 positions / 5,000 lines,
+with at most 10,000 positions per line. Contouring enforces output limits while
+tracing and caps cumulative graph allocation at 400,000 nodes, allowing coincident
+intersections at exact contour levels. Each node stores two neighbors and its
+visited flag without separate adjacency arrays or a visited set. Serialization
+writes one bounded line at a time into an 8 MiB buffer instead of building the
+complete JSON string before checking its size. Each artifact
 retains model/run/lead/valid time and raw URL, hash, byte range, ETag and object size.
 `healthz.globalPressure` reports availability, run/horizon, check time, pending
 candidate and errors. Readiness requires a source check under ten minutes, a model

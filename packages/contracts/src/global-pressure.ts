@@ -1,6 +1,9 @@
 import { isRecord, isSha256 } from './validation.js';
 
 export const GLOBAL_PRESSURE_MAX_BYTES = 8 * 1024 * 1024;
+export const GLOBAL_PRESSURE_MAX_POSITIONS = 200_000;
+export const GLOBAL_PRESSURE_MAX_LINES = 5000;
+export const GLOBAL_PRESSURE_MAX_LINE_POSITIONS = 10000;
 export const GLOBAL_PRESSURE_CATALOG_MAX_BYTES = 64 * 1024;
 export const GLOBAL_PRESSURE_PROCESSING = 'gfs-prmsl-isolines-v1';
 export const GLOBAL_PRESSURE_LEADS = Array.from({ length: 25 }, (_, i) => i * 3);
@@ -40,7 +43,7 @@ export function isGlobalPressureArtifact(value: unknown): value is GlobalPressur
     typeof value.source.etag !== 'string' || !/^"[^"\r\n]{1,128}"$/.test(value.source.etag) ||
     typeof value.source.range !== 'string' || !/^bytes=\d+-\d+$/.test(value.source.range) ||
     typeof value.source.byteLength !== 'number' || !Number.isSafeInteger(value.source.byteLength) || value.source.byteLength <= 0 ||
-    !Array.isArray(value.lines) || value.lines.length > 5000) return false;
+    !Array.isArray(value.lines) || value.lines.length > GLOBAL_PRESSURE_MAX_LINES) return false;
   const [start, end] = value.source.range.slice(6).split('-').map(Number);
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start! > end! || end! >= value.source.byteLength || end! - start! + 1 > GLOBAL_PRESSURE_MAX_BYTES) return false;
   let positions = 0;
@@ -49,7 +52,7 @@ export function isGlobalPressureArtifact(value: unknown): value is GlobalPressur
     if (!isRecord(line) || typeof line.id !== 'string' || !line.id || line.id.length > 80 || ids.has(line.id) ||
       typeof line.pressureHpa !== 'number' || !Number.isInteger(line.pressureHpa) || line.pressureHpa % 4 !== 0 ||
       line.pressureHpa < 500 || line.pressureHpa > 1200 || !Array.isArray(line.coordinates) || line.coordinates.length < 2 ||
-      line.coordinates.length > 10000 || (positions += line.coordinates.length) > 200_000) return false;
+      line.coordinates.length > GLOBAL_PRESSURE_MAX_LINE_POSITIONS || (positions += line.coordinates.length) > GLOBAL_PRESSURE_MAX_POSITIONS) return false;
     ids.add(line.id);
     let previous: number | undefined;
     return line.coordinates.every(p => {

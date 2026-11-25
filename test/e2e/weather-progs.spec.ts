@@ -5,6 +5,7 @@ import { digest } from '../../tools/info-server/upstream';
 import { pressureFixture } from '../fixtures/global-pressure';
 import pressureReference from '../fixtures/global-pressure/reference.json' with { type: 'json' };
 import { advisorySource, WEATHER_NOW } from '../fixtures/awc-advisories';
+import { RADAR_MOTION_ROOT, type RadarMotionSnapshot } from '@zlayer/contracts';
 
 test.beforeEach(async ({ request }) => {
   await request.post('/__test/reset');
@@ -32,6 +33,13 @@ async function enable(page: Page, prepared = true, global = false) {
 }
 
 test('global pressure renders in both hemispheres and wrapped worlds, follows native time and restores after style changes', async ({ page }, testInfo) => {
+  const motion: RadarMotionSnapshot = { schemaVersion: 1, scans: [{ site: 'KMUX', observedAt: WEATHER_NOW - 3 * 60_000,
+    source: `${RADAR_MOTION_ROOT}SI.kmux/sn.last`, sourceHash: 'a'.repeat(64),
+    tracks: [{ id: 'A1', intervalMinutes: 15, coordinates: [[-122, 37], [-121.9, 37.1]] }] }] };
+  const body = Buffer.from(JSON.stringify(motion)), hash = digest(body);
+  await page.route('**/api/weather/radar/motion/latest.json', route => route.fulfill({ json: { schemaVersion: 1, checkedAt: WEATHER_NOW,
+    unavailable: [], files: [{ availableAt: WEATHER_NOW, path: `motion/${hash}.json`, sha256: hash, byteLength: body.length }] } }));
+  await page.route(`**/api/weather/radar/motion/${hash}.json`, route => route.fulfill({ body, contentType: 'application/json' }));
   const frames: string[] = [];
   page.on('request', request => { if (/\/progs\/global-pressure\/[a-f0-9]+\.json$/.test(request.url())) frames.push(request.url()); });
   await page.clock.install({ time: WEATHER_NOW });
@@ -39,6 +47,27 @@ test('global pressure renders in both hemispheres and wrapped worlds, follows na
   await page.evaluate(() => window.progsMapAudit.change({ awcProgsCoverage: false }));
   await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(WEATHER_NOW);
   await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('none');
+  const checkOrder = async () => {
+    await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().radarMotionDisplay.cells)).toBe(1);
+    await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(WEATHER_NOW);
+    const order = await page.evaluate(() => window.progsMapAudit.map.getStyle().layers.map(layer => layer.id));
+    const groups = ['weather-awc-radar-', 'weather-awc-storm-motion-', 'weather-awc-global-pressure-', 'weather-awc-progs-'];
+    let previous = -1;
+    for (const prefix of groups) {
+      const indices = order.flatMap((id, index) => id.startsWith(prefix) ? [index] : []);
+      expect(indices.length).toBeGreaterThan(0);
+      expect(Math.min(...indices)).toBeGreaterThan(previous);
+      previous = Math.max(...indices);
+    }
+  };
+  // Pressure first, then radar/motion; reverse the pressure insertion while
+  // radar remains mounted. Recovery must preserve the same stacking order.
+  await page.evaluate(() => window.progsMapAudit.change({ awcRadar: true, awcRadarMotion: true }));
+  await checkOrder();
+  await page.evaluate(() => window.progsMapAudit.change({ awcProgsIsobars: false }));
+  await expect.poll(() => page.evaluate(() => !!window.progsMapAudit.map.getSource('weather-awc-global-pressure'))).toBe(false);
+  await page.evaluate(() => window.progsMapAudit.change({ awcProgsIsobars: true }));
+  await checkOrder();
   const features = () => page.evaluate(() => window.progsMapAudit.map.queryRenderedFeatures(undefined,
     { layers: ['weather-awc-global-pressure-lines'] }).map(f => f.properties.pressureHpa));
   for (const [longitude, latitude] of [[120, -20], [-30, 20], [180, 0], [480, -20]]) {
@@ -50,8 +79,11 @@ test('global pressure renders in both hemispheres and wrapped worlds, follows na
   await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('visible');
   await page.evaluate(() => window.progsMapAudit.retry());
   await expect.poll(() => page.evaluate(() => window.progsMapAudit.map.getLayoutProperty('weather-awc-progs-isobars', 'visibility'))).toBe('none');
+  await checkOrder();
   expect(await page.evaluate(() => window.progsMapAudit.errors)).toEqual(['Test pressure source failure']);
   await page.evaluate(() => { window.progsMapAudit.errors.length = 0; });
+  await page.evaluate(() => window.progsMapAudit.recover());
+  await checkOrder();
   const next = WEATHER_NOW + 3 * 3600_000;
   await page.evaluate(time => window.progsMapAudit.select(time), next);
   await expect.poll(() => page.evaluate(() => window.progsMapAudit.state().pressureDisplay.validTime)).toBe(next);

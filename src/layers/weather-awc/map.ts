@@ -9,7 +9,7 @@ import { mountWindMap } from './grids/wind-map';
 import { ADVISORY_COLORS } from './palette';
 import { mountRadarMap } from './radar/map';
 import { mountRadarMotionMap, MOTION_LAYERS } from './radar/motion-map';
-import { mountGlobalPressureMap } from './progs/pressure-map';
+import { mountGlobalPressureMap, PRESSURE_LAYERS } from './progs/pressure-map';
 import { mountProgsCoverageMap } from './progs/coverage-map';
 import { mountProgsMap, SURFACE_LAYERS } from './progs/map';
 
@@ -142,9 +142,9 @@ export function createWeatherMap(controller: WeatherController): MapLayerModule<
       scope.add(grids.destroy);
       // Both overlays mount lazily. Resolve the first Progs layer when radar
       // actually appears; Progs added later goes above it at the weather anchor.
-      radar = mountRadarMap(map, controller, () => [...MOTION_LAYERS, ...SURFACE_LAYERS].find(id => next.getLayer(id)) ?? PIREP_LAYER);
+      radar = mountRadarMap(map, controller, () => [...MOTION_LAYERS, ...PRESSURE_LAYERS, ...SURFACE_LAYERS].find(id => next.getLayer(id)) ?? PIREP_LAYER);
       scope.add(radar.destroy);
-      motion = mountRadarMotionMap(map, controller, () => SURFACE_LAYERS.find(id => next.getLayer(id)) ?? PIREP_LAYER);
+      motion = mountRadarMotionMap(map, controller, () => [...PRESSURE_LAYERS, ...SURFACE_LAYERS].find(id => next.getLayer(id)) ?? PIREP_LAYER);
       scope.add(motion.destroy);
       winds = mountWindMap(map, controller, ADVISORY_LAYERS[1]!);
       scope.add(winds.destroy);

@@ -320,8 +320,9 @@ export function createWeatherController(clients: WeatherClients) {
         // Keep the geographic selection, not a pixel that can move with the camera.
         const visible = new Set(visibleAdvisories().map(advisory => advisory.id));
         const s = store.getSnapshot();
+        const showPressure = s.preferences.awcProgsIsobars && !globalPressureShown(s);
         if (s.preferences.awcProgs && !s.progsRenderError) for (const feature of surfaceFrame(s.progs, s.selectedTime, s.now).frame?.features ?? []) {
-          if (s.preferences.awcProgsIsobars && !globalPressureShown(s) || feature.kind !== 'ISOBAR' && !isSurfacePressureLabel(feature)) visible.add(feature.id);
+          if (showPressure || feature.kind !== 'ISOBAR' && !isSurfacePressureLabel(feature)) visible.add(feature.id);
         }
         const selectedIds = ids.filter(id => visible.has(id));
         const currentPoint = store.getSnapshot().gridDisplay || store.getSnapshot().windDisplay ? gridPoint : undefined;

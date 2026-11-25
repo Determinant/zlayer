@@ -5,7 +5,7 @@ import { isGlobalPressureCatalog, isGlobalPressureArtifact } from '@zlayer/contr
 import { decodeGlobalPressure } from '../src/layers/weather-awc/grids/grib';
 import { globalPressureFrame } from '../src/layers/weather-awc/progs/pressure-time';
 import { pressureContours } from '../tools/info-server/pressure-contours';
-import { prepareGlobalPressure } from '../tools/info-server/pressure-worker';
+import { encodeGlobalPressure, prepareGlobalPressure } from '../tools/info-server/pressure-worker';
 import { digest } from '../tools/info-server/upstream';
 import { pressureFixture } from './fixtures/global-pressure';
 import reference from './fixtures/global-pressure/reference.json';
@@ -72,12 +72,30 @@ test('real GFS contours retain full sampling, bounded date-line segments and aut
   const body = prepareGlobalPressure({ bytes: raw(), runTime: reference.runTime, leadHours: 0,
     source: { url: reference.url, sha256: reference.sourceSha256, range: 'bytes=0-1003456', etag: reference.etag, byteLength: 506441396 } });
   const value: unknown = JSON.parse(new TextDecoder().decode(body)); assert.ok(isGlobalPressureArtifact(value));
+  assert.equal(digest(body), 'f6297d6376d33178debcc375500874bde0a6ed69dfb6784d71fa04db529a7bd7', 'allocation changes preserve existing v1 artifact bytes');
   assert.ok(value.lines.some(line => line.coordinates.some(p => p[1] < -60)));
   assert.ok(value.lines.some(line => line.coordinates.some(p => p[1] > 60)));
   assert.ok(value.lines.some(line => line.coordinates.some(p => Math.abs(p[0]) === 180)));
   assert.ok(value.lines.reduce((sum, line) => sum + line.coordinates.length, 0) > 100000, 'geometry is not simplified');
   const invalid = structuredClone(value); invalid.lines[0]!.coordinates = [[179, 0], [-179, 0]];
   assert.equal(isGlobalPressureArtifact(invalid), false);
+});
+
+test('pressure preparation bounds graph allocation, output positions, line counts and encoded bytes', () => {
+  const checkerboard = (width: number, height: number) => Float32Array.from({ length: width * height },
+    (_, i) => (i % width + Math.floor(i / width)) % 2 ? 100100 : 99900);
+  assert.throws(() => pressureContours(checkerboard(1440, 721), 1440, 721), /node limit/);
+  assert.throws(() => pressureContours(checkerboard(512, 257), 512, 257), /position limit/);
+  const lows = Float32Array.from({ length: 300 * 201 }, (_, i) => i % 300 % 3 === 1 && Math.floor(i / 300) % 3 === 1 ? 99900 : 100100);
+  assert.throws(() => pressureContours(lows, 300, 201), /line limit/);
+  const { files, catalog } = pressureFixture(reference.runTime);
+  const value: unknown = JSON.parse(files.get(catalog.frames[0]!.path)!.toString());
+  assert.ok(isGlobalPressureArtifact(value));
+  assert.deepEqual(encodeGlobalPressure(value), new TextEncoder().encode(JSON.stringify(value)));
+  value.lines = Array.from({ length: 20 }, (_, i) => ({ id: String(i), pressureHpa: 1000,
+    coordinates: Array.from({ length: 10000 }, () => [-0.0000012345678901234567, 0.0000012345678901234567]) }));
+  assert.ok(isGlobalPressureArtifact(value), 'valid geometry can still exceed the encoded-byte budget');
+  assert.throws(() => encodeGlobalPressure(value), /byte limit/);
 });
 
 test('global pressure catalogs require complete ordered leads and selection never extrapolates beyond native time coverage', () => {

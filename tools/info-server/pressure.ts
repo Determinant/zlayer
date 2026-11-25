@@ -1,11 +1,12 @@
 import { GLOBAL_PRESSURE_LEADS, GLOBAL_PRESSURE_PROCESSING, isGlobalPressureCatalog,
   type GlobalPressureCatalog, type GlobalPressureFile } from '@zlayer/contracts';
 import type { WeatherCache } from './cache';
-import { resourceFor } from './weather-resources';
+import { HttpError, resourceFor } from './weather-resources';
 import { digest } from './upstream';
 import { pressurePublicationPending, pressureSource } from './pressure-source';
 import { workerJob, workerModule } from './worker-job';
 import type { PressureJob } from './pressure-worker';
+import { WorkerInputError } from './worker-protocol';
 
 export const PUBLISHED_PRESSURE = GLOBAL_PRESSURE_PROCESSING;
 const catalogResource = () => resourceFor('/api/weather/progs/global-pressure.json');
@@ -46,7 +47,11 @@ export function createPressureWarming(cache: WeatherCache, signal: AbortSignal,
             if (previous && await cache.check(fileResource(previous))) { frames.push(previous); continue; }
             const bytes = Uint8Array.from(payload.body).buffer;
             const job: PressureJob = { bytes, runTime, leadHours, source: { ...input.source, sha256: payload.sha256 } };
-            const prepared = await workerJob<ArrayBuffer>(workerModule(import.meta.url, 'pressure-worker'), job, signal, [bytes]);
+            const prepared = await workerJob<ArrayBuffer>(workerModule(import.meta.url, 'pressure-worker'), job, signal, [bytes]).catch(async cause => {
+              if (cause instanceof WorkerInputError && cause.inputIndices.includes(0))
+                await cache.reject(input.resource, payload, new HttpError(502, cause.message, 30));
+              throw cause;
+            });
             signal.throwIfAborted();
             const body = Buffer.from(prepared), sha256 = digest(body);
             const file: GlobalPressureFile = { validTime: runTime + leadHours * 3600_000, leadHours,

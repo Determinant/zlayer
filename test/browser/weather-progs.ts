@@ -9,6 +9,7 @@ import { createWeatherController } from '../../src/layers/weather-awc/controller
 import { AdvisoryClient } from '../../src/layers/weather-awc/client';
 import { createWeatherMap } from '../../src/layers/weather-awc/map';
 import { RadarClient } from '../../src/layers/weather-awc/radar/client';
+import { RadarMotionClient } from '../../src/layers/weather-awc/radar/motion-client';
 import { ProgsClient } from '../../src/layers/weather-awc/progs/client';
 import { weatherAwcPreferences, type WeatherAwcPreferences } from '../../src/layers/weather-awc/preferences';
 import { SURFACE_LAYERS } from '../../src/layers/weather-awc/progs/map';
@@ -26,7 +27,8 @@ const controller = createWeatherController({ advisories: new AdvisoryClient(new 
     ...(new URLSearchParams(location.search).has('global') ? { pressure: new GlobalPressureClient(new URL('/api/weather/progs/', location.href).href) } : {}),
     coverage: new ProgsCoverageClient(new URL('/api/weather/progs/', location.href).href),
     progs: new ProgsClient(new URL('/api/weather/progs/', location.href).href),
-    radar: new RadarClient(new URL('/api/weather/radar/', location.href).href) });
+    radar: new RadarClient(new URL('/api/weather/radar/', location.href).href),
+    motion: new RadarMotionClient(new URL('/api/weather/radar/', location.href).href) });
 let preferences = weatherAwcPreferences.select({ awcEnabled: true, awcProgs: true, awcGairmet: false, awcSigmet: false, awcConvective: false, awcCwa: false });
 let navigation: NavigationData = {};
 const change = (patch: Partial<WeatherAwcPreferences>) => { preferences = { ...preferences, ...patch }; controller.configure({ ...preferences, navigation, change }); };
