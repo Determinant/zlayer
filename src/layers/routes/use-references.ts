@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contracts';
 import { withStationAirports } from '../navigation/data';
-import { loadRouteResources, mergeRouteReferences, routeResourceKey, type RouteReferenceData } from './resources';
+import { loadRouteResources, mergeRouteReferences, routeResourceKey, type RouteReferenceData, type RouteReferenceScope } from './resources';
 import { useOnline } from '../../core/use-online';
 import { useInventoryVersion } from '../../offline/use-inventory-version';
 
 export type RouteLoadStatus = 'idle' | 'loading' | 'ready' | 'partial' | 'error';
 export type RouteAirportStations = {
-  collection: FeatureCollectionResponse | undefined; loading: boolean; error?: string;
+  collection: FeatureCollectionResponse | undefined; loading: boolean; error?: string; retry?: () => void;
 };
 type LoadedReferences = {
   key: string;
@@ -21,11 +21,14 @@ const MAX_RETRY_DELAY_MS = 60_000;
 
 /** Own reference demand and recovery separately from route resolution. Pending
  * describes the current round; status retains the last result during a retry. */
-export function useRouteReferences(catalog: CatalogResponse | undefined, active: boolean, stations?: RouteAirportStations) {
+export function useRouteReferences(catalog: CatalogResponse | undefined, active: boolean, stations?: RouteAirportStations,
+  scope: RouteReferenceScope = 'plan') {
   const online = useOnline();
   const inventoryVersion = useInventoryVersion();
   const [loaded, setLoaded] = useState<LoadedReferences>();
-  const key = catalog ? routeResourceKey(catalog, 'plan') : '';
+  const [attempt, setAttempt] = useState(0);
+  const retry = useCallback(() => setAttempt(value => value + 1), []);
+  const key = catalog ? routeResourceKey(catalog, scope) : '';
 
   useEffect(() => {
     if (!catalog || !active) { setLoaded(undefined); return; }
@@ -48,7 +51,7 @@ export function useRouteReferences(catalog: CatalogResponse | undefined, active:
       if (cancelled || running) return;
       running = true;
       publish({}, true);
-      const result = await loadRouteResources(catalog, 'plan', resources => publish(resources, true));
+      const result = await loadRouteResources(catalog, scope, resources => publish(resources, true));
       running = false;
       if (cancelled) return;
       needsRetry = result.failed;
@@ -74,7 +77,7 @@ export function useRouteReferences(catalog: CatalogResponse | undefined, active:
       cancelled = true;
       if (retryTimer !== undefined) window.clearTimeout(retryTimer);
     };
-  }, [active, catalog, key, online, inventoryVersion]);
+  }, [active, catalog, key, scope, online, inventoryVersion, attempt]);
 
   const current = active && loaded?.key === key ? loaded : undefined;
   const references = current?.references ?? EMPTY_REFERENCES;
@@ -83,7 +86,7 @@ export function useRouteReferences(catalog: CatalogResponse | undefined, active:
   const data = useMemo(() => !airports || airports === references.data.airports ? references.data : { ...references.data, airports },
     [references.data, airports]);
   let status: RouteLoadStatus = !active ? 'idle' : current?.status ?? 'loading';
-  if (active && status === 'ready' && stations?.loading && !collection) status = 'loading';
+  if (active && stations?.loading && !collection) status = 'loading';
   if (active && ((status === 'ready' && stations?.error !== undefined) || (status === 'error' && collection))) status = 'partial';
-  return { ...references, data, status, pending: active && ((current?.pending ?? true) || stations?.loading === true) };
+  return { ...references, data, status, retry, pending: active && ((current?.pending ?? true) || stations?.loading === true) };
 }

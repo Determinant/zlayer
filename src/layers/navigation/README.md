@@ -68,9 +68,13 @@ startup. While Navigation or Routes is loaded, the visible, online app checks at
 most every six hours, retrying failed checks after one minute. Optional local storage restores the last
 valid catalog offline; refresh failures retain it and are visible in search and
 Navigation controls. Publication time remains separate from check time and report
-freshness. Reference demand stops when both Navigation and Routes are unloaded.
+freshness. Route recommendations also expose station failures and manual retry
+through the same client and info-server endpoint. Reference demand stops when
+both Navigation and Routes are unloaded.
 The merged map collection retains identity when unrelated route or navigation
 layers change, avoiding an airport source rebuild on those interactions.
+Merges are shared by immutable FAA/station input identity across views; weak keys
+allow unused input collections and their merges to be reclaimed.
 
 These are weather-station positions, not surveyed airport reference points or a
 worldwide facilities database. Details identify **AWC station**, its publication

@@ -1,4 +1,6 @@
 import { pressureFixture } from './global-pressure';
+import { gzipSync } from 'node:zlib';
+import stationSource from './airport-stations.json';
 import { GLOBAL_PRESSURE_PROCESSING } from '@zlayer/contracts';
 import { resourceFor } from '../../tools/info-server/weather-resources';
 import { digest } from '../../tools/info-server/upstream';
@@ -35,6 +37,8 @@ export async function fixtureWeather(directory: string, options: { onRaw?: (sign
       if (url.pathname.startsWith('/data/products/wpc/')) return Response.json(surfaceChart(url.pathname.split('/').pop()!));
       if (url.hostname === 'aviationweather.gov') {
         const product = url.pathname.split('/').pop()!;
+        if (product === 'stations.cache.json.gz') return new Response(Uint8Array.from(gzipSync(JSON.stringify(stationSource))),
+          { headers: { 'last-modified': new Date((options.now ?? (() => WEATHER_NOW))()).toUTCString() } });
         const data = options.advisories ? options.advisories() : { gairmet: [0, 3, 6, 9, 12].map(h => advisorySource('gairmet', h)),
           sigmet: advisorySource('sigmet'), cwa: advisorySource('cwa') };
         if (!data || data.failure) return new Response(null, { status: 503 });

@@ -19,8 +19,13 @@ used by map and search. The one FAA routing edition remains authoritative on exa
 ICAO matches; station coordinates and AWC source identity remain separate from
 FAA facilities. Late station discovery re-resolves existing text, cached stations
 work offline and with Navigation unloaded, and failures retain healthy references.
-Status-only refreshes reuse the merged airport collection and resolver. This adds
-airport points for direct route planning, not global fixes, airways or procedures.
+The plan, stash and recommendations share merged airport collections and resolver
+indexes for the same immutable inputs. Status-only refreshes retain them.
+Recommendations use the same incremental reference loading and recovery as the
+editor: an unavailable FAA airport feed does not discard healthy fixes, navaids,
+airways or procedures. Pending or failed station discovery is shown as reference
+availability, and Retry references retries both FAA and station acquisition.
+This adds airport points for direct route planning, not global fixes, airways or procedures.
 
 This guide covers route editing, resolution, recommendations and persistence.
 Supporting guides cover [terminal procedures](terminal-procedures.md),

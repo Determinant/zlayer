@@ -48,6 +48,11 @@ test('global map/search references retain FAA matches and cannot claim FAA editi
   const faa = { ...cyvr, id: 'airport:FAA:CYVR', properties: { kind: 'airport', icaoId: 'CYVR', dataSourceKey: 'faa-cycle', towered: true } };
   const primary = { ...stations, features: [faa], meta: { ...stations.meta, returned: 1 } };
   const combined = withStationAirports(primary, stations)!;
+  assert.equal(withStationAirports(primary, stations), combined, 'independent consumers share the same immutable merge');
+  const replacement = { ...stations, features: stations.features.filter(f => f !== cyvr) };
+  assert.notEqual(withStationAirports(primary, replacement), combined, 'replacement station catalogs invalidate the merge');
+  const nextEdition = { ...primary, meta: { ...primary.meta, revision: '2026-12-01' } };
+  assert.notEqual(withStationAirports(nextEdition, stations), combined, 'replacement FAA editions invalidate the merge');
   assert.equal(combined.features.length, stations.features.length);
   assert.equal(combined.features[0], faa); assert.equal(combined.features.filter(f => f.properties.icaoId === 'CYVR').length, 1);
   assert.equal(withStationAirports(primary, undefined), primary);

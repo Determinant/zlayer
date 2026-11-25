@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
+import { isAirportStations, AIRPORT_STATIONS_REFRESH_MS, isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
   isPirepSourceSnapshot, isRadarContours, isRadarMotionCatalog, isRadarMotionSnapshot, isAwcAdvisorySnapshot,
   isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
 import { isNativeManifest } from '../src/layers/weather-awc/grids/native-source';
@@ -97,6 +97,10 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   }
   const health = (await read('/api/weather/healthz')).json();
   assert.ok(isRecord(health) && health.ok === true && isRecord(health.forecasts) && isRecord(health.progs));
+  const stations = (await read('/api/weather/airport-stations.json')).json();
+  assert.ok(isAirportStations(stations) && stations.stations.length > 0, 'Invalid airport station catalog');
+  fresh(stations.checkedAt, AIRPORT_STATIONS_REFRESH_MS, 'Airport station source check');
+  assert.ok(stations.publishedAt <= Date.now() + 60_000, 'Future airport station publication');
   for (const group of [health.forecasts, health.progs, { coverage: health.progsCoverage, pressure: health.globalPressure, radar: health.radar, motion: health.radarMotion }]) {
     for (const [name, state] of Object.entries(group)) assert.ok(isRecord(state) && state.ready === true, `${name}: not ready`);
   }

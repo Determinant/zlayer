@@ -10,7 +10,8 @@ import { Hooks, hookModule } from './helpers/hooks';
 const loader = registerHooks({ resolve(specifier, context, next) {
   return specifier === 'react' ? { url: hookModule, shortCircuit: true } : next(specifier, context);
 } });
-const { useRoutePlan } = await import('../src/layers/routes/use-plan');
+const { useRoutePlan, useRouteResolver } = await import('../src/layers/routes/use-plan');
+const { useRouteReferences } = await import('../src/layers/routes/use-references');
 loader.deregister();
 const catalog = (url: string): CatalogResponse => ({ schemaVersion: 1, revision: '2026-09-03',
   generatedAt: '2026-09-16T00:00:00Z', charts: [], weather: [], navigation: [{
@@ -40,6 +41,43 @@ const internationalAirports = (): FeatureCollectionResponse => ({ type: 'Feature
     .map(({ id, coordinates }) => ({ type: 'Feature', id: `awc-station:${id}`,
       geometry: { type: 'Point', coordinates: coordinates as [number, number] },
       properties: { kind: 'airport', ident: id, icaoId: id, referenceSource: 'awc-station', dataRevision: '2026-11-25' } })),
+});
+
+test('route and stash consumers share merged airport indexes and replace them together', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/shared-global-index/airports');
+  t.mock.method(globalThis, 'fetch', async () => Response.json(document('USAPT')));
+  let stations = { collection: internationalAirports(), loading: false };
+  const render = () => hooks.render(() => [useRouteResolver(current, true, undefined, stations),
+    useRouteResolver(current, true, undefined, stations)]);
+  render(); await tick();
+  const [route, stash] = render();
+  assert.equal(route!.resolver, stash!.resolver);
+  assert.equal(route!.data.airports, stash!.data.airports);
+  stations = { ...stations, collection: internationalAirports() };
+  const [nextRoute, nextStash] = render();
+  assert.equal(nextRoute!.resolver, nextStash!.resolver);
+  assert.notEqual(nextRoute!.resolver, route!.resolver);
+});
+
+test('recommendation references retain healthy fixes during airport failure and recover on retry', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/global-recommendations/airports');
+  current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/global-recommendations/fixes' });
+  let available = false;
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/fixes')
+    ? Response.json(document('MIDPT')) : available ? Response.json(document('USAPT')) : new Response(null, { status: 503 }));
+  const stations = { collection: internationalAirports(), loading: false };
+  const render = () => hooks.render(() => useRouteReferences(current, true, stations, 'recommendations'));
+  render(); await tick();
+  const partial = render();
+  assert.equal(partial.status, 'partial');
+  assert.equal(partial.data.fixes!.features[0]!.properties.ident, 'MIDPT');
+  assert.equal(partial.data.airports, stations.collection);
+  available = true;
+  partial.retry(); render(); await tick();
+  const recovered = render();
+  assert.equal(recovered.status, 'ready');
+  assert.equal(recovered.data.fixes, partial.data.fixes);
+  assert.equal(recovered.data.airports!.features.length, 3);
 });
 
 test('late international stations resolve typed and pinned routes, reuse indexes, and survive refresh failure', async t => {

@@ -1,6 +1,6 @@
 import { expect, type Page, type APIRequestContext } from '@playwright/test';
 import { test } from './persistent-webkit';
-import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_REFRESH_MS, type AirportStations } from '@zlayer/contracts';
+import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_REFRESH_MS, isAirportStations, type AirportStations } from '@zlayer/contracts';
 import { selectNavigationResult } from './navigation-search';
 
 // Keep a live clock for WebKit compositor screenshots; only recovery tests advance time.
@@ -39,6 +39,11 @@ async function centerPixel(page: Page) {
   }, png.toString('base64'));
 }
 
+async function centerColorError(page: Page, expected: readonly number[]) {
+  const actual = await centerPixel(page);
+  return Math.max(...actual.map((channel, index) => Math.abs(channel - expected[index]!)));
+}
+
 for (const phone of [false, true]) test.describe(`global airport weather (${phone ? 'phone' : 'desktop'})`, () => {
   test.use(phone ? { viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: 2 } : {});
   test('global pins load independently, acquire only visible reports, open METAR/TAF and survive offline restart', async ({ page, request }, testInfo) => {
@@ -52,9 +57,10 @@ for (const phone of [false, true]) test.describe(`global airport weather (${phon
     await control(request, { holdCatalog: false });
     await expect.poll(async () => (await counts(request)).metars).toContain('ZUUU');
     expect((await counts(request)).metars).not.toContain('ZSPD');
-    await expect.poll(() => centerPixel(page)).toEqual([135, 149, 161]);
+    // Allow one 8-bit level of compositor rounding across pixel densities.
+    await expect.poll(() => centerColorError(page, [135, 149, 161])).toBeLessThanOrEqual(1);
     await control(request, { holdMetars: false });
-    await expect.poll(() => centerPixel(page)).toEqual([240, 68, 68]);
+    await expect.poll(() => centerColorError(page, [240, 68, 68])).toBeLessThanOrEqual(1);
     const map = page.locator('.maplibregl-canvas'), box = (await map.boundingBox())!;
     if (phone) await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
     else await map.click({ position: { x: box.width / 2, y: box.height / 2 } });
@@ -119,7 +125,19 @@ test('typed global routes, stash and recommendation previews share late referenc
   const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
   await input.fill('ZUUU ZSPD'); await input.press('Enter');
   await expect(page.locator('.route-editor .route-token.is-pending')).toHaveCount(2);
-  await control(request, { holdCatalog: false });
+  await page.getByRole('button', { name: 'Advise', exact: true }).click();
+  const recommendations = page.locator('#route-recommendations');
+  await expect(recommendations).toContainText('Loading airport references');
+  await expect(recommendations).not.toContainText('The first and last entries must be airport identifiers');
+  await control(request, { holdCatalog: false, failure: true });
+  await expect(recommendations.getByRole('alert')).toContainText('Global airport stations');
+  await expect(recommendations).toContainText('Airport references are incomplete');
+  await expect(recommendations).not.toContainText('The first and last entries must be airport identifiers');
+  await control(request, { failure: false });
+  await recommendations.getByRole('button', { name: 'Retry references', exact: true }).click();
+  await expect(recommendations).toContainText('ZUUU → ZSPD');
+  await expect(recommendations.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Close recommendations', exact: true }).click();
   const resolved = page.locator('.route-editor .route-token.is-airports');
   await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
   await expect(page.locator('.route-editor .is-unresolved')).toHaveCount(0);
@@ -141,7 +159,7 @@ test('typed global routes, stash and recommendation previews share late referenc
   await page.screenshot({ path: testInfo.outputPath('global-route.png') });
   await page.getByRole('button', { name: 'Use route China direct: ZUUU ZSPD', exact: true }).click();
   await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
-  expect((await counts(request)).catalogs).toBe(1);
+  expect((await counts(request)).catalogs).toBe(2);
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true);
   await request.post('/__test/disconnect');
   await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
@@ -150,5 +168,38 @@ test('typed global routes, stash and recommendation previews share late referenc
   await expect(resolved).toHaveText(['ZUUU', 'ZSPD']);
   await action('Manage Routes');
   await expect(page.getByRole('dialog', { name: 'Route Stash', exact: true }).locator('.route-stash-chip.is-airports')).toHaveText(['ZUUU', 'ZSPD']);
+  expect((await counts(request)).catalogs).toBe(2);
+});
+
+test('route airports arrive through the info server and recommendations retain healthy navaids when FAA airports fail', async ({ page, request }) => {
+  await control(request, { ...reports(), throughInfoServer: true });
+  await request.post('/__test/fail-browsing-airports');
+  await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navigation'] })));
+  const response = page.waitForResponse(response => new URL(response.url()).pathname === '/api/weather/airport-stations.json');
+  await page.goto('/');
+  const served = await response;
+  expect(served.status()).toBe(200);
+  expect(served.headers()['x-weather-sha256']).toMatch(/^[a-f0-9]{64}$/);
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('zlayer-plugin:navigation:airport-stations'))).not.toBeNull();
+  const stations: unknown = await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:navigation:airport-stations')!));
+  expect(isAirportStations(stations)).toBe(true);
+  if (!isAirportStations(stations)) throw new Error('Invalid airport-station response');
+  expect(stations.stations.map(s => s.id)).toEqual(['CYVR', 'EGLL', 'EHAM', 'ZSPD', 'ZUUU']);
+  await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+  const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
+  await input.fill('ZUUU CMA ZSPD'); await input.press('Enter');
+  await expect(page.locator('.route-editor .route-token.is-airports')).toHaveText(['ZUUU', 'ZSPD']);
+  await expect(page.locator('.route-editor .route-token.is-navaids')).toHaveText(['CMA']);
+  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Save Route', exact: true }).click();
+  const save = page.getByRole('dialog', { name: 'Save route', exact: true });
+  await save.getByRole('textbox', { name: 'Name (optional)', exact: true }).fill('Via CMA');
+  await save.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Close route stash', exact: true }).click();
+  await page.getByRole('button', { name: 'Advise', exact: true }).click();
+  const preview = page.getByRole('button', { name: 'Preview route Via CMA: ZUUU CMA ZSPD', exact: true });
+  await expect(preview).toBeEnabled();
+  await expect(preview).toContainText('NM');
+  await expect(preview).not.toContainText('Partial map');
   expect((await counts(request)).catalogs).toBe(1);
 });

@@ -44,15 +44,24 @@ export function stationAirports(catalog: AirportStations): FeatureCollectionResp
       } })) };
 }
 
-/** FAA references win exact ICAO matches, with their original feature objects,
+const mergedAirports = new WeakMap<FeatureCollectionResponse, WeakMap<FeatureCollectionResponse, FeatureCollectionResponse>>();
+
+/** Immutable input pairs share a collection across map, route and stash views.
+ * FAA references win exact ICAO matches, with their original feature objects,
  * coordinates, identities and edition ownership. Global entries are not clipped
  * to US chart coverage and never supply missing FAA airport metadata. */
 export function withStationAirports(airports: FeatureCollectionResponse | undefined,
   stations: FeatureCollectionResponse | undefined): FeatureCollectionResponse | undefined {
   if (!stations?.features.length) return airports;
   if (!airports) return stations;
+  let byStation = mergedAirports.get(airports);
+  const cached = byStation?.get(stations);
+  if (cached) return cached;
   const ids = new Set(airports.features.map(f => f.properties.icaoId).filter(Boolean));
   const extra = stations.features.filter(f => !ids.has(f.properties.icaoId));
-  if (!extra.length) return airports;
-  return { ...airports, features: [...airports.features, ...extra], meta: { ...airports.meta, returned: airports.features.length + extra.length } };
+  const merged = extra.length ? { ...airports, features: [...airports.features, ...extra],
+    meta: { ...airports.meta, returned: airports.features.length + extra.length } } : airports;
+  if (!byStation) mergedAirports.set(airports, byStation = new WeakMap());
+  byStation.set(stations, merged);
+  return merged;
 }

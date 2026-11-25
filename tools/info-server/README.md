@@ -626,6 +626,10 @@ proxy or tunnel before cutover, and through public HTTPS after activation:
 - Require a fresh, complete PIREP source snapshot. Per-entry quality flags and
   interpretation failures belong to the PWA and do not make source delivery
   incomplete; acquisition, envelope and freshness failures still fail readiness.
+- Read `/api/weather/airport-stations.json` through the same origin used by the
+  PWA. Require a valid, nonempty station catalog with a source check within six
+  hours and publication no more than one minute in the future. This deployment probe exercises the
+  demand-driven endpoint; station discovery does not gate forecast health.
 - Read reports, all three advisory snapshots, and a prepared numeric slice for
   each model. Require every delivered advisory snapshot to have no unresolved
   issues; an earlier health response cannot establish a later snapshot's coverage.

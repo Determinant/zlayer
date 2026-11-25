@@ -3,7 +3,7 @@ import { fetchAirways, fetchNavigationResult, navigationRequestKey } from '../na
 import { fetchPreferredRoutes, fetchTerminalProcedures } from './api';
 import { navigationSourceKey } from '../../workspace/read-context';
 
-type Scope = 'plan' | 'recommendations';
+export type RouteReferenceScope = 'plan' | 'recommendations';
 export type RouteReferenceData = {
   data: NavigationData;
   airways?: AirwayDataResponse | undefined;
@@ -11,7 +11,7 @@ export type RouteReferenceData = {
   preferred?: PreferredRoutesData | undefined;
 };
 
-export function routeResourceKey(catalog: CatalogResponse, scope: Scope): string {
+export function routeResourceKey(catalog: CatalogResponse, scope: RouteReferenceScope): string {
   return JSON.stringify([navigationSourceKey(catalog),
     catalog.navigation.map(layer => navigationRequestKey(layer, catalog.revision, [])),
     catalog.airways, catalog.terminalProcedures, scope === 'plan' ? catalog.preferredRoutes : undefined]);
@@ -37,7 +37,7 @@ export function mergeRouteReferences(catalog: CatalogResponse, current: RouteRef
 
 /** One national edition supplies each route operation. Publish validated products
  * as they arrive so slow or failed exports cannot hold up healthy navigation. */
-export async function loadRouteResources(catalog: CatalogResponse, scope: Scope,
+export async function loadRouteResources(catalog: CatalogResponse, scope: RouteReferenceScope,
   onReady?: (resources: Partial<RouteReferenceData>) => void) {
   // Saved-route recommendations can include VFR waypoints, just like the active plan.
   const layers = catalog.navigation;

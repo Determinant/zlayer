@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AIRPORT_STATIONS_REFRESH_MS, type AirportStations } from '@zlayer/contracts';
 import { OnDemandRefresh } from '../../core/layers/on-demand-refresh';
 import { AirportStationClient, stationAirports } from './airport-stations';
@@ -7,9 +7,11 @@ export type AirportStationState = { snapshot?: AirportStations; loading: boolean
 const empty: AirportStationState = { loading: false };
 
 /** Independent reference discovery must never hold up FAA data or map startup.
- * One catalog serves map/search; observation demand remains viewport-driven. */
+ * One catalog serves map/search/routes; observation demand remains viewport-driven. */
 export function useAirportStations(enabled: boolean) {
   const [state, setState] = useState<AirportStationState>(empty);
+  const retryDemand = useRef<(() => void) | undefined>(undefined);
+  const retry = useCallback(() => retryDemand.current?.(), []);
   useEffect(() => {
     if (!enabled) { setState(empty); return; }
     const client = new AirportStationClient(), saved = client.restore();
@@ -25,14 +27,16 @@ export function useAirportStations(enabled: boolean) {
       onError: error => setState(current => ({ ...current, error: error instanceof Error ? error.message : 'Global airport stations unavailable' })),
     });
     const demand = () => refresh.setDemand(['stations'], navigator.onLine !== false && document.visibilityState !== 'hidden');
+    retryDemand.current = () => { refresh.setDemand([], false); demand(); };
     demand();
     document.addEventListener('visibilitychange', demand);
     window.addEventListener('online', demand); window.addEventListener('offline', demand);
     return () => {
+      retryDemand.current = undefined;
       refresh.destroy(); document.removeEventListener('visibilitychange', demand);
       window.removeEventListener('online', demand); window.removeEventListener('offline', demand);
     };
   }, [enabled]);
   const collection = useMemo(() => enabled && state.snapshot ? stationAirports(state.snapshot) : undefined, [enabled, state.snapshot]);
-  return useMemo(() => ({ ...state, collection }), [state, collection]);
+  return useMemo(() => ({ ...state, collection, retry }), [state, collection, retry]);
 }

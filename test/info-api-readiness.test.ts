@@ -48,6 +48,7 @@ test('deployment readiness requires current weather as well as authenticated sav
       }
     }
     json('/api/notams/healthz', app.notams.status);
+    responses.set('/api/weather/airport-stations.json', await app.cache.get(resourceFor('/api/weather/airport-stations.json')));
   } finally { await app.close(); await rm(directory, { recursive: true, force: true }); }
   const radar = radarFixture(); json('/api/weather/radar/latest.json', radar.catalog);
   for (const [path, body] of radar.files) responses.set(`/api/weather/radar/${path}`, { body, headers: {} });
@@ -80,6 +81,10 @@ test('deployment readiness requires current weather as well as authenticated sav
 
   type Edit = { path: string; update: (value: any) => void; error?: RegExp; warnings?: string[] };
   const edits: Edit[] = [
+    { path: '/api/weather/airport-stations.json', update: v => { v.stations = []; }, error: /Invalid airport station catalog/ },
+    { path: '/api/weather/airport-stations.json', update: v => { v.stations[0].coordinates = [0, 91]; }, error: /Invalid airport station catalog/ },
+    { path: '/api/weather/airport-stations.json', update: v => { v.checkedAt -= 7 * HOUR; v.publishedAt -= 7 * HOUR; }, error: /Airport station source check: stale/ },
+    { path: '/api/weather/airport-stations.json', update: v => { v.checkedAt += MINUTE; }, error: /Airport station source check: stale or future/ },
     { path: '/api/weather/progs/global-pressure.json', update: v => { v.frames.pop(); }, error: /Invalid global pressure catalog/ },
     { path: '/api/weather/progs/global-pressure.json', update: v => { v.checkedAt -= 11 * MINUTE; }, error: /source check: stale/ },
 

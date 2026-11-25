@@ -156,6 +156,7 @@ const server = createServer(async (request, response) => {
     }
     const fixture = airportStationsFixture;
     if (!fixture || catalog && fixture.failure) { response.writeHead(503, { 'Cache-Control': 'no-store' }).end(); return; }
+    if (catalog && fixture.throughInfoServer) { weather.server.emit('request', request, response); return; }
     const body = catalog ? fixture.catalog : metar ? { type: 'FeatureCollection',
       features: fixture.metars.filter(f => ids.includes(f.properties.id)) } : fixture.tafs.filter(f => ids.includes(f.icaoId));
     response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
