@@ -17,6 +17,9 @@ adding more data sources. Current capabilities and planned work are listed separ
 - Static React/MapLibre PWA with product-owned layer lifecycles and a precached shell.
 - Viewport/zoom-selected, prestitched VFR and IFR low/high MBTiles with whole-file caching.
 - Searchable FAA navigation with progressive fix decluttering and runway details.
+- International AWC airport weather stations on the map and in search, with METAR/TAF
+  colors, source attribution and offline reference/report retention. Global runway
+  and frequency data remain outside this station-based coverage.
 - Persisted route entries and exact feature pins; direct/Victor/Tango routing,
   compact TEC routes, SID/STAR previews, anchored approaches with published entries or
   vectors to final, coordinate waypoints with compact/slash-separated seconds and

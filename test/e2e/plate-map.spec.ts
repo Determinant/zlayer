@@ -32,7 +32,7 @@ test.beforeEach(async ({ page, request }) => {
 });
 
 async function openPlate(page: Page, name = 'TEST APPROACH') {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   const showDetails = page.getByRole('button', { name: 'Show KSBA details', exact: true });
   if (await showDetails.isVisible()) await showDetails.click();

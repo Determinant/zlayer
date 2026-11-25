@@ -1,5 +1,6 @@
 import { GLOBAL_PRESSURE_MAX_BYTES, GLOBAL_PRESSURE_CATALOG_MAX_BYTES, PIREP_MAX_BYTES, PIREP_SOURCE_MAX_AGE_MS, PROGS_COVERAGE_MAX_BYTES, PROGS_COVERAGE_CATALOG_MAX_BYTES, RADAR_MOTION_MAX_BYTES, SURFACE_MAX_BYTES, SURFACE_CATALOG_MAX_BYTES } from '@zlayer/contracts';
 import { isModelVersion, modelVersionKey, type ModelVersion, type ModelMirror } from '../../src/layers/weather-awc/grids/source-version';
+import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_MAX_BYTES, AIRPORT_STATIONS_REFRESH_MS } from '@zlayer/contracts';
 
 export const MiB = 1024 * 1024;
 export const GAIRMET_SOURCE = 'https://aviationweather.gov/data/cache/gairmets.cache.xml.gz';
@@ -7,7 +8,7 @@ const GAIRMET_REFRESH_MS = 60_000;
 export const ADVISORY_MAX_AGE_MS = 10 * 60_000;
 export const advisoryRefreshAge = (product: string) => product === 'gairmet' ? GAIRMET_REFRESH_MS : 20_000;
 export type Resource = {
-  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'gfs' | 'radar' | 'prepared'; url: string; kind: 'json' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
+  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'gfs' | 'radar' | 'prepared'; url: string; kind: 'json' | 'station-cache' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
   ttl: number; maxBytes: number; range?: string; indexHash?: string; multipleGribs?: true;
   version?: ModelVersion;
   /** Ask intermediary caches to revalidate on acquisition; local TTL still applies. */
@@ -63,6 +64,7 @@ export function cacheProduct(resource: Resource): string {
   if (resource.upstream === 'nomads') return 'ifi-inputs';
   if (resource.kind === 'gairmet-cache') return 'gairmet';
   if (resource.kind === 'pirep-cache') return 'pireps';
+  if (resource.kind === 'station-cache') return 'airport-stations';
   if (resource.kind === 'surface') return 'progs-inputs';
   if (resource.kind === 'coverage-image') return 'coverage';
   if (resource.upstream === 'radar') return path.includes('DS.58sti') ? 'motion' : 'radar';
@@ -87,6 +89,11 @@ export function routeFor(path: string, range?: string): WeatherRoute {
   if (path.split('?')[0] !== url.pathname || /%/.test(url.pathname)) throw new HttpError(400, 'Invalid request path');
   const query = url.searchParams;
   if ([...query.keys()].some(key => query.getAll(key).length !== 1)) throw new HttpError(400, 'Duplicate query parameter');
+  if (url.pathname === '/api/weather/airport-stations.json') {
+    if (query.size || range) throw new HttpError(400, 'Airport stations take no query or range');
+    return { type: 'query', resource: { key: `${AIRPORT_STATIONS_SOURCE}:international-v1`, url: AIRPORT_STATIONS_SOURCE,
+      upstream: 'awc', kind: 'station-cache', ttl: AIRPORT_STATIONS_REFRESH_MS, maxBytes: AIRPORT_STATIONS_MAX_BYTES, revalidate: true } };
+  }
   const prepared = preparedRoutes.find(route => route.pattern.test(url.pathname));
   const advisory = /^\/api\/weather\/advisories\/(gairmet(?:-v3)?|sigmet|cwa)\.json$/.test(url.pathname);
   if (prepared || advisory) {

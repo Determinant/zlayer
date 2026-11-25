@@ -58,7 +58,8 @@ export function FeatureDetailCard({ feature, revision, placement, onClose, actio
         <span className="eyebrow">{String(feature.properties.kind ?? 'FAA feature')}</span>
         <p>{featureSubtitle(feature)}</p>
         {feature.properties.kind !== 'coordinate' &&
-          <p className="feature-edition">FAA {formatDate(String(feature.properties.dataRevision ?? revision))}</p>}
+          <p className="feature-edition">{feature.properties.referenceSource === 'awc-station' ? 'AWC station' : 'FAA'} {formatDate(String(feature.properties.dataRevision ?? revision))}</p>}
+        {feature.properties.referenceSource === 'awc-station' && <p className="feature-edition">Weather-station position; airport facilities not included.</p>}
         {hasTabs && <TabList id={tabsId} size="slim" label={navaid ? 'Navaid detail' : 'Airport detail'} tabs={tabs} value={activeTab}
           onChange={next => { onIdentificationChange(false); setTab(next); }} className="feature-tabs" />}
         {activeTab === 'notams' && notams?.header && <div className="feature-tabs">{notams.header}</div>}

@@ -133,6 +133,7 @@ export function isGeoPointProperties(value: unknown): boolean {
     value.rawMetar,
     value.weatherSource,
   ].every(isOptionalString) &&
+    (value.referenceSource === undefined || value.referenceSource === 'awc-station') &&
     (value.stationDeclinationDeg === undefined || (typeof value.stationDeclinationDeg === 'number' &&
       Number.isFinite(value.stationDeclinationDeg) && Math.abs(value.stationDeclinationDeg) <= 180)) &&
     (value.towered === undefined || typeof value.towered === 'boolean') &&

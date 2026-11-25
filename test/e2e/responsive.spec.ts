@@ -4,7 +4,7 @@ test.use({ hasTouch: true });
 test.beforeEach(async ({ request }) => { await request.post('/__test/reset'); });
 
 async function openAirport(page: Page) {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.feature-card')).toBeVisible();
 }
@@ -33,7 +33,7 @@ for (const [width, height] of [
   test(`search, cards and layer controls remain usable at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/');
-    const input = page.getByLabel('Search FAA navigation data');
+    const input = page.getByLabel('Search navigation data');
     await expect(input).toBeVisible();
     // Reserve actual text space, after input padding, for an airport or fix.
     expect(await input.evaluate(element => {
@@ -141,7 +141,7 @@ test('visual viewport resizing keeps search and settings above the keyboard with
     Object.defineProperty(window, 'visualViewport', { value: viewport });
   });
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KS');
+  await page.getByLabel('Search navigation data').fill('KS');
   await expect(page.locator('.search-results button').first()).toBeVisible();
   await page.evaluate(() => {
     Object.assign(visualViewport!, { height: 180, offsetTop: 30 });

@@ -5,6 +5,7 @@ import { HttpError, InvalidForecastIndexError, InvalidForecastSourceError, type 
 import { UpstreamQueue } from './upstream-queue';
 import { retryAfterAt } from './retry-after';
 import { readPirepCache } from './pirep-source';
+import { readAirportStations } from './airport-stations';
 import { normalizeAdvisories } from '../../src/layers/weather-awc/source';
 import { AdvisoryGeometryProcessingError } from '../../src/layers/weather-awc/source-geometry';
 import { readGairmetCache } from './gairmet';
@@ -77,7 +78,13 @@ export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fe
         if (resource.kind === 'gairmet-cache' || resource.kind === 'pirep-cache') downloaded = body;
         const headers: Record<string, string> = {};
         let status = response.status;
-        if (resource.kind === 'gairmet-cache' || resource.kind === 'pirep-cache') {
+        if (resource.kind === 'station-cache') {
+          const publishedAt = Date.parse(response.headers.get('last-modified') ?? '');
+          if (!Number.isFinite(publishedAt) || publishedAt > checkedAt + 60_000) throw new HttpError(502, 'Invalid AWC station publication time');
+          body = Buffer.from(JSON.stringify(await readAirportStations(body, publishedAt, checkedAt)));
+          if (body.length > resource.maxBytes) throw new HttpError(502, 'AWC station catalog exceeds its size limit');
+          headers['content-type'] = 'application/json; charset=utf-8';
+        } else if (resource.kind === 'gairmet-cache' || resource.kind === 'pirep-cache') {
           // The static cache is generated every minute. A successful CDN response
           // must not freshen an abandoned publication, even when HTTP says 200.
           const modified = Date.parse(response.headers.get('last-modified') ?? '');

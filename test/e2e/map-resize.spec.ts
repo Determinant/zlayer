@@ -34,7 +34,7 @@ for (const density of [1, 2, 3]) {
       await checkSize();
       await page.locator('.map-canvas').evaluate(element => { (element as HTMLElement).style.removeProperty('width'); });
       await checkSize();
-      await page.getByLabel('Search FAA navigation data').fill('KSBA');
+      await page.getByLabel('Search navigation data').fill('KSBA');
       await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
       await expect(page.locator('.feature-card')).toBeVisible();
       await checkSize();

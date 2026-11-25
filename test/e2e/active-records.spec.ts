@@ -24,7 +24,7 @@ test('reopening the app reclaims closed-tab records while protecting another liv
   for (let i = 0; i < 3; i++) {
     const app = await context.newPage();
     await app.goto('/');
-    await expect(app.getByLabel('Search FAA navigation data')).toBeVisible();
+    await expect(app.getByLabel('Search navigation data')).toBeVisible();
     await expect.poll(() => page.evaluate(async () => {
       const held = (await navigator.locks.query()).held?.filter(lock => lock.name?.startsWith('active-catalog:')).map(lock => lock.name);
       const records = await window.lifecycle.storage.keys('active-catalog:');

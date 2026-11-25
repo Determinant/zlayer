@@ -10,11 +10,12 @@ type SearchBoxProps = {
   loading?: boolean;
   unavailable?: NavigationLayerId[];
   issues?: NavigationIssue[];
+  stationError?: string | undefined;
   onQueryChange: (query: string) => void;
   onSelect: (feature: GeoPointFeature) => void;
 };
 
-export function SearchBox({ query, results, loading = false, unavailable = [], issues = [], onQueryChange, onSelect }: SearchBoxProps) {
+export function SearchBox({ query, results, loading = false, unavailable = [], issues = [], stationError, onQueryChange, onSelect }: SearchBoxProps) {
   const root = useRef<HTMLDivElement>(null);
   useBackDismiss(!!query, root, () => onQueryChange(''));
   return (
@@ -23,7 +24,7 @@ export function SearchBox({ query, results, loading = false, unavailable = [], i
         value={query}
         onChange={(event) => onQueryChange(event.target.value)}
         placeholder="Airport, fix, or NAVAID"
-        aria-label="Search FAA navigation data"
+        aria-label="Search navigation data"
       />
       {query && (
         <button
@@ -35,11 +36,12 @@ export function SearchBox({ query, results, loading = false, unavailable = [], i
           ×
         </button>
       )}
-      {(loading || results.length > 0 || unavailable.length > 0 || issues.length > 0) && (
+      {(loading || results.length > 0 || unavailable.length > 0 || issues.length > 0 || query.length >= 2 && stationError) && (
         <div className="search-results">
           {loading && <p className="search-status" role="status">
             {results.length ? 'Loading more results…' : 'Searching…'}
           </p>}
+          {query.length >= 2 && stationError && <p className="search-warning" role="status">Global airport stations: {stationError}</p>}
           {issues.length > 0 ? <p className="search-warning" role="status">
             Partial results: {navigationIssueMessages(issues).join(' ')} Reconnect or repair the affected download.
           </p> : unavailable.length > 0 && <p className="search-warning" role="status">

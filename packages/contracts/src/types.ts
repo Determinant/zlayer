@@ -303,6 +303,8 @@ export type GeoPointProperties = Record<string, unknown> & {
   // Assigned by the client when composing navigation from multiple saved sources.
   dataRevision?: string;
   dataSourceKey?: string;
+  /** An AWC weather-station position, independent of FAA navigation editions. */
+  referenceSource?: 'awc-station';
   kind?: string;
   ident?: string;
   faaId?: string;

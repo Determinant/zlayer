@@ -27,7 +27,7 @@ test.describe('stowable plate panel', () => {
       expect(await dialog.evaluate(element => getComputedStyle(element).backdropFilter)).toBe('none');
       await expect(page.locator('.feature-card')).toBeHidden();
       await expect(page.locator('.side-panels .edge-panel.is-open')).toHaveCount(1);
-      const search = page.getByLabel('Search FAA navigation data');
+      const search = page.getByLabel('Search navigation data');
       await search.focus();
       await expect(search).toBeFocused();
       if (width === 1280) {

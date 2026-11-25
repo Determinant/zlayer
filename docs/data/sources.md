@@ -48,7 +48,8 @@ attribution, sample fixtures, fallback behavior, and a source-change monitor.
 | P0 | Alaska AIRMET, international SIGMET | AWC API/cache files | bounded GeoJSON candidate | Coverage/source qualification remains |
 | P1 | Clouds, freezing height, icing probability/severity/SLD | NOAA HRRR and DAFS/IFI GRIB2 | immutable numeric grids; client shading and point values | [Server preparation and browser caching implemented](../../src/layers/weather-awc/grids/README.md); same-origin gateway, source caveats and reference-device validation remain |
 | P1 | Winds and temperature aloft | NOAA HRRR CONUS pressure-level GRIB2 | numeric vectors/temperature; zoom-spaced barbs and optional shading | [Browser-derived MSL slices below 18,000 ft and flight levels from FL180](../../src/layers/weather-awc/grids/winds.md), with core caching; reference-device qualification remains |
-| P0 | Station, airport, NAVAID, fix | AWC API; infrequent station cache | reference tiles/search | Approved for spike within published limits |
+| P0 | International airport weather stations | AWC daily station cache through the info server | map pins and identifier/name search | [Implemented](../../src/layers/navigation/README.md#international-airport-weather-stations); station positions and METAR/TAF coverage, without global runway/frequency data |
+| P0 | Global airport facilities, NAVAIDs, fixes | AWC API | reference/search | Broader source coverage remains approved for investigation within published limits; weather-station references do not provide these facilities |
 | P0 | Surface pressure charts, fronts and ridges | NOAA GFS global PRMSL; AWC Progs catalog and WPC GeoJSON | server-prepared global isobars and regional chart vectors | [Progs implemented](../../src/layers/weather-awc/progs/README.md); NOAA isobars/labels represent ridges; operational comparison remains outstanding |
 | P1 | NEXRAD composite and terminal radar | NOAA MRMS public S3 and FAA TDWR through the TypeScript info server | prepared reflectivity contours | [Current radar and two-hour history implemented](../../src/layers/weather-awc/radar/README.md); operational comparison, automatic playback and physical-device qualification remain |
 | P1 | GOES visible/IR | NOAA GOES-R open object-store data or nowCOAST OGC service | COG/raster tiles | Preferred production path; benchmark both modes |
@@ -94,9 +95,10 @@ airways, and related records. The FAA publishes current, preview, and archived c
 and warns when legacy TXT/CSV formats change, so ingest must be fixture-tested and
 cycle-aware.
 
-AWC station and airport endpoints remain valuable for global coverage and live-weather
-joins, but they should not define whether a US airport exists. Preserve public/private
-use, facility type, status, location/elevation, runway characteristics, and identifiers
+AWC's daily station cache supplies international METAR/TAF map and search references;
+it does not define whether a US airport exists. FAA features take precedence on exact
+ICAO matches. Preserve public/private use, facility type, status, location/elevation,
+runway characteristics, and identifiers
 needed for filtering, display ranking, search, and details. The user must still consult
 NOTAMs for the latest operational changes.
 

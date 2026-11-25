@@ -54,7 +54,7 @@ const GROUPS: Array<[ProcedureKind, string]> = [
 
 /** Keep plates available for explicitly typed airports and legacy FAA-ID records. */
 export function hasAirportPlates(feature: GeoPointFeature): boolean {
-  return feature.properties.kind === 'airport' || Boolean(feature.properties.faaId);
+  return feature.properties.referenceSource !== 'awc-station' && (feature.properties.kind === 'airport' || Boolean(feature.properties.faaId));
 }
 
 export function findProcedureAirport(

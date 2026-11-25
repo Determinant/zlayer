@@ -150,6 +150,9 @@ export async function fixtureFiles() {
         volumeId: 'SW', printedPage: '1', pageIndex: 0 }] });
   }
   add('/api/weather/metars.geojson', { type: 'FeatureCollection', features: [] });
+  add('/api/weather/airport-stations.json', { schemaVersion: 1,
+    source: 'https://aviationweather.gov/data/cache/stations.cache.json.gz', sourceHash: 'a'.repeat(64),
+    publishedAt: Date.parse('2020-01-01T00:00:00Z'), checkedAt: Date.parse('2020-01-01T00:00:00Z'), stations: [], unlocated: [] });
   add('/route-approaches.json', JSON.parse(await readFile(new URL('../fixtures/route-approaches.json', import.meta.url), 'utf8')));
   add('/route-approach-legs.json', JSON.parse(await readFile(new URL('../fixtures/route-approach-legs.json', import.meta.url), 'utf8')));
   add('/basemap.png', png, 'image/png');

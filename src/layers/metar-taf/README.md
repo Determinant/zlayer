@@ -200,6 +200,13 @@ queries across viewers and keeps requested reports warm. Map, card and nearby
 requests use the same AWC source. The gateway preserves full coded reports and
 source fields; clients still validate and normalize the reports before display.
 
+The same reports and category rules apply to international airports. Navigation's
+[AWC station catalog](../navigation/README.md#international-airport-weather-stations)
+supplies global map/search points without requiring a US chart download. METARs
+join by exact ICAO identifier; no nearby report colors another airport's pin.
+Catalog loading is shared and infrequent, while visible pins and selected cards
+retain the existing bounded station batches and report refresh cadence.
+
 Gateway responses carry `X-Weather-Checked-At`. A cache hit retains this upstream
 check time; the browser's attempt time remains separate. Nearby results use the
 oldest contributing check. A failed update preserves saved reports with visible

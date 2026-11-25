@@ -18,7 +18,7 @@ export function createNavigationPlugin() {
     focusedFeature: GeoPointFeature | undefined;
   }>();
   const controlsInput = selectLayerStore(input, state => state && ({ catalog: state.catalog, visibility: state.visibility,
-    fixDisplay: state.fixDisplay, navigationData: state.navigationData, loadState: state.loadState,
+    fixDisplay: state.fixDisplay, navigationData: state.navigationData, loadState: state.loadState, globalAirports: state.globalAirports,
     onFixDisplayChange: state.onFixDisplayChange, onVisibilityChange: state.onVisibilityChange }));
   function Controls() {
     const state = useLayerSnapshot(controlsInput);

@@ -40,7 +40,7 @@ test('appearance switches immediately, preserves the map and restores across rel
   await other.close();
   await light.check();
   await page.getByLabel('Close settings').click();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.feature-card')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('airport-light.png') });

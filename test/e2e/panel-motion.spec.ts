@@ -81,7 +81,7 @@ function assertMotion(frames: Awaited<ReturnType<typeof record>>, names: string[
 }
 
 async function airport(page: Page) {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   return page.locator('.search-results button').filter({ hasText: 'KSBA' });
 }
 
@@ -216,7 +216,7 @@ test('replacing details keeps their own width and moves the tabs to the new edge
   const group = page.locator('.side-panels');
   let tabTop: number | undefined;
   for (const [ident, width] of [['KSBA', 390], ['CMA', 330], ['KSMO', 390]] as const) {
-    await page.getByLabel('Search FAA navigation data').fill(ident);
+    await page.getByLabel('Search navigation data').fill(ident);
     await page.locator('.search-results button').filter({ hasText: ident }).click();
     await settled(group, 'details');
     const body = (await page.locator('.feature-card').boundingBox())!;

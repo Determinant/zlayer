@@ -13,7 +13,7 @@ import type {
 } from '@zlayer/contracts';
 
 import {
-  SearchBox, useNavigationData, useNavigationSearch,
+  SearchBox, useNavigationData, useNavigationSearch, useAirportStations, withStationAirports,
   resolveNavigationFeature,
   type LayerVisibility,
 } from './layers/navigation';
@@ -121,7 +121,8 @@ export function App() {
     gps: ownshipLayer, directToEnabled: !!loaded.ownship });
   const routePreview = route.preview;
   const { metars } = metarSnapshot;
-  const search = useNavigationSearch(loaded.navigation ? context : undefined, query, loaded.metar ? metars : undefined);
+  const globalAirports = useAirportStations(!!loaded.navigation);
+  const search = useNavigationSearch(loaded.navigation ? context : undefined, query, loaded.metar ? metars : undefined, globalAirports.collection);
   const chartSelection = useMemo(() => loaded.charts ? resolveChartSelection(context?.charts ?? [], chartBase, chartOverlay) : NO_CHARTS,
     [loaded.charts, context?.charts, chartBase, chartOverlay]);
   const activeChartTitle = chartSelectionTitle(chartSelection);
@@ -134,14 +135,13 @@ export function App() {
     retry: retryChartCache,
   } = useChartCache(context?.charts, reportChartError, !!loaded.charts, recoverChartError);
   const renderedCharts = chartCacheState === 'ready' ? chartSelection : NO_CHARTS;
-  const visibleFeatureCount = useMemo(
-    () => countVisibleFeatures(navigationData, visibility),
-    [navigationData, visibility],
-  );
-  const mapNavigationData = useMemo(
-    () => ({ ...route.data, ...navigationData }),
-    [navigationData, route.data],
-  );
+  const referenceAirports = navigationData.airports ?? route.data.airports;
+  const mapAirports = useMemo(() => withStationAirports(referenceAirports, globalAirports.collection),
+    [referenceAirports, globalAirports.collection]);
+  const mapNavigationData = useMemo(() => ({ ...route.data, ...navigationData, ...(mapAirports ? { airports: mapAirports } : {}) }),
+    [navigationData, route.data, mapAirports]);
+  const visibleFeatureCount = useMemo(() => countVisibleFeatures(mapNavigationData, visibility),
+    [mapNavigationData, visibility]);
 
   const featureSelection = useWorkspaceSelection({ context, navigationData: mapNavigationData, routePlan: route.plan,
     registry: workspaceLayers.registry, plates: plateSnapshot, weather: metarSnapshot,
@@ -168,7 +168,7 @@ export function App() {
   const resolveMapFeature = useCallback((feature: GeoPointFeature) => resolveNavigationFeature(feature, mapNavigationData), [mapNavigationData]);
   useWorkspaceInputs({ workspaceLayers, context, mapPreferences, setMapPreferences, loaded, clear, visibleBundles,
     charts: { selection: renderedCharts, chartSelection, chartCacheState, activeChartTitle, activeChartCount },
-    navigation: { data: mapNavigationData, navigationData, visibility, fixContext,
+    navigation: { data: mapNavigationData, navigationData, globalAirports, visibility, fixContext,
       identification: featureSelection.identificationMap, loadState,
       focusedFeature: featureSelection.activeSidePanel === 'details' ? selected : undefined,
       inspectedCoordinate: selected?.properties.kind === 'coordinate' && !routePointForFeature(route.plan, selected) ? selected : undefined },
@@ -212,9 +212,10 @@ export function App() {
         {loaded.navigation && <SearchBox
           query={query}
           results={search.results}
-          loading={search.loading}
+          loading={search.loading || query.trim().length >= 2 && globalAirports.loading}
           unavailable={search.unavailable}
           issues={search.issues}
+          stationError={globalAirports.error}
           onQueryChange={setQuery}
           onSelect={selectSearchResult}
         />}

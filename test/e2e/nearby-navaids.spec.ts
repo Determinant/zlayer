@@ -196,7 +196,7 @@ for (const entity of ['GPS point', 'airport'] as const) {
       await expect(page.locator('.download-card .offline-tag')).toHaveText('Saved');
       await page.getByLabel('Close settings').click();
       if (entity === 'airport') {
-        await page.getByLabel('Search FAA navigation data').fill('KSBA');
+        await page.getByLabel('Search navigation data').fill('KSBA');
         await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
       }
       const savedBytes = () => page.evaluate(async () => {
@@ -239,7 +239,7 @@ test('ID works for airports without a route and resets when tabs or selection ch
       ownshipEnabled: false, visibility: { navaids: false } }));
   });
   await page.goto('/');
-  const search = page.getByLabel('Search FAA navigation data');
+  const search = page.getByLabel('Search navigation data');
   await search.fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   const identify = page.getByRole('button', { name: 'Identify KSBA with nearby navaids' });

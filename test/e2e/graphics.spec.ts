@@ -111,7 +111,7 @@ test('saved region boundaries keep the right chart edition and leave unavailable
 test('PDF pixels keep their orientation and colors after zooming and tablet rotation', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 744, height: 1133 });
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   await page.getByRole('button', { name: /TEST APPROACH/ }).click();

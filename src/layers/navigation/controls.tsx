@@ -5,18 +5,20 @@ import { NAVIGATION_LAYERS, type LayerVisibility } from './definitions';
 import type { NavigationLoadState } from './use-data';
 import type { FixDisplaySettings } from './fix-display';
 import { FixDisplayControls } from './fix-display-controls';
+import type { AirportStationState } from './use-airport-stations';
 export type NavigationControlsInput = {
   catalog: CatalogReadSource; visibility: LayerVisibility; fixDisplay: FixDisplaySettings;
   navigationData: NavigationData; loadState: NavigationLoadState;
+  globalAirports?: AirportStationState | undefined;
   onFixDisplayChange(settings: FixDisplaySettings): void; onVisibilityChange(id: NavigationLayerId): void;
 };
-export function NavigationControls({ catalog, visibility, fixDisplay, navigationData, loadState,
+export function NavigationControls({ catalog, visibility, fixDisplay, navigationData, loadState, globalAirports,
   onFixDisplayChange, onVisibilityChange }: NavigationControlsInput) {
   const fixDetailsId = useId();
   return (
     <section className="layer-section">
       <div className="section-title">
-        <h3 className="ui-section-title">FAA reference</h3>
+        <h3 className="ui-section-title">Navigation reference</h3>
         <span>Selectable</span>
       </div>
       <div className="toggle-list">
@@ -57,6 +59,13 @@ export function NavigationControls({ catalog, visibility, fixDisplay, navigation
           );
         })}
       </div>
+      {globalAirports && <p className="ui-note" role="status">
+        {globalAirports.error ? `Global airport stations: ${globalAirports.error}${globalAirports.snapshot ? ' · Saved reference retained' : ''}`
+          : globalAirports.loading && !globalAirports.snapshot ? 'Loading global airport stations…'
+          : globalAirports.snapshot ? `${globalAirports.snapshot.stations.length.toLocaleString()} global weather stations`
+          : 'Global airport stations not downloaded'}
+        {!!globalAirports.snapshot?.unlocated.length && ` · ${globalAirports.snapshot.unlocated.length} without coordinates`}
+      </p>}
     </section>
   );
 }

@@ -41,13 +41,12 @@ const EMPTY_COLLECTION: FeatureCollectionResponse = {
   meta: { revision: '', layer: 'airports', returned: 0, truncated: false },
 };
 const MAJOR_AIRPORT_FILTER: ExpressionSpecification = [
-  'all',
-  ['==', ['get', 'facilityType'], 'A'],
-  [
+  'any', ['==', ['get', 'referenceSource'], 'awc-station'],
+  ['all', ['==', ['get', 'facilityType'], 'A'], [
     'any',
     ['==', ['get', 'towered'], true],
     ['>=', ['coalesce', ['get', 'longestRunwayFt'], 0], 6000],
-  ],
+  ]],
 ];
 const REGIONAL_AIRPORT_FILTER: ExpressionSpecification = [
   'all',

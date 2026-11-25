@@ -22,7 +22,7 @@ async function saveRegion(page: Page, region = 'California', revision = '2026-09
 }
 
 async function openAirportPlates(page: Page) {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
 }
@@ -37,7 +37,7 @@ test('saved navigation rejects replacement content after eviction despite identi
     });
     await page.reload();
     await expect(page.locator('.feed-status').filter({ hasText: /California.*airports unavailable/ })).toBeVisible();
-    await page.getByLabel('Search FAA navigation data').fill('KSBA');
+    await page.getByLabel('Search navigation data').fill('KSBA');
     await expect(page.locator('.search-results button').filter({ hasText: 'KSBA' })).toHaveCount(0);
     const savedUrl = await page.evaluate(() => new Promise<string>((resolve, reject) => {
       const open = indexedDB.open('zlayer-offline', 1);
@@ -66,10 +66,10 @@ test('an open airport keeps its edition and plate targets when a newer saved reg
   await page.getByLabel('Close settings').click();
   await expect(page.locator('.saved-editions')).toContainText('Sep 3');
   // Wait for the new navigation to load, not merely for download completion.
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await expect(page.locator('.search-results button').filter({ hasText: 'KSBA' })).toBeVisible();
   await expect(page.locator('.feature-edition')).toHaveText('FAA Aug 6');
-  await page.getByLabel('Search FAA navigation data').fill('');
+  await page.getByLabel('Search navigation data').fill('');
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   await page.getByRole('button', { name: /TEST APPROACH/ }).click();
   await expect(page.getByText('Open original ↗')).toHaveAttribute('href', /\/2026-08-06\//);

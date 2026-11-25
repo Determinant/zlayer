@@ -277,8 +277,9 @@ ordinary browser assertions retain their shorter timeouts.
 It uses port 4197 by default (`ZLAYER_TEST_PORT` overrides it) and does not replace `dist/`.
 
 For focused PWA or chart-catalog checks, set `ZLAYER_TEST_SKIP_WEATHER=1` to skip
-native weather preparation. Weather endpoints return 503 in this mode; do not use
-it for weather coverage or full verification.
+native weather preparation. Report/forecast endpoints return 503 in this mode;
+the airport-station reference fixture remains available. Do not use it for weather
+coverage or full verification.
 
 ```bash
 npx playwright install chromium
@@ -351,7 +352,9 @@ For focused advisory or synthetic-grid UI tests, set `ZLAYER_TEST_WEATHER_WARMUP
 to omit unrelated native forecast, prog and radar preparation. The real weather
 service and per-test fixtures remain enabled. Do not use this option for native
 weather, prog, radar or full-suite verification. `ZLAYER_TEST_SKIP_WEATHER=1`
-instead disables all weather endpoints and is only suitable for non-weather tests.
+instead disables report/forecast weather endpoints and is only suitable for
+non-weather tests. The independent airport-station reference fixture remains
+available so Navigation discovery can run without native weather preparation.
 
 On Linux without `DISPLAY`, pass `--headed` in an affected group to have the runner
 use Xvfb for that group. The standard single-suite commands still prepare their own

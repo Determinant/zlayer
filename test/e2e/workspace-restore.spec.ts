@@ -9,7 +9,7 @@ async function ready(page: Page) {
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false', { timeout: 15_000 });
 }
 async function airport(page: Page) {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
 }
 async function seedPlate(page: Page, slot: 'plate-selection' | 'plate-on-map', url = '/georeferenced-book.pdf') {

@@ -6,7 +6,7 @@ for (const [width, height] of [[1280, 900], [393, 852], [568, 320]] as const) {
   test(`VOR details show frequency and Morse at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('/');
-    await page.getByLabel('Search FAA navigation data').fill('CMA');
+    await page.getByLabel('Search navigation data').fill('CMA');
     await page.locator('.search-results button').filter({ hasText: 'CMA' }).click();
 
     const card = page.locator('.feature-card');

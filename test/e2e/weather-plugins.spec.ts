@@ -50,7 +50,7 @@ test('navigation and weather enable independently and preserve their choices acr
   await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await page.getByLabel('Close settings').click();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
   await expect(page.locator('.map-runtime-error')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
@@ -85,7 +85,7 @@ test('disabled weather removes airport reports and wind, stops requests, and kee
     }] });
   });
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   const observation = page.getByRole('region', { name: 'METAR', exact: true });
   const forecast = page.getByRole('region', { name: 'TAF', exact: true });

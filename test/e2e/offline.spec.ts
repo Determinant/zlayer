@@ -95,7 +95,7 @@ test('saved region, route draft, first-use PDF viewer and glyphs work after a co
   await cold.getByRole('button', { name: 'Advise', exact: true }).click();
   await expect(cold.locator('[data-route-category="frequency"] li').first()).toBeVisible();
   await cold.locator('.route-recommend-close').click();
-  await cold.getByLabel('Search FAA navigation data').fill('KSBA');
+  await cold.getByLabel('Search navigation data').fill('KSBA');
   await cold.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await cold.getByRole('tab', { name: 'Plates', exact: true }).click();
   await cold.getByRole('button', { name: /TEST APPROACH/ }).click();
@@ -167,7 +167,7 @@ test('one region updates to Latest despite pinned browsing and verifies its save
   await expect(card.locator('.offline-tag')).toHaveText('Saved');
   await expect(card.getByRole('button', { name: 'Update to latest' })).toBeDisabled();
   await page.getByLabel('Close settings').click();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   await page.getByRole('button', { name: /TEST APPROACH/ }).click();
@@ -193,7 +193,7 @@ test('an older saved region overrides latest browsing online and after an offlin
 
   const checkSavedAirport = async () => {
     await expect(page.locator('.saved-editions')).toContainText('Aug 6');
-    await page.getByLabel('Search FAA navigation data').fill('KSBA');
+    await page.getByLabel('Search navigation data').fill('KSBA');
     await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
     await expect(page.locator('.feature-edition')).toHaveText('FAA Aug 6');
     await page.getByRole('tab', { name: 'Plates', exact: true }).click();
@@ -219,7 +219,7 @@ test('an older saved region overrides latest browsing online and after an offlin
   await page.getByRole('button', { name: 'Show KSBA details', exact: true }).click();
   await expect(page.locator('.feature-edition')).toHaveText('FAA Aug 6');
   await page.getByLabel('Close detail').click();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.feature-edition')).toHaveText('FAA Sep 3');
 });
@@ -260,7 +260,7 @@ test('saved badge follows the map view and never treats automatic cache as an ex
   }
   await expect(page.locator('.saved-editions')).toHaveCount(0);
 
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.saved-editions')).toHaveText('California · Saved · Sep 3');
 });
@@ -460,7 +460,7 @@ test('same-cycle supplement refresh and failed updates preserve saved page targe
     await page.reload();
     const openSupplement = async () => {
       await page.getByLabel('Close settings').click();
-      await page.getByLabel('Search FAA navigation data').fill('KSBA');
+      await page.getByLabel('Search navigation data').fill('KSBA');
       await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
       await page.getByRole('tab', { name: 'Plates', exact: true }).click();
       await page.locator('.procedure-group button').filter({ hasText: 'Chart Supplement' }).click();
@@ -504,7 +504,7 @@ test('a lost regional airport export preserves healthy search and recovers on re
   await publishCycles(page);
   await page.reload();
   await selectCycle(page, 'latest');
-  await page.getByLabel('Search FAA navigation data').fill('KRNO');
+  await page.getByLabel('Search navigation data').fill('KRNO');
   await page.locator('.search-results button').filter({ hasText: 'KRNO' }).click();
   await expect(page.locator('.feature-edition')).toHaveText('FAA Aug 6');
   await expect(page.locator('.saved-editions')).toContainText('Nevada · Saved · Aug 6');
@@ -515,7 +515,7 @@ test('a lost regional airport export preserves healthy search and recovers on re
       for (const key of await cache.keys()) if (key.url.includes('/2026-08-06/nav/airports.geojson')) await cache.delete(key);
     });
     await page.reload(); // Drop successful in-memory source reads to simulate a cold launch after eviction.
-    const search = page.getByLabel('Search FAA navigation data');
+    const search = page.getByLabel('Search navigation data');
     await search.fill('KSBA');
     await expect(page.locator('.search-results button').filter({ hasText: 'KSBA' })).toBeVisible();
     await expect(page.locator('.search-warning')).toContainText('Nevada · Aug 6: airports unavailable');

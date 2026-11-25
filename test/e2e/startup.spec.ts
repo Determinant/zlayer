@@ -50,7 +50,7 @@ test('keeps the workspace covered through lazy map code, navigation data, and th
   await navigation.started();
   await expect(splash(page)).toBeVisible();
   await expect(page.locator('.app-shell')).toHaveAttribute('inert');
-  await expect(page.getByLabel('Search FAA navigation data')).toBeDisabled();
+  await expect(page.getByLabel('Search navigation data')).toBeDisabled();
   await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
   await expect(step(page, 'Workspace')).toContainText('Ready');
   await expect(step(page, 'Navigation')).toContainText('Loading…');
@@ -84,8 +84,8 @@ test('keeps the workspace covered through lazy map code, navigation data, and th
   await expect(splash(page)).toBeVisible();
   await expect(splash(page)).toHaveCount(0);
   await expect(page.locator('.app-shell')).not.toHaveAttribute('inert');
-  await expect(page.getByLabel('Search FAA navigation data')).toBeEnabled();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await expect(page.getByLabel('Search navigation data')).toBeEnabled();
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.feature-card')).toBeVisible();
   await expect(splash(page)).toHaveCount(0);
@@ -154,7 +154,7 @@ test('a stalled request offers an explicit way in and never covers the workspace
   const loaded = page.waitForResponse('**/nav/airports.geojson*');
   navigation.release();
   await (await loaded).finished();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await expect(page.locator('.search-results button').filter({ hasText: 'KSBA' })).toBeVisible();
   await expect(splash(page)).toHaveCount(0);
 });

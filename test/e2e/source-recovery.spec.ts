@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 async function openApproach(page: Page) {
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   await page.getByRole('button', { name: /TEST APPROACH/ }).click();
@@ -22,11 +22,11 @@ test('airport search stays usable while another navigation feed is pending', asy
   const pending = new Promise<Route>(resolve => { hold = resolve; });
   await page.route('**/nav/fixes.geojson*', hold);
   await page.goto('/');
-  await expect(page.getByLabel('Search FAA navigation data')).toBeAttached();
+  await expect(page.getByLabel('Search navigation data')).toBeAttached();
   // The startup escape appears after fifteen seconds of unfinished map data.
   await page.clock.fastForward(15_001);
   await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   const held = await pending;
   try {
     const airport = page.locator('.search-results button').filter({ hasText: 'KSBA' });
@@ -52,7 +52,7 @@ for (const delayed of ['fixes.geojson', 'preferred-routes.json']) {
     await page.route(`**/nav/${delayed}*`, hold);
     await page.goto('/');
     if (delayed === 'fixes.geojson') {
-      await expect(page.getByLabel('Search FAA navigation data')).toBeAttached();
+      await expect(page.getByLabel('Search navigation data')).toBeAttached();
       await page.clock.fastForward(15_001);
       await page.getByRole('button', { name: 'Open workspace', exact: true }).click();
     }
@@ -154,7 +154,7 @@ for (const delayed of ['procedures', 'supplements'] as const) {
     const path = delayed === 'procedures' ? '**/tpp/catalog.json*' : '**/cs/catalog.json*';
     await page.route(path, hold);
     await page.goto('/');
-    await page.getByLabel('Search FAA navigation data').fill('KSBA');
+    await page.getByLabel('Search navigation data').fill('KSBA');
     await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
     await page.getByRole('tab', { name: 'Plates', exact: true }).click();
     const held = await pending;

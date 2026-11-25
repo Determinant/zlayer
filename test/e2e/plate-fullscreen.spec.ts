@@ -13,7 +13,7 @@ async function expectPlateReady(page: Page) {
 
 async function openPlate(page: Page) {
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   const opener = page.getByRole('button', { name: /TEST APPROACH/ });
@@ -174,7 +174,7 @@ test('fullscreen keeps the loaded plate and zoom, excludes background focus, and
   await enter.click();
   await expect(page.locator('.procedure-zoom-controls')).toContainText('120%');
   await expect(page.locator('.procedure-page-controls')).toContainText('Page 1 / 1');
-  const search = page.getByLabel('Search FAA navigation data');
+  const search = page.getByLabel('Search navigation data');
   await search.evaluate(element => element.focus());
   await expect(search).not.toBeFocused();
   for (let index = 0; index < 8; index++) {

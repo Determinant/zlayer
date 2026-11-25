@@ -151,7 +151,7 @@ for (const offline of [true, false]) {
     await expect(page.locator('.saved-editions')).toContainText('Sep 3');
     await expect(page.locator('.feed-status').filter({ hasText: 'Using saved FAA cycle Sep 3.' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Chart feed unavailable' })).toHaveCount(0);
-    await page.getByLabel('Search FAA navigation data').fill('KSBA');
+    await page.getByLabel('Search navigation data').fill('KSBA');
     await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
     await page.getByRole('tab', { name: 'Plates', exact: true }).click();
     await page.getByRole('button', { name: /TEST APPROACH/ }).click();

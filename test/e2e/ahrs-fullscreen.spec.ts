@@ -131,7 +131,7 @@ test('full screen preserves calibration and HSI selection, traps focus, and Esca
   await insideContent(tool.locator('.ahrs-display:not([hidden]) .ahrs-hsi'), dialog);
   await expect(leg).toHaveValue(selection);
   expect(await tool.locator('.ahrs-instrument').evaluate((node, previous) => node === previous, instrument)).toBe(true);
-  const background = page.getByLabel('Search FAA navigation data');
+  const background = page.getByLabel('Search navigation data');
   await background.evaluate(node => node.focus());
   await expect(background).not.toBeFocused();
   for (let i = 0; i < 8; i++) {

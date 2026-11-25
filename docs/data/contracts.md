@@ -207,12 +207,31 @@ legs. It is optional for older exports. Approach entry selection requires this
 data; the chart catalog alone cannot supply route geometry. Existing national
 reference identity and offline guards validate the nested document.
 
+## International airport stations
+
+`AirportStations` schema 1 identifies AWC's daily station cache URL, SHA-256 of its
+uncompressed source, publication time and successful check time. The bounded
+catalog contains at most 15,000 unique four-letter ICAO METAR/TAF stations outside
+the US, their names, country/state, source coordinates, optional elevation in
+meters and service flags. Up to 200 eligible identifiers lacking valid coordinates
+remain in `unlocated`; they cannot become map points. The server rejects duplicate
+identities and malformed envelopes, limits compressed/normalized bodies to 2 MiB
+and decompressed input to 8 MiB, and shares a six-hour disk cache across viewers.
+
+The PWA projects these into airport features with `awc-station:<ICAO>` identities,
+`referenceSource: 'awc-station'`, a source URL/hash `dataSourceKey`, and publication
+date `dataRevision`. They retain their source attribution outside FAA editions.
+FAA features win exact ICAO matches; station references never fill missing FAA
+facilities. A failed refresh retains the saved catalog with visible error state.
+The [Navigation guide](../../src/layers/navigation/README.md#international-airport-weather-stations)
+owns discovery, display and offline behavior.
+
 ## METAR
 
 AWC METAR snapshots use GeoJSON points with the source station ID, observation time,
 reported flight category, ceiling/visibility, wind, and raw observation preserved.
-The client joins them to FAA airports by ICAO ID. On the rendered airport feature,
-normalized presentation fields use `flightCategory`, `metarObservedAt`,
+The client joins them to FAA airports and AWC station references by ICAO ID. On the
+rendered airport feature, normalized presentation fields use `flightCategory`, `metarObservedAt`,
 `metarCeilingFt`, `metarVisibilitySm`, and `rawMetar`.
 Map color uses `displayFlightCategory`: it is `N/A` (gray) when categories are
 disabled or the local observation is older than two hours, future-dated, undated

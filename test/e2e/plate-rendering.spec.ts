@@ -4,7 +4,7 @@ test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2, viewport: { wid
 
 async function selectPlate(page: Page, beforeOpen?: () => Promise<unknown>) {
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   const opener = page.getByRole('button', { name: /TEST APPROACH/ });

@@ -18,7 +18,7 @@ export function featureDetailRows(feature: GeoPointFeature, includeWeather = tru
   return compactRows([
     ...(includeWeather ? metarDetailRows(properties).filter(row => row.label !== 'Raw') : []),
     !airport ? row('Type', properties.type ?? properties.facilityType ?? properties.kind) : undefined,
-    row('Elevation', formatNumber(properties.elevationFt, ' ft')),
+    row(properties.referenceSource === 'awc-station' ? 'Station elevation' : 'Elevation', formatNumber(properties.elevationFt, ' ft')),
     !airport ? frequencyRow(feature) : undefined,
     row('Longest runway', formatNumber(properties.longestRunwayFt, ' ft')),
     ...(airport ? airportFrequencyRows([...(properties.frequencies ?? []), ...(properties.terminalFrequencies ?? []),
@@ -30,7 +30,7 @@ export function featureDetailRows(feature: GeoPointFeature, includeWeather = tru
 }
 
 function coordinateRow(feature: GeoPointFeature): FeatureDetailRow | undefined {
-  if (!['navaid', 'fix', 'vfr-waypoint', 'coordinate'].includes(feature.properties.kind ?? '')) return undefined;
+  if (feature.properties.referenceSource !== 'awc-station' && !['navaid', 'fix', 'vfr-waypoint', 'coordinate'].includes(feature.properties.kind ?? '')) return undefined;
   const [longitude, latitude] = feature.geometry.coordinates;
   if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return undefined;
   // GPS identifiers retain the exact saved seconds even after map geometry is rounded.

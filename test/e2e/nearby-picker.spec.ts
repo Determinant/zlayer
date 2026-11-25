@@ -159,7 +159,7 @@ for (const touch of [false, true]) {
 
 test('the app detail panel can remove a navigation waypoint added through search', async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('CMA');
+  await page.getByLabel('Search navigation data').fill('CMA');
   await page.locator('.search-results button').filter({ hasText: 'CMA' }).click();
   const append = page.getByRole('button', { name: 'Add CMA to end of route', exact: true });
   const remove = page.getByRole('button', { name: 'Remove CMA from route', exact: true });

@@ -32,20 +32,20 @@ test('first visit shows installation and safety before the workspace, then remem
   await expect(accept).toBeEnabled();
   await accept.click();
   await expect(welcome).toBeHidden();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
 
   await page.reload();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
   await expect(welcome).toBeHidden();
   const other = await context.newPage();
   await other.goto('/');
-  await expect(other.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(other.getByLabel('Search navigation data')).toBeVisible();
   await expect(other.getByRole('dialog', { name: 'Welcome to ZLayer', exact: true })).toBeHidden();
 
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   await context.setOffline(true);
   await page.reload();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
   await expect(welcome).toBeHidden();
 });
 
@@ -106,7 +106,7 @@ for (const [width, height] of [[320, 568], [393, 852], [568, 320], [1440, 900]] 
     await page.keyboard.press('Tab');
     await expect(accept).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+    await expect(page.getByLabel('Search navigation data')).toBeVisible();
   });
 }
 
@@ -117,7 +117,7 @@ test('unavailable local storage allows acknowledgment for the current session', 
   await page.goto('/');
   await page.getByRole('region', { name: 'Installation and safety notice' }).press('End');
   await page.getByRole('button', { name: 'I understand', exact: true }).click();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
   await page.getByLabel('Settings and offline downloads').click();
   await expect(page.getByRole('dialog', { name: 'Settings', exact: true })).toBeVisible();
   await page.reload();

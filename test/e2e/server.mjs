@@ -124,6 +124,8 @@ let appInstallGate;
 let releaseAppInstall;
 let chartArchiveGate;
 let releaseChartArchives;
+let airportStationsFixture, airportStationReads = 0, airportMetarRequests = [];
+const airportWeatherWaiters = new Set();
 const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm',
   '.html': 'text/html', '.css': 'text/css', '.webmanifest': 'application/manifest+json',
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml',
@@ -138,8 +140,27 @@ const server = createServer(async (request, response) => {
   if (benchmark && request.method === 'POST' && path === '/__test/rendering-benchmark-connect') {
     disconnected = false; response.end('ok'); return;
   }
-  if (skipWeather && path.startsWith('/api/weather/')) { response.writeHead(503).end(); return; }
+  // Station metadata is a small static reference fixture, independent of native weather warmup.
+  if (skipWeather && path.startsWith('/api/weather/') && path !== '/api/weather/airport-stations.json') { response.writeHead(503).end(); return; }
   if (disconnected && !path.startsWith('/__test/')) { request.socket.destroy(); return; }
+  if (path === '/__test/airport-station-counts') {
+    response.end(JSON.stringify({ catalogs: airportStationReads, metars: airportMetarRequests })); return;
+  }
+  if (airportStationsFixture && ['/api/weather/airport-stations.json', '/api/weather/metars.geojson', '/api/weather/tafs.json'].includes(path)) {
+    const catalog = path.endsWith('/airport-stations.json'), metar = path.endsWith('/metars.geojson');
+    const ids = new URL(request.url, 'http://localhost').searchParams.get('ids')?.split(',') ?? [];
+    if (catalog) airportStationReads++;
+    if (metar) airportMetarRequests.push(...ids);
+    while (airportStationsFixture && (catalog ? airportStationsFixture.holdCatalog : metar && airportStationsFixture.holdMetars)) {
+      await new Promise(resolve => airportWeatherWaiters.add(resolve));
+    }
+    const fixture = airportStationsFixture;
+    if (!fixture || catalog && fixture.failure) { response.writeHead(503, { 'Cache-Control': 'no-store' }).end(); return; }
+    const body = catalog ? fixture.catalog : metar ? { type: 'FeatureCollection',
+      features: fixture.metars.filter(f => ids.includes(f.properties.id)) } : fixture.tafs.filter(f => ids.includes(f.icaoId));
+    response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    response.end(JSON.stringify(body)); return;
+  }
   if (path === '/__test/awc-counts') { response.end(JSON.stringify({ requests: awcRequests, grids: gridRequests, gridFiles: gridFileRequests, nativeFiles: nativeFileRequests, progs: progsRequests })); return; }
   if (path.startsWith('/api/weather/radar/')) { weather.server.emit('request', request, response); return; }
   if (path.startsWith('/api/weather/progs/')) {
@@ -184,6 +205,8 @@ const server = createServer(async (request, response) => {
       failNevadaAirports = false;
       failBrowsingAirports = false;
       disconnected = false;
+      airportStationsFixture = undefined; airportStationReads = 0; airportMetarRequests = [];
+      for (const release of airportWeatherWaiters) release(); airportWeatherWaiters.clear();
       awcFixtures = undefined; awcRequests = 0;
       progsRequests = 0; progsFailure = false;
       await resetWeather();
@@ -199,6 +222,10 @@ const server = createServer(async (request, response) => {
       appInstallGate = releaseAppInstall = undefined;
       releaseChartArchives?.();
       chartArchiveGate = releaseChartArchives = undefined;
+    } else if (path === '/__test/airport-stations') {
+      let body = ''; for await (const chunk of request) body += chunk;
+      airportStationsFixture = { ...airportStationsFixture, ...JSON.parse(body) };
+      for (const release of airportWeatherWaiters) release(); airportWeatherWaiters.clear();
     } else if (path === '/__test/glide-packages') {
       for (const [key, value] of originalFixtures) if (key.startsWith('/chart-data/glide-fixture/glide/')) {
         fixtures.set(key.replace('/glide-fixture/glide/', '/glide/'), value);

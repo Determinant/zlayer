@@ -166,7 +166,7 @@ for (const standalone of ['display-mode', 'ios'] as const) {
 
       test('Back clears search, stows a plate after leaving fullscreen, and preserves its selection', async ({ page }) => {
         await page.goto('/');
-        const search = page.getByLabel('Search FAA navigation data');
+        const search = page.getByLabel('Search navigation data');
         await search.tap();
         await search.fill('KSBA');
         await back(page);

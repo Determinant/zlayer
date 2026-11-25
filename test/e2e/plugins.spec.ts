@@ -81,7 +81,7 @@ test('plugin selection and dependencies survive refresh, and a route can stay di
   await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await page.getByLabel('Close settings').click();
   await expect(page.locator('.route-bar')).toHaveCount(0);
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await expect(page.locator('.feature-card')).toBeVisible();
   await expect(page.getByLabel('Add KSBA to end of route')).toHaveCount(0);
@@ -97,7 +97,7 @@ test('plugin selection and dependencies survive refresh, and a route can stay di
 
 test('disabling plates retains reader state and falls back to airport information', async ({ page }) => {
   await page.goto('/');
-  await page.getByLabel('Search FAA navigation data').fill('KSBA');
+  await page.getByLabel('Search navigation data').fill('KSBA');
   await page.locator('.search-results button').filter({ hasText: 'KSBA' }).click();
   await page.getByRole('tab', { name: 'Plates', exact: true }).click();
   await page.getByRole('button', { name: /TEST APPROACH/ }).click();
@@ -141,7 +141,7 @@ test('a workspace saved with every plugin disabled starts with core settings ava
   await row(page, 'navigation').getByRole('switch').click();
   await expect(page.locator('.plugin-list').getByRole('switch', { checked: false })).toHaveCount(pluginIds.length - 1);
   await page.getByLabel('Close settings').click();
-  await expect(page.getByLabel('Search FAA navigation data')).toBeVisible();
+  await expect(page.getByLabel('Search navigation data')).toBeVisible();
 });
 
 test.describe('lazy plugin activation', () => {

@@ -276,6 +276,7 @@ corrections neither stall requests nor shorten a source-requested backoff.
 | --- | --- | --- |
 | `/api/weather/metars.geojson?ids=…` or `?bbox=…` | Original AWC METAR GeoJSON | 30 seconds |
 | `/api/weather/tafs.json?ids=…` or `?bbox=…` | Original AWC TAF JSON | 60 seconds |
+| `/api/weather/airport-stations.json` | International ICAO METAR/TAF reference from AWC's daily station cache | Six hours, shared across queries and restarts |
 | `/api/weather/advisories/gairmet-v3.json` | Complete normalized G-AIRMET package, including independent cycle overlap | One-minute bulk checks; retained for at most ten minutes from source publication, with original time and visible refresh errors |
 | `/api/weather/advisories/gairmet.json` | Legacy single-cycle projection; omitted overlapping members are explicit issues | Same acquisition and original timestamps |
 | `/api/weather/advisories/{sigmet,cwa}.json` | Normalized advisories | 60 seconds |
@@ -289,6 +290,16 @@ corrections neither stall requests nor shorten a source-requested backoff.
 | `/api/weather/grids/{clouds,icing,winds}.json` | Latest complete prepared generation | Up to 24 hours; original source times retained |
 | `/api/weather/grids/<product>/<run>-<lead>-<level>-<identity>.zwp.gz` | Immutable native numeric grid; wind levels use `p<pressure-hPa>` | Protected while referenced; released files expire at one hour within the shared byte budget |
 | `/api/weather/grids/winds/<run>-terrain-<identity>.zwt.gz` | Same-run model terrain for PWA masking | Protected while referenced; released files expire at one hour within the shared byte budget |
+
+The airport-station route admits no query parameters or ranges. It bounds upstream
+gzip and normalized JSON to 2 MiB each, decompressed input to 8 MiB and source records
+to 20,000. It retains source publication/check times and a source hash, excludes US
+and non-reporting stations, and exposes invalid-coordinate identifiers separately.
+Cold concurrent reads share one acquisition; failed refreshes do not replace the
+saved response. This optional reference is demand-driven and does not gate weather
+readiness or start a background warmer. The
+[Navigation guide](../../src/layers/navigation/README.md#international-airport-weather-stations)
+owns the PWA projection and retention behavior.
 
 The [PIREP guide](../../src/layers/weather-awc/pireps/README.md) owns aircraft-report
 source delivery, bounds and PWA interpretation. The server validates the complete
