@@ -12,11 +12,7 @@ export type LayerDefinition = {
   layerIds: readonly string[];
 };
 
-export const AIRPORT_POINT_LAYER_IDS = [
-  'airports-major-points',
-  'airports-regional-points',
-  'airports-local-points',
-];
+export const AIRPORT_POINT_LAYER_IDS = ['airports-points'];
 
 export const NAVIGATION_LAYERS: readonly LayerDefinition[] = [
   {
@@ -24,17 +20,7 @@ export const NAVIGATION_LAYERS: readonly LayerDefinition[] = [
     title: 'Airports',
     shortTitle: 'APT',
     color: '#58d3ff',
-    layerIds: [
-      'airports-major-halo',
-      'airports-major-points',
-      'airports-major-labels',
-      'airports-regional-halo',
-      'airports-regional-points',
-      'airports-regional-labels',
-      'airports-local-halo',
-      'airports-local-points',
-      'airports-local-labels',
-    ],
+    layerIds: ['airports-halo', 'airports-points', 'airports-labels'],
   },
   {
     id: 'navaids',

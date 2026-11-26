@@ -11,7 +11,7 @@ const collection = (features: GeoPointFeature[]): FeatureCollectionResponse => (
   meta: { layer: 'airports', revision: 'test', returned: features.length, truncated: false } });
 const zooms = (data: FeatureCollectionResponse) => Object.fromEntries(airportDisplayData(data).features.map(f => [f.id!, f.properties.mapAirportMinZoom]));
 
-test('density keeps sparse airports at overview zoom while prioritizing larger fields in crowded areas', () => {
+test('density keeps sparse airports at overview zoom while prioritizing busy fields in crowded areas', () => {
   const data = collection([
     airport('KSMO', [-118.45, 34.02], 3500), airport('KLAX', [-118.4, 33.94], 12000),
     airport('REMOTE', [-105, 40], 3000, { towered: false }),
@@ -30,6 +30,50 @@ test('density keeps sparse airports at overview zoom while prioritizing larger f
   assert.deepEqual(zooms(collection(data.features.map(f => ({ ...f, properties: { ...f.properties,
     country: 'CN', flightCategory: 'IFR' } })))), z,
   'country and weather do not affect density');
+});
+
+test('published flight movements beat runway length and TAF/identifier ties in the same density cell', () => {
+  const us = zooms(collection([
+    airport('KMHR', [-121.4, 38.5], 11300), airport('KPAO', [-121.4, 38.5], 2443),
+  ]));
+  assert.equal(us.KPAO, 3, 'the busier GA airport wins despite its much shorter runway');
+  assert.equal(us.KMHR, 10);
+  const international = zooms(collection(['ZSHC', 'ZSPD'].map(id => airport(id, [121, 31], 0,
+    { referenceSource: 'awc-station', mapStationTaf: true }))));
+  assert.equal(international.ZSPD, 3, 'actual traffic resolves the old equal-TAF/alphabetical tie');
+  assert.equal(international.ZSHC, 10);
+});
+
+test('planning priority balances travel activity and missing international traffic', () => {
+  for (const [preferred, secondary] of [
+    ['KPHX', 'KDVT'], ['KSAN', 'KMYF'], // Repeated training circuits do not displace the main hub.
+    ['CYYZ', 'KIAG'], // Published traffic remains comparable across a country border.
+    ['WSSS', 'WSAP'], ['WSSS', 'WMSA'], // Changi's observed traffic beats neighboring role fallbacks.
+    ['RJTT', 'RJTF'], // Airport-role fallback resolves equal-city/weather references.
+    ['LFPG', 'LFOB'], ['EHAM', 'EBAW'], // Official European movements replace city-only ties.
+    ['ZUTF', 'ZUUU'], // A substantial traffic difference still leads city proximity.
+    ['KOMA', 'KOFF'], ['KOKC', 'KTIK'], // Unknown military activity cannot borrow a civilian-hub fallback.
+    ['KELP', 'MMCS'], // An unmeasured large-airport label does not overwhelm observed traffic.
+    ['KSBP', 'KSMX'], ['EDSB', 'LFST'], // Broad traffic bands must not erase a twofold difference.
+    ['VTBS', 'VTBD'], ['SBGR', 'SBSP'], ['RKSI', 'RKSS'], // Operator counts resolve metropolitan hub comparisons.
+  ] as const) {
+    const data = zooms(collection([
+      airport(secondary, [0, 0], 15000), airport(preferred, [0, 0], 0),
+    ]));
+    assert.equal(data[preferred], 3, `${preferred} should win local competition with ${secondary}`);
+    assert.equal(data[secondary], 10);
+  }
+});
+
+test('distant hubs cannot suppress a local winner and borders do not divide density cells', () => {
+  const local = [airport('CYYZ', [-79.631, 43.677], 0, { country: 'CA' }),
+    airport('KIAG', [-78.946, 43.107], 9829, { country: 'US' })];
+  const before = zooms(collection(local));
+  const after = zooms(collection([...local, airport('KLAX', [-118.408, 33.942], 12000)]));
+  assert.equal(after.CYYZ, before.CYYZ, 'regional visibility is independent of distant higher priorities');
+  assert.equal(after.KIAG, before.KIAG);
+  assert.equal(after.CYYZ, 3);
+  assert.ok(Number(after.KIAG) > 5, 'the same local hierarchy crosses the US/Canada border');
 });
 
 test('nested cells progressively reveal dense airports and handle polar and wrapped coordinates', () => {

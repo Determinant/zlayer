@@ -256,8 +256,11 @@ test('airport overview does not expose background IFR, VP or terminal fixes earl
   const layer = layers.get('fixes-icons')!;
   assert.equal(layer.type, 'symbol');
   assert.equal(layer.minzoom, 6.5);
-  assert.equal(layers.get('airports-major-points')!.minzoom, 3);
-  assert.equal(layers.get('airports-major-halo')!.minzoom, 3);
+  assert.equal(layers.get('airports-points')!.minzoom, 3);
+  assert.equal(layers.get('airports-halo')!.minzoom, 3);
+  const airportLabels = layers.get('airports-labels')!;
+  if (airportLabels.type !== 'symbol') throw new Error('Airport labels must share collision placement');
+  assert.deepEqual(airportLabels.layout?.['symbol-sort-key'], ['get', 'mapAirportPriority']);
   installMetarLayers(map, { ...fixes, features: [] });
   assert.equal(layers.get('airports-weather-points')!.minzoom, 3);
   assert.equal(layers.get('airports-weather-halo')!.minzoom, 3);

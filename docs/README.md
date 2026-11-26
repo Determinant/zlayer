@@ -80,7 +80,7 @@ guides stay in that same folder or its implementation subfolders.
 | Plugin | Guide and supporting docs |
 | --- | --- |
 | Charts | [Selection, rendering and MBTiles](../src/layers/charts/README.md); [rendering benchmark](../src/layers/charts/benchmark.md) |
-| Navigation | [Data, search and details](../src/layers/navigation/README.md); [fix display](../src/layers/navigation/fix-display.md) |
+| Navigation | [Data, search and details](../src/layers/navigation/README.md); [airport priorities](../src/layers/navigation/airport-priorities.md); [fix display](../src/layers/navigation/fix-display.md) |
 | METAR/TAF | [Weather demand, freshness, nearby stations and report display](../src/layers/metar-taf/README.md) |
 | AWC Weather | [Advisories and forecast timeline](../src/layers/weather-awc/README.md); [PIREPs/AIREPs](../src/layers/weather-awc/pireps/README.md); [surface analysis and Progs](../src/layers/weather-awc/progs/README.md); [NEXRAD/TDWR radar](../src/layers/weather-awc/radar/README.md); [cloud/freezing/icing grids](../src/layers/weather-awc/grids/README.md); [winds and temperature aloft](../src/layers/weather-awc/grids/winds.md); [source limits](../src/layers/weather-awc/grids/README.md#source-meaning-and-limits) |
 | Plates | [Airport plates, document viewer and georeferenced overlays](../src/layers/plates/README.md) |

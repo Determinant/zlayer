@@ -76,7 +76,7 @@ test('area fills and reference lines stay below entity colors across late attach
     const order = await page.evaluate(() => window.selectionOrder.map.getStyle().layers!.map(layer => layer.id));
     expect(order.indexOf('notam-tfr-line')).toBeLessThan(order.indexOf('route-line-halo'));
     for (const id of ['route-line', 'ruler-line', 'navaid-id-lines']) {
-      expect(order.indexOf(id)).toBeLessThan(order.indexOf('airports-major-points'));
+      expect(order.indexOf(id)).toBeLessThan(order.indexOf('airports-points'));
     }
     await page.evaluate(() => window.selectionOrder.annotations(false));
   }
@@ -101,7 +101,7 @@ test('selected labels leave no invisible targets at their old positions', async 
   await page.evaluate(() => window.selectionOrder.select('KSFO'));
   await expect(page.locator('.selection-marker-label')).toHaveText('KSFO');
   await expect.poll(() => page.evaluate(point => window.selectionOrder.map.queryRenderedFeatures(point,
-    { layers: ['airports-weather-labels', 'airports-major-labels'] }).length, labelPoint)).toBe(0);
+    { layers: ['airports-weather-labels', 'airports-labels'] }).length, labelPoint)).toBe(0);
   await page.evaluate(() => window.selectionOrder.select());
   await expect.poll(() => page.evaluate(point => window.selectionOrder.map.queryRenderedFeatures(point,
     { layers: ['airports-weather-labels'] }).length, labelPoint)).toBeGreaterThan(0);

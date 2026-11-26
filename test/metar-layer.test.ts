@@ -153,7 +153,7 @@ test('METAR owns its source, visible demand, stationary refresh and attachment c
     t.after(() => original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name));
   }
   const sources = new Map<string, FeatureCollectionResponse>();
-  const layers = new Set(['airports-major-points']);
+  const layers = new Set(['airports-points']);
   const listeners = new Map<string, Set<(event?: unknown) => void>>();
   const visibility = new Map<string, string>();
   let queries = 0, moving = false;

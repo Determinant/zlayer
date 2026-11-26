@@ -1,0 +1,68 @@
+{
+  "capturedAt": "2026-11-25",
+  "trafficYear": 2025,
+  "nasrCycle": "2026-10-29",
+  "sources": {
+    "airports.csv": {
+      "url": "https://raw.githubusercontent.com/davidmegginson/ourairports-data/main/airports.csv",
+      "sha256": "ceba1cef67fb7ddeeb8aebf52cfca29d678f0599fd46cd93b8974f9a6a67ea16"
+    },
+    "faa-airports.zip": {
+      "url": "https://nfdc.faa.gov/webContent/28DaySub/extra/29_Oct_2026_APT_CSV.zip",
+      "sha256": "6e1e422f483d44cc8a38a1c97cf98e97588a6fc3fa857b39b5bdcbcfe8331154"
+    },
+    "faa-airspace.zip": {
+      "url": "https://nfdc.faa.gov/webContent/28DaySub/extra/29_Oct_2026_CLS_ARSP_CSV.zip",
+      "sha256": "49574b5a135400b5b19166962da44e6d1b012cee645d4e1dee45cfd0306ad39c"
+    },
+    "faa-movements-2025.html": {
+      "url": "https://www.aspm.faa.gov/opsnet/sys/opsnet-server-x.asp",
+      "sha256": "cd0da81ea9fd963e49c5972f7eaeddc7d62f7f5fdb4ce57c3870f99110f447f8",
+      "form": {
+        "dstyle": "y",
+        "dfld": "cyear",
+        "dlist": "",
+        "fromdate": "2025",
+        "todate": "2025",
+        "llist": "",
+        "keylist": "LOCID",
+        "line": "SELECT LOCID,SUM(IFR_ITIN_AC) AS IFR_ITIN_AC,SUM(IFR_ITIN_AT) AS IFR_ITIN_AT,SUM(IFR_ITIN_GA) AS IFR_ITIN_GA,SUM(IFR_ITIN_MI) AS IFR_ITIN_MI,SUM(IFR_ITIN_AC+IFR_ITIN_AT+IFR_ITIN_GA+IFR_ITIN_MI) AS TOT_ITII,SUM(VFR_ITIN_AC) AS VFR_ITIN_AC,SUM(VFR_ITIN_AT) AS VFR_ITIN_AT,SUM(VFR_ITIN_GA) AS VFR_ITIN_GA,SUM(VFR_ITIN_MI) AS VFR_ITIN_MI,SUM(VFR_ITIN_AC+VFR_ITIN_AT+VFR_ITIN_GA+VFR_ITIN_MI) AS TOT_ITIV,SUM(AC) AS AC,SUM(ATAXI) AS ATAXI,SUM(IFR_ITIN_GA+VFR_ITIN_GA) AS GA,SUM(IFR_ITIN_MI+VFR_ITIN_MI) AS MIL,SUM(AC+ATAXI+IFR_ITIN_GA+VFR_ITIN_GA+IFR_ITIN_MI+VFR_ITIN_MI) AS TOT_ITI,SUM(LOCAL_GA) AS LOCAL_GA,SUM(LOCAL_MIL) AS LOCAL_MIL,SUM(LOCAL_GA+LOCAL_MIL) AS TOT_LOC,SUM(TOTAL) AS TOTAL FROM TOWER_DAY WHERE CYEAR>=2025 AND CYEAR<=2025 GROUP BY LOCID ORDER BY TOTAL DESC",
+        "cmd": "air_ran",
+        "nopage": "y",
+        "nost": "y",
+        "defs": "n",
+        "avgdays": "1",
+        "oktosave": "y",
+        "addifr": "",
+        "addvfr": "",
+        "additi": "y",
+        "addloc": "y",
+        "reportformat": "msexcel",
+        "reptype": "ran",
+        "rank": "total",
+        "facilityType": "l",
+        "ftype": "all"
+      }
+    },
+    "caac-2025.xlsx": {
+      "url": "https://www.caac.gov.cn/XXGK/XXGK/TJSJ/202602/P020260226360830390937.xlsx",
+      "sha256": "0f74dc7bbac864ddc64c6e940f5c4b0710a3d1ad61e77eb0dc0085ba61908794"
+    },
+    "uk-movements-2025.csv": {
+      "url": "https://www.caa.co.uk/Documents/Download/24007/87fb7670-4e10-4aeb-942d-509238aa25a1/17535",
+      "sha256": "bb40d29bdd34c790c39cc96e580ae1e586eb4a5fd80d4c67688c74755f601388"
+    },
+    "eurostat-movements-2025.json": {
+      "url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/avia_tf_apal?lang=EN&freq=A&unit=MOVE&tra_meas=ACM&airline=TOTAL&time=2025",
+      "sha256": "ebd10db8b7d12c5d35ab96721125096d1bc0cf8682d30b0f3254e2ae75e398a8"
+    },
+    "ucdb-socioeconomic.zip": {
+      "url": "https://jeodpp.jrc.ec.europa.eu/ftp/jrc-opendata/GHSL/GHS_UCDB_GLOBE_R2024A/GHS_UCDB_THEME_GLOBE_R2024A/GHS_UCDB_THEME_SOCIOECONOMIC_GLOBE_R2024A/V1-2/GHS_UCDB_THEME_SOCIOECONOMIC_GLOBE_R2024A_V1_2.zip",
+      "sha256": "09fafad4ea502235ad161b9d49b916f8a8f0afc1f0e8613354cddab0a4c75670",
+      "maxBytes": 40000000,
+      "populationYear": 2025,
+      "gdpYear": 2020,
+      "release": "GHS-UCDB R2024A V1.2"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "reviewedAt": "2026-11-25",
+  "reports": [
+    {
+      "id": "aot",
+      "year": 2025,
+      "metric": "total",
+      "url": "https://www.airportthai.co.th/wp-content/uploads/2026/06/ANNUAL-REPORT-2025.pdf",
+      "location": "Summary Report 2025, PDF pages 4–9; aircraft movements, calendar year",
+      "airports": [
+        { "icao": "VTBS", "name": "Suvarnabhumi", "movements": 370823 },
+        { "icao": "VTBD", "name": "Don Mueang", "movements": 214723 },
+        { "icao": "VTCC", "name": "Chiang Mai", "movements": 64124 },
+        { "icao": "VTSS", "name": "Hat Yai", "movements": 22705 },
+        { "icao": "VTSP", "name": "Phuket", "movements": 106585 },
+        { "icao": "VTCT", "name": "Mae Fah Luang Chiang Rai", "movements": 12869 }
+      ]
+    },
+    {
+      "id": "gru",
+      "year": 2025,
+      "metric": "total",
+      "url": "https://www.gru.com.br/pt/RelatorioOperacional/2025-12.pdf",
+      "location": "Page 1, TOTAL SOMA under Movimento de Aeronaves (Pousos e Decolagens)",
+      "airports": [
+        { "icao": "SBGR", "name": "Guarulhos", "movements": 305188 }
+      ]
+    },
+    {
+      "id": "incheon",
+      "year": 2025,
+      "metric": "total",
+      "url": "https://www.airport.kr/co_en/4272/subview.do?enc=Zm5jdDF8QEB8JTJGZnNtRnNuJTJGY29fZW4lMkZzdGF0aXN0aWNDYXRlZ29yeU9mVGltZVNlcmllcy5kbyUzRmZpcnN0WW4lM0QxJTI2bnZnU2UlM0QlMjZhcnBsblNlJTNEJTI2cm91dGVTZSUzRCUyNmJhZyUzRCUyNnRlcm1pbmFsSWQlM0QlMjZwYXMlM0QlMjZzdFllYXIlM0QyMDI1JTI2c3RNb250aCUzRDAxJTI2ZWRZZWFyJTNEMjAyNSUyNmVkTW9udGglM0QxMiUyNnRtVHlwZSUzRFRNX0ElMjY%3D",
+      "location": "January–December 2025, Flight Total = 212826 arrivals + 212934 departures",
+      "airports": [
+        { "icao": "RKSI", "name": "Incheon International", "movements": 425760 }
+      ]
+    },
+    {
+      "id": "changi",
+      "year": 2025,
+      "metric": "commercial",
+      "url": "https://www.changiairport.com/en/corporate/about-us/traffic-statistics.html",
+      "location": "Commercial Aircraft Movements, calendar 2025 TOTAL: 374 thousand; rounded to three significant figures, as of November 20, 2026",
+      "airports": [
+        { "icao": "WSSS", "name": "Singapore Changi", "movements": 374000 }
+      ]
+    },
+    {
+      "id": "gtaa",
+      "year": 2025,
+      "metric": "total",
+      "url": "https://cdn.torontopearson.com/-/media/project/pearson/content/corporate/who-we-are/pdfs/Q4%20MDA%20%20Consolidated%20FS%20%20Notes",
+      "location": "2025 MD&A, PDF page 8 (printed page 6), Flight Activity: 392.5 thousand total aircraft movements; rounded as published",
+      "airports": [
+        { "icao": "CYYZ", "name": "Toronto Pearson", "movements": 392500 }
+      ]
+    }
+  ]
+}

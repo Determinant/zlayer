@@ -90,18 +90,19 @@ separate PIREP location-recovery lookup.
 
 ## Interaction efficiency
 
-Airport circles remain available down to the map's minimum zoom, 3. One density
-hierarchy covers all countries: below zoom 10, each world-anchored 64 CSS-pixel
-Web Mercator cell keeps its highest-ranked airport. Sparse areas retain their
-airports without a separate country or regional zoom cutoff. Crowded areas favor
-public towered airports, then other public fields, then private/unknown fields;
-longer published runways and stable feature identity break ties. International
-AWC references favor stations with TAF service, without inferring facility size.
-Other facility types, such as heliports, remain close-view detail from zoom 10.
+Airport circles remain available from zoom 3. The bundled
+[airport priority policy](airport-priorities.md) combines flight activity, urban
+population/GDP and airport-linked US airspace, with runway length last. It owns
+the formula, source definitions, missing-data rules and regeneration procedure.
+FAA and international AWC references share one exact-identifier lookup and
+world-anchored density hierarchy. Nearby airports compete for space; sparse
+airports remain visible without a global top-N, country quota or TAF-based tier.
 
-Cells subdivide at integer zooms: zooming in adds airports without removing earlier
-winners, and pan/rotation cannot reshuffle them. Labels use normal collision
-placement and share airport ranking; points use smaller circles at overview zooms.
+Nested cells add airports as zoom increases without removing earlier winners;
+pan and rotation cannot reshuffle them. Other facilities remain detail at zoom 10.
+Labels share airport ranking in one collision-placement layer; points use smaller
+circles at overview zooms. The offline table changes display order only and adds
+no runtime traffic request or city calculation.
 The map projection is computed once per immutable airport collection and weakly
 shared by Navigation and METAR. Both sources use the same per-airport threshold,
 so a cached observation cannot bypass decluttering and only rendered stations

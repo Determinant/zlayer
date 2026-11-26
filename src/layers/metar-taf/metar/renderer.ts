@@ -2,7 +2,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { FeatureCollectionResponse } from '@zlayer/contracts';
 import { labelLayer, withMapLabelKeys } from '../../../core/map/label';
 import { addFocusableLayer, focusedLayerId } from '../../../core/map/focus';
-import { AIRPORT_MIN_ZOOM, AIRPORT_DISPLAY_FILTER } from '../../navigation/map-contract';
+import { AIRPORT_MIN_ZOOM, AIRPORT_DISPLAY_FILTER, AIRPORT_PRIORITY_ATTRIBUTION } from '../../navigation/map-contract';
 
 const WEATHER_FILTER: ExpressionSpecification = ['all', ['has', 'displayFlightCategory'], AIRPORT_DISPLAY_FILTER];
 
@@ -11,7 +11,7 @@ export const METAR_LAYER_IDS = ['airports-weather-halo', 'airports-weather-point
 export const METAR_SOURCE_ID = 'metar-airports';
 
 export function installMetarLayers(map: MapLibreMap, data: FeatureCollectionResponse): void {
-  map.addSource(METAR_SOURCE_ID, { type: 'geojson', data: withMapLabelKeys(data) });
+  map.addSource(METAR_SOURCE_ID, { type: 'geojson', data: withMapLabelKeys(data), attribution: AIRPORT_PRIORITY_ATTRIBUTION });
   addFocusableLayer(map, {
     id: 'airports-weather-halo',
     type: 'circle',

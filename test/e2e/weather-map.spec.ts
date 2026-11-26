@@ -91,7 +91,7 @@ for (const touch of [false, true]) test.describe(`airport density (${touch ? 'ph
       return data.type === 'FeatureCollection' ? data.features.length : 0;
     })).toBe(2);
     const drawn = () => page.evaluate(() => [...new Set(window.weatherMapAudit.map.queryRenderedFeatures({
-      layers: ['airports-major-points', 'airports-regional-points', 'airports-local-points', 'airports-weather-points'],
+      layers: ['airports-points', 'airports-weather-points'],
     }).map(f => f.properties.icaoId))].sort());
     for (const zoom of [5, 4, 3]) {
       await page.evaluate(zoom => window.weatherMapAudit.map.jumpTo({ zoom }), zoom);

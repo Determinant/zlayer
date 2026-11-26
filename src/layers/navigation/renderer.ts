@@ -1,5 +1,4 @@
 import type {
-  ExpressionSpecification,
   GeoJSONSource,
   Map as MapLibreMap,
 } from 'maplibre-gl';
@@ -13,22 +12,20 @@ import type {
 import { labelLayer, withMapLabelKeys } from '../../core/map/label';
 import { addFocusableLayer, focusedLayerId } from '../../core/map/focus';
 import { NAVIGATION_LAYERS, AIRPORT_MIN_ZOOM, IFR_FIX_MIN_ZOOM, AIRPORT_POINT_LAYER_IDS, VFR_WAYPOINT_MIN_ZOOM, type LayerVisibility } from './definitions';
-import { AIRPORT_DISPLAY_FILTER } from './airport-display';
+import { AIRPORT_DISPLAY_FILTER, AIRPORT_PRIORITY_ATTRIBUTION } from './airport-display';
 import { createNavigationIcon, FIX_ICON_IMAGE, NAVAID_ICON_IMAGE, NAVIGATION_ICON_IDS } from './symbols';
 import { priorityFixData } from './fix-display';
 
 export const PRIORITY_FIX_SOURCE_ID = 'nav-priority-fixes';
 export const PRIORITY_FIX_LAYER_ID = 'fixes-priority-icons';
 export const NAVIGATION_FOCUS_LAYER_IDS = [
-  ...['major', 'regional', 'local'].flatMap(tier => [`airports-${tier}-halo`, `airports-${tier}-points`]),
+  'airports-halo', 'airports-points',
   'vfr-waypoints-icons', 'navaids-icons', 'fixes-icons', PRIORITY_FIX_LAYER_ID,
 ].map(focusedLayerId);
 
 export const INTERACTIVE_LAYER_IDS = [
   ...AIRPORT_POINT_LAYER_IDS,
-  'airports-major-labels',
-  'airports-regional-labels',
-  'airports-local-labels',
+  'airports-labels',
   'vfr-waypoints-icons',
   'navaids-icons',
   'fixes-icons',
@@ -41,43 +38,16 @@ const EMPTY_COLLECTION: FeatureCollectionResponse = {
   features: [],
   meta: { revision: '', layer: 'airports', returned: 0, truncated: false },
 };
-const MAJOR_AIRPORT_FILTER: ExpressionSpecification = [
-  'any', ['==', ['get', 'referenceSource'], 'awc-station'],
-  ['all', ['==', ['get', 'facilityType'], 'A'], [
-    'any',
-    ['==', ['get', 'towered'], true],
-    ['>=', ['coalesce', ['get', 'longestRunwayFt'], 0], 6000],
-  ]],
-];
-const REGIONAL_AIRPORT_FILTER: ExpressionSpecification = [
-  'all',
-  ['==', ['get', 'facilityType'], 'A'],
-  ['==', ['get', 'use'], 'PU'],
-  [
-    '!',
-    [
-      'any',
-      ['==', ['get', 'towered'], true],
-      ['>=', ['coalesce', ['get', 'longestRunwayFt'], 0], 6000],
-    ],
-  ],
-];
-const LOCAL_AIRPORT_FILTER: ExpressionSpecification = [
-  '!',
-  ['any', MAJOR_AIRPORT_FILTER, REGIONAL_AIRPORT_FILTER],
-];
-
 export function installNavigationLayers(map: MapLibreMap): void {
   for (const layer of NAVIGATION_LAYERS) {
     map.addSource(navigationSourceId(layer.id), {
       type: 'geojson',
       data: emptyFor(layer.id),
+      ...(layer.id === 'airports' ? { attribution: AIRPORT_PRIORITY_ATTRIBUTION } : {}),
     });
   }
 
-  addAirportTier(map, 'major', MAJOR_AIRPORT_FILTER);
-  addAirportTier(map, 'regional', REGIONAL_AIRPORT_FILTER);
-  addAirportTier(map, 'local', LOCAL_AIRPORT_FILTER);
+  addAirports(map);
 
   for (const id of NAVIGATION_ICON_IDS) {
     map.addImage(id, createNavigationIcon(id), { pixelRatio: 2 });
@@ -190,15 +160,11 @@ export function syncVisibility(map: MapLibreMap, visibility: LayerVisibility): v
   }
 }
 
-function addAirportTier(
-  map: MapLibreMap,
-  tier: 'major' | 'regional' | 'local',
-  category: ExpressionSpecification,
-): void {
+function addAirports(map: MapLibreMap): void {
   const minzoom = AIRPORT_MIN_ZOOM;
-  const filter: ExpressionSpecification = ['all', category, AIRPORT_DISPLAY_FILTER];
+  const filter = AIRPORT_DISPLAY_FILTER;
   addFocusableLayer(map, {
-    id: `airports-${tier}-halo`,
+    id: 'airports-halo',
     type: 'circle',
     source: 'nav-airports',
     minzoom,
@@ -211,7 +177,7 @@ function addAirportTier(
     },
   });
   addFocusableLayer(map, {
-    id: `airports-${tier}-points`,
+    id: 'airports-points',
     type: 'circle',
     source: 'nav-airports',
     minzoom,
@@ -224,7 +190,7 @@ function addAirportTier(
     },
   });
   const labels = labelLayer(
-    `airports-${tier}-labels`,
+    'airports-labels',
     'nav-airports',
     minzoom + 0.35,
     ['coalesce', ['get', 'icaoId'], ['get', 'faaId']],
