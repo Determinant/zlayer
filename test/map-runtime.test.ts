@@ -12,6 +12,17 @@ class FakeMap {
   controls = 0;
   removals = 0;
   zoom = 9;
+  contextLost = false;
+  style: object | undefined = {};
+  styles: object[] = [];
+  getStyle() { return this.style; }
+  setStyle(style: object) { this.styles.push(style); }
+  layers = new Map<string, object>();
+  canvas = Object.assign(new EventTarget(), { getContext: () => ({ isContextLost: () => this.contextLost }) });
+  getCanvas() { return this.canvas; }
+  getLayer(id: string) { return this.layers.get(id); }
+  addLayer(layer: { id: string }) { assert.equal(this.contextLost, false, 'cannot install layers on a lost context'); this.layers.set(layer.id, layer); }
+  removeLayer(id: string) { this.layers.delete(id); }
   sources = new Map<string, object>();
   getSource(id: string) { return this.sources.get(id); }
   listeners = new Map<string, Array<(event: object) => void>>();
@@ -61,6 +72,7 @@ function environment(t: test.TestContext) {
     assert.equal(FakeMap.instances.at(-1)?.removals, 1);
     assert.deepEqual(getEventListeners(window, 'pagehide'), []);
     assert.deepEqual(getEventListeners(document, 'visibilitychange'), []);
+    assert.deepEqual(getEventListeners(FakeMap.instances.at(-1)!.canvas, 'webglcontextlost'), []);
   } };
 }
 const options = () => ({
@@ -68,6 +80,73 @@ const options = () => ({
   orientation: { getSnapshot: () => ({ enabled: false, state: 'disabled', centerRequestKind: 'explicit' as const, centerRequest: 0 }), subscribe: () => () => {} },
   onViewportChange() {}, onError(message: string) { assert.fail(message); },
 });
+
+test('context loss detaches active layers and defers late contributions until the restored style loads', async t => {
+  t.after(() => runtime.destroy());
+  environment(t);
+  const events: string[] = [];
+  const module = (id: string) => ({ id, slot: 'weather' as const,
+    mount() { events.push(`${id}:mount`); }, update() {}, unmount() { events.push(`${id}:unmount`); },
+    subscribeInputs() { events.push(`${id}:subscribe`); return () => events.push(`${id}:unsubscribe`); },
+  });
+  const active = module('active'), late = module('late');
+  let resolveLate!: (value: typeof late[]) => void;
+  const pending = new Promise<typeof late[]>(resolve => { resolveLate = resolve; });
+  const runtime = new MapRuntime({ ...options(), contributions: [
+    { id: 'active', async load() { return [active]; } }, { id: 'late', load: () => pending },
+  ] });
+  const map = FakeMap.instances.at(-1)!;
+  map.fire('style.load');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['active:mount', 'active:subscribe']);
+  // isContextLost changes before the asynchronous context-lost event.
+  map.contextLost = true;
+  resolveLate([late]);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ['active:mount', 'active:subscribe']);
+  map.canvas.dispatchEvent(new Event('webglcontextlost'));
+  assert.deepEqual(events.splice(0), ['active:mount', 'active:subscribe', 'active:unsubscribe', 'active:unmount']);
+  map.fire('style.load');
+  assert.deepEqual(events, [], 'an empty style load while lost cannot remount plugins');
+  map.contextLost = false;
+  map.fire('webglcontextrestored');
+  assert.deepEqual(events, [], 'the replacement style must finish loading first');
+  map.fire('style.load');
+  assert.deepEqual(events, ['active:mount', 'active:subscribe', 'late:mount', 'late:subscribe']);
+});
+
+for (const interrupted of ['initial', 'restoring'] as const) {
+  test(`loss during ${interrupted} style loading restores the last base without reporting premature readiness`, t => {
+    t.after(() => runtime.destroy());
+    environment(t);
+    const idle: boolean[] = [];
+    const runtime = new MapRuntime({ ...options(), onIdleChange: value => idle.push(value) });
+    const map = FakeMap.instances.at(-1)!;
+    const base = { name: 'previously loaded basemap' };
+    map.fire('idle');
+    assert.deepEqual(idle, [], 'startup cannot be ready without a style');
+    if (interrupted === 'restoring') {
+      map.style = base; map.fire('style.load'); map.fire('idle');
+      assert.deepEqual(idle.splice(0), [true]);
+      map.contextLost = true;
+      map.canvas.dispatchEvent(new Event('webglcontextlost'));
+      assert.deepEqual(idle.splice(0), [false]);
+      map.contextLost = false;
+      map.fire('webglcontextrestored');
+      assert.deepEqual(map.styles, [], 'MapLibre handles a complete snapshot itself');
+    }
+    map.style = undefined; map.contextLost = true;
+    map.canvas.dispatchEvent(new Event('webglcontextlost')); map.fire('idle');
+    map.contextLost = false;
+    map.fire('webglcontextrestored'); map.fire('idle');
+    assert.deepEqual(map.styles, [interrupted === 'initial' ? {} : base]);
+    assert.deepEqual(idle, [], 'restoration must wait for the replacement style');
+    map.fire('style.load'); map.fire('idle');
+    assert.deepEqual(idle, [true]);
+    runtime.destroy(); map.fire('idle');
+    assert.deepEqual(idle, [true], 'late notifications cannot revive a destroyed runtime');
+  });
+}
 
 test('failed map control setup removes the allocated map', t => {
   const { assertReleased } = environment(t);

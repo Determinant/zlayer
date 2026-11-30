@@ -38,6 +38,15 @@ survive loss, and verifies the restored symbols, weather and route pixels. This
 is a repair for the reproduced resize/loss race, not a diagnosis of the separate
 iPhone process crash below. Revisit the guard when upgrading MapLibre.
 
+`map-resize.spec.ts` also forces loss during startup and Glide landing-shader
+compilation, then interrupts style and shader restoration on the running workspace.
+It checks that the shader is rebuilt, basemap pixels and canvas dimensions recover,
+the camera remains unchanged, and no layer warning remains. The
+[runtime lifecycle](../architecture/layer-plugins.md#map-contribution-lifecycle)
+detaches plugin resources before MapLibre saves its restoration snapshot.
+This models the graphics loss behind an idle/resume failure; it does not establish
+why a particular device discarded its context or replace a physical-device check.
+
 An iPhone 15 Pro reported Safari's “a problem repeatedly occurred” screen, while
 the reporter's iPad was unaffected. The reporter subsequently confirmed that the
 crash persists after an update. A fresh visit in Linux WebKit did not reproduce

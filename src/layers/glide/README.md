@@ -371,8 +371,12 @@ worker owns the recovery copy; the renderer retains GPU resources and small draw
 including precalculated tile coordinates and mip-selection scale. Source/route
 revision guards reject obsolete replies. Route edits hide old shading until the
 new snapshot arrives, while retaining reusable assets. Disable, worker replacement,
-source replacement and teardown release residency. The workspace's `style.load`
-lifecycle remounts the plugin after context restoration.
+source replacement and teardown release residency. WebGL context loss detaches
+the plugin and stops its worker and subscriptions; the workspace's `style.load`
+lifecycle remounts it after context restoration. Shader initialization also checks
+for context loss before setup and after a failed allocation, compilation or link,
+because the loss can precede its browser event. Such an interruption waits for
+restoration; shader failures on a healthy context still reach the layer error boundary.
 Removing the custom layer also clears its keys, so a replacement renderer cannot
 acknowledge textures that belonged to a lost context.
 

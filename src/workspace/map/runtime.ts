@@ -56,9 +56,10 @@ export class MapRuntime {
     // MapLibre observes and throttles container resizes itself. A second
     // observer or initial resize would repeat writes to the canvas backing size.
     try {
+      let baseStyle = mapStyle(), restoreStyle = false;
       this.#map = new MapLibreMap({
         container: options.container,
-        style: mapStyle(),
+        style: baseStyle,
         ...(options.initialView ?? DEFAULT_MAP_VIEW),
         minZoom: 3,
         maxZoom: 13,
@@ -70,7 +71,7 @@ export class MapRuntime {
       let idle = false;
       this.#reportIdle = value => { if (value !== idle) { idle = value; onIdleChange?.(value); } };
       this.#map.on('idle', () => {
-        if ([...this.#attachments.values()].every(attachment => attachment.modules)) this.#reportIdle(true);
+        if (this.#canRender() && [...this.#attachments.values()].every(attachment => attachment.modules)) this.#reportIdle(true);
       });
       this.#map.on('dataloading', () => this.#reportIdle(false));
       this.#map.on('movestart', () => this.#reportIdle(false));
@@ -91,7 +92,30 @@ export class MapRuntime {
       const recovered = (sourceId: string | undefined) => { if (sourceId !== undefined) onErrorRecovered?.(sourceId); };
       const clearErrors = () => { for (const sourceId of tileErrors.clear()) recovered(sourceId); };
       this.#scope.add(clearErrors);
+      const contextLost = () => {
+        this.#styleReady = false;
+        this.#reportIdle(false);
+        // Run before MapLibre snapshots and destroys the style. Otherwise its
+        // snapshot retains plugin sources whose detached owners cannot remove
+        // them, and remounting fails with duplicate IDs after restoration.
+        this.#layerHost.unmount();
+        const snapshot = this.#map.getStyle();
+        restoreStyle = !snapshot;
+        baseStyle = snapshot ?? baseStyle;
+      };
+      const canvas = this.#map.getCanvas();
+      canvas.addEventListener('webglcontextlost', contextLost, { capture: true });
+      this.#scope.add(() => canvas.removeEventListener('webglcontextlost', contextLost, { capture: true }));
+      this.#map.on('webglcontextrestored', () => {
+        // A second loss can interrupt style loading itself. MapLibre then has
+        // no snapshot to restore; reuse the last base style (or initial config).
+        if (restoreStyle && !this.#scope.signal.aborted) {
+          restoreStyle = false;
+          this.#map.setStyle(baseStyle, { diff: false });
+        }
+      });
       this.#map.on('style.load', () => {
+        this.#styleReady = false;
         clearErrors();
         this.#layerHost.unmount();
         this.#styleReady = true;
@@ -105,7 +129,7 @@ export class MapRuntime {
         }
         // A terminal tile error can settle a source after its last render. Ask
         // for the final frame/idle event so offline startup cannot stay "busy".
-        if (!idle) this.#map.triggerRepaint();
+        if (!idle && this.#canRender()) this.#map.triggerRepaint();
       });
       this.#map.on('sourcedata', event => {
         // MapLibre reports source removal as metadata after deleting getSource's
@@ -199,8 +223,14 @@ export class MapRuntime {
 
   destroy(): void { this.#scope.dispose(); }
 
+  #canRender(): boolean {
+    // Context loss is immediate; its DOM event arrives later. A contribution
+    // finishing in that gap must not initialize an empty style on the lost GPU.
+    return this.#styleReady && !this.#scope.signal.aborted && !this.#map.getCanvas().getContext('webgl2')?.isContextLost();
+  }
+
   #installLayers(): void {
-    if (!this.#styleReady || this.#scope.signal.aborted) return;
+    if (!this.#canRender()) return;
     // Keep terrain visible above plates, including when either layer is refreshed.
     for (const id of [CHART_LAYER_ANCHOR, PLATE_LAYER_ANCHOR, TERRAIN_LAYER_ANCHOR, WEATHER_LAYER_ANCHOR, ROUTE_LINE_ANCHOR]) {
       if (!this.#map.getLayer(id)) this.#map.addLayer({

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { MapLayerHost, type MapLayerModule, type LayerSlot } from '../src/core/map/layer';
+import { createLayerStore } from '../src/core/layers/store';
 
 const map = { getLayer: (id: string) => id === 'present' ? {} : undefined } as unknown as MapLibreMap;
 test('mounts products by slot, updates without remounting, and cleans up in reverse order', () => {
@@ -107,5 +108,27 @@ test('reconciliation does not retry a failed adapter until it has been unloaded'
   host.reconcile([good, bad]);
   assert.equal(mounts, 2);
   assert.equal(unmounts, 2);
+  host.unmount();
+});
+
+test('teardown revokes all subscriptions and commands before cleanup can notify another layer', () => {
+  const input = createLayerStore(0), events: string[] = [];
+  const first: MapLayerModule<void> = { id: 'first', slot: 'charts', mount() {},
+    subscribeInputs: input.subscribe, update() { events.push('update'); },
+    unmount() { events.push('first'); } };
+  const second: MapLayerModule<void> = { id: 'second', slot: 'weather', mount() {}, update() {},
+    unmount() {
+      events.push('second');
+      input.publish(1);
+      host.run('first', () => events.push('command'));
+      host.unmount();
+    } };
+  const host = new MapLayerHost(map, (_id, error) => { throw error; }, () => events.push('repaint'));
+  host.mount([first, second]);
+  host.unmount();
+  assert.deepEqual(events, ['second', 'first']);
+  events.length = 0;
+  host.mount([first]); input.publish(2);
+  assert.deepEqual(events, ['repaint', 'update'], 'remount gets a fresh subscription');
   host.unmount();
 });

@@ -58,7 +58,9 @@ Device Motion API ────────────────────�
   fitting remain explicit commands. Map construction registers resources in a
   core cleanup scope as they are acquired. Failed setup and normal shutdown share
   that scope, releasing pending contributions, camera-save listeners, layers and
-  the map even if another cleanup fails.
+  the map even if another cleanup fails. WebGL loss detaches adapters before the
+  style is saved for restoration; they remount on the same map when its style is
+  ready. See [map contribution lifecycle](layer-plugins.md#map-contribution-lifecycle).
 - A product catalog maps stable IDs to raster/vector/GeoJSON assets and styles.
 - Runtime guards reject malformed catalogs, navigation collections, and weather
   documents at the network boundary.

@@ -138,9 +138,14 @@ export class MapLayerHost {
   hasFailures(): boolean { return this.#failed.size > 0; }
 
   unmount(): void {
-    for (const layer of [...this.#mounted].reverse()) this.#detach(layer);
+    const mounted = this.#mounted.splice(0).reverse();
     this.#requested = [];
     this.#failed.clear();
+    // Cleanup can publish inputs or call back into the host. Revoke every
+    // attachment first so no peer updates or repeated teardown can run.
+    for (const scope of this.#scopes.values()) scope.dispose();
+    this.#scopes.clear();
+    for (const layer of mounted) this.#detach(layer);
   }
 
   #detach(layer: MountableLayer): void {

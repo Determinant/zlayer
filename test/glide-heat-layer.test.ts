@@ -39,7 +39,7 @@ function fixture(t: TestContext, count = 64) {
     vertices: new Float32Array([0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1]) }));
   const render = () => heat.layer.render(gl, { getProjectionData: () => ({ mainMatrix: new Float32Array(16) }) } as unknown as CustomRenderMethodInput);
   t.after(() => { heat.layer.onRemove!(map, gl); globalThis.document = original; });
-  return { heat, tiles, render, document, live, get uploads() { return uploads; }, get repaints() { return repaints; }, get draws() { return draws; },
+  return { heat, tiles, render, document, live, gl, map, get uploads() { return uploads; }, get repaints() { return repaints; }, get draws() { return draws; },
     set uploadCost(ms: number) { uploadCost = ms; }, set fail(value: boolean) { fail = value; }, set lost(value: boolean) { lost = value; } };
 }
 
@@ -59,6 +59,33 @@ test('cold heat uploads progress across bounded frames and warm draws do not req
   assert.equal(f.uploads, 64 * 9); assert.equal(f.repaints, repaints); assert.equal(f.draws - draws, 128);
   assert.equal(f.live.size, 64 * 3);
   f.heat.clear(); assert.equal(f.live.size, 0); assert.deepEqual(f.heat.keys(), []);
+});
+
+for (const stage of ['before', 'program', 'shader', 'compile', 'link'] as const) {
+  test(`context loss ${stage} shader initialization waits for remount without reporting a shader failure`, t => {
+    const f = fixture(t, 1);
+    f.heat.layer.onRemove!(f.map, f.gl);
+    const method = ({ before: 'createProgram', program: 'createProgram', shader: 'createShader',
+      compile: 'getShaderParameter', link: 'getProgramParameter' } as const)[stage];
+    const interrupted = t.mock.method(f.gl, method, () => { f.lost = true; return null; });
+    if (stage === 'before') f.lost = true;
+    assert.doesNotThrow(() => f.heat.layer.onAdd!(f.map, f.gl));
+    assert.equal(interrupted.mock.callCount(), stage === 'before' ? 0 : 1);
+    f.heat.set(f.tiles); f.render();
+    assert.equal(f.uploads, 0); assert.equal(f.heat.failed, false);
+    f.heat.layer.onRemove!(f.map, f.gl);
+    assert.deepEqual(f.heat.keys(), [], 'restoration must request fresh texture bodies');
+    interrupted.mock.restore(); f.lost = false;
+    f.heat.layer.onAdd!(f.map, f.gl); f.heat.set(f.tiles); f.render();
+    assert.equal(f.uploads, 9); assert.equal(f.draws, 1);
+  });
+}
+
+test('shader compilation failure on a healthy context still reaches the layer error boundary', t => {
+  const f = fixture(t, 1);
+  f.heat.layer.onRemove!(f.map, f.gl);
+  t.mock.method(f.gl, 'getShaderParameter', () => false);
+  assert.throws(() => f.heat.layer.onAdd!(f.map, f.gl), /Landing shading shader failed/);
 });
 
 test('slow uploads stop admission after one complete tile, and hiding or context loss stops pending work', t => {

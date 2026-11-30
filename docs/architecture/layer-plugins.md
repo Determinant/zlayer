@@ -622,7 +622,11 @@ the feature's contributions, while retaining its saved choices and assigned tab 
 `MapLayerHost.reconcile` preserves adapter identity, mounts additions in slot order,
 orders their style layers, and detaches removals in reverse order. It isolates
 lifecycle failures while other contributions remain mounted. Reconciliation does
-not retry a failed adapter; disabling/re-enabling its plugin or replacing the map does.
+not retry a failed adapter; a plugin reload, style/map replacement or context
+restoration does.
+Full teardown revokes all attachments and input subscriptions before invoking
+plugin cleanup. Cleanup can publish state or reenter teardown without updating
+another departing layer or releasing it twice.
 
 `workspace/products.ts` collects lazy map contributions from the plugins. Their
 factories construct detached adapters. The runtime calls `loadMapContribution`
@@ -637,6 +641,21 @@ Renderer entries may use MapLibre directly; adapters own their source/layer/imag
 identities and cleanup without an exhaustive proxy API. Attachment cancellation
 must prevent stale asynchronous work from mutating a replacement attachment.
 Style/map replacement rebuilds rendering while retaining feature intent.
+
+On WebGL context loss, a capturing canvas listener detaches adapters before
+MapLibre snapshots and destroys the style. This stops subscriptions and pending
+work and excludes plugin resources from the restoration snapshot, preventing
+duplicate source/layer IDs on remount. Contributions that finish loading while
+the context is lost wait for the restored `style.load` event before mounting on
+the same map. Admission checks WebGL's immediate loss state as well as the
+asynchronously delivered browser event; idle notifications use the same readiness
+check. If loss interrupts initial or restored style loading before MapLibre has
+a snapshot, the runtime reloads the last base-style snapshot, falling back to the
+initial style configuration when none has loaded. This is event-driven recovery
+on the existing map, with no polling, page reload or camera reset.
+Custom shader initialization must also tolerate loss during setup; a failed
+compile or link on a lost context waits for
+restoration, while failures on a healthy context still reach the error boundary.
 
 Map contributions may subscribe to `observeOccupiedRects` alongside the
 `occupiedRects` provider. The workspace owns shell selectors, layout observation

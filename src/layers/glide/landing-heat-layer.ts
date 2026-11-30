@@ -123,10 +123,11 @@ export function createLandingHeatLayer(id: string, onFailureChange: () => void =
     id, type: 'custom', renderingMode: '2d',
     onAdd(target, gl) {
       map = target; context = gl;
+      if (gl.isContextLost()) return;
       const shaders: WebGLShader[] = [];
       const next = gl.createProgram();
-      if (!next) throw new Error('Landing shading program unavailable');
       try {
+        if (!next) throw new Error('Landing shading program unavailable');
         for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]] as const) {
           const shader = gl.createShader(type);
           if (!shader) throw new Error('Landing shading shader unavailable');
@@ -139,7 +140,12 @@ export function createLandingHeatLayer(id: string, onFailureChange: () => void =
         program = next;
         uniforms = { matrix: gl.getUniformLocation(next, 'u_matrix'), rectangle: gl.getUniformLocation(next, 'u_rectangle'),
           level: gl.getUniformLocation(next, 'u_level'), image: gl.getUniformLocation(next, 'u_image') };
-      } catch (error) { gl.deleteProgram(next); throw error; }
+      } catch (error) {
+        gl.deleteProgram(next);
+        // Loss can happen during any allocation or compile, before the browser
+        // delivers webglcontextlost. The workspace remounts after restoration.
+        if (!gl.isContextLost()) throw error;
+      }
       finally { for (const shader of shaders) gl.deleteShader(shader); }
     },
     render(gl, options) {
