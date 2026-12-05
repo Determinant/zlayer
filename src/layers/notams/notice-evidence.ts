@@ -3,6 +3,7 @@ import { fdcBodyForms, noticeIntervalMatches } from './source-text';
 import { equalNotamSchedules, parseNotamSchedule, notamScheduleFits, type WeeklyNotamSchedule } from './schedule';
 import { noticeRepresentation, parseIcaoNotice, parseLocalNotice, icaoContentKey, type IcaoContent, type LocalNotice, type Representation } from './representation';
 import { compareIcaoQualification } from './notice-qualification';
+import { encodingBodySource, utf8BodyWitness } from './notice-encoding';
 
 const bodyContent = (text: string) => noticeRepresentation(text)?.text;
 const numberContent = (value: string) => /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : value;
@@ -138,6 +139,7 @@ export type IcaoEvidence = {
   bodyAnnotation: boolean;
   translationAnnotation: boolean;
   bodyEntityLayer: boolean;
+  bodyUtf8Latin1?: boolean;
 };
 // Retain compact comparison contents, never the national dataset's token graph.
 const icaoCache = new WeakMap<NotamRecord, IcaoEvidence | null>();
@@ -156,15 +158,72 @@ export function bindsIcaoRecord(record: NotamRecord, notice: IcaoContent): boole
     equalNotamSchedules(parseNotamSchedule(notice.schedule), parseNotamSchedule(record.schedule));
 }
 
+/** One original clean body and a complete clean ICAO notice witness a single
+ * UTF-8/Latin-1 difference. Accumulated evidence can qualify sparse observations,
+ * but every supplied body, translation and structured binding still constrains
+ * it. These compact views never replace raw translations or source fields. */
+export function utf8NoticeEvidence(records: readonly NotamRecord[]): { body: string; notices: IcaoContent[] } | undefined {
+  if (!records.length || records.some(record => record.id !== records[0]!.id || record.lifecycle !== 'active' || record.changeType !== 'N')) return;
+  for (const candidate of records) {
+    const witness = utf8BodyWitness(candidate.text);
+    if (!witness) continue;
+    let encodingSeen = false, cleanNotice = false, localEnvelope: string | undefined;
+    const notices: IcaoContent[] = [];
+    const matches = (source: string) => {
+      const match = witness.matches(source);
+      encodingSeen ||= match === 'encoded';
+      return match;
+    };
+    const complete = records.every(record => matches(record.text) && record.translations.every(translation => {
+      if (translation.type === 'OTHER:ICAO') {
+        const parsed = parseIcaoNotice(translation.text);
+        if (!parsed.ok) return false;
+        const { representation: _representation, segments, ...notice } = parsed.value;
+        const match = matches(encodingBodySource(parsed.value));
+        if (segments.length !== 1 || notice.lower || notice.upper || !match) return false;
+        cleanNotice ||= match === 'clean';
+        notices.push({ ...notice, body: witness.body });
+        return true;
+      }
+      if (translation.type !== 'LOCAL_FORMAT') return false;
+      const parsed = parseLocalNotice(translation.text);
+      if (!parsed.ok) return false;
+      const { representation: _representation, segments: _segments, ...notice } = parsed.value;
+      // A native FDC conversion has its own number; it cannot supply the ICAO
+      // identity. Its entire header, location, validity and body still agree.
+      if (notice.office !== 'FDC' || !record.locations.includes(notice.location) ||
+        !noticeIntervalMatches(record, notice) || !matches(encodingBodySource(parsed.value))) return false;
+      const key = JSON.stringify({ ...notice, body: '' });
+      if (localEnvelope !== undefined && key !== localEnvelope) return false;
+      localEnvelope = key; return true;
+    }));
+    if (!complete || !cleanNotice || !encodingSeen) continue;
+    // Missing structured hours may fit a complete D field. This is the existing
+    // omission rule, never permission to choose between supplied schedules.
+    if (!records.every(record => notices.every(notice => {
+      const supplied = parseNotamSchedule(record.schedule), schedule = parseNotamSchedule(notice.schedule);
+      return bindsIcaoIdentityAndInterval(record, notice) && (equalNotamSchedules(supplied, schedule) ||
+        schedule.kind === 'weekly' && notamScheduleFits(supplied, schedule));
+    }))) continue;
+    const schedule = parseNotamSchedule(notices[0]!.schedule);
+    if (!notices.every(notice => equalNotamSchedules(parseNotamSchedule(notice.schedule), schedule))) continue;
+    const contents = notices.map(notice => ({ ...notice, schedule: '' })), key = icaoContentKey(contents[0]!);
+    if (contents.every(notice => icaoContentKey(notice) === key) || compareIcaoQualification(contents))
+      return { body: candidate.text, notices };
+  }
+  return;
+}
+
 /** A complete D field may witness missing structured hours independently of
  * timing evaluation. Bind identity/interval/body first, then check every
  * supplied schedule and every retained rendering against that same witness. */
 export function sharedIcaoSchedule(previous: NotamRecord, next: NotamRecord): WeeklyNotamSchedule | undefined {
   let witness: WeeklyNotamSchedule | undefined;
   const notices: IcaoContent[] = [];
+  const encoding = utf8NoticeEvidence([previous, next]);
   for (const record of [previous, next]) {
     if (record.lifecycle !== 'active' || record.changeType !== 'N') return;
-    const evidence = icaoEvidence(record, 'aixm');
+    const evidence = encoding ?? icaoEvidence(record, 'aixm');
     if (!evidence?.notices.length) return;
     for (const notice of evidence.notices) {
       const schedule = parseNotamSchedule(notice.schedule);
@@ -193,6 +252,13 @@ export function icaoEvidence(record: NotamRecord, textKind: 'rendered' | 'aixm' 
   const cache = textKind === 'aixm' ? aixmIcaoCache : icaoCache;
   if (cache.has(record)) return cache.get(record) ?? undefined;
   cache.set(record, null);
+  const encoding = textKind === 'aixm' ? utf8NoticeEvidence([record]) : undefined;
+  if (encoding) {
+    const evidence: IcaoEvidence = { notices: encoding.notices,
+      recordBound: encoding.notices.every(notice => bindsIcaoRecord(record, notice)),
+      bodyAnnotation: false, translationAnnotation: false, bodyEntityLayer: false, bodyUtf8Latin1: true };
+    cache.set(record, evidence); return evidence;
+  }
   const translations = record.translations.filter(t => t.type === 'OTHER:ICAO');
   if (!translations.length) return;
   const view = noticeRepresentation(record.text);

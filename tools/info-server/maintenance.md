@@ -166,12 +166,15 @@ These proof labels concern representation reconciliation, not certification that
 all facts within a source notice are correct.
 
 Revision decisions additionally report `source-year-omission` for a supplied
-numbering year backed by complete matching notice evidence, and
+numbering year backed by complete matching notice evidence,
+`source-change-type-omission` for a supplied NOTAMN type backed by that revision's
+complete notice identity witness, and
 `complementary-association-scopes` for a station/FIR relationship established by
 either complete native evidence or a complete ICAO identity and field-role witness.
-Records retain the actual year spellings in `sourceYears` and original association
+Records retain the actual year spellings in `sourceYears`, type spellings in
+`sourceChangeTypes`, and original association
 sets in `sourceIcaoLocations`; the latter establishes source lookup membership,
-not airport aliases. Both rules run during collection and authenticated restore,
+not airport aliases. These rules run during collection and authenticated restore,
 with no source requests or clock/admission changes. The release replay reports
 their proofs and resulting query/health changes through its existing review gate.
 The `fdc-continuation` text proof identifies the qualified ODP repeated-footer/

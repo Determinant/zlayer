@@ -65,7 +65,7 @@ function contentDifferences(previous: NotamRecord, next: NotamRecord, text: Noti
 
 /** Decisions describe content evidence only; source ordering and cancellation
  * precedence remain owned by the collection/lifecycle path. */
-type ContentEvidence = 'source-year-omission' | 'complementary-association-scopes' | 'location-set-equivalence' | 'validity-time-equivalence';
+type ContentEvidence = 'source-year-omission' | 'source-change-type-omission' | 'complementary-association-scopes' | 'location-set-equivalence' | 'validity-time-equivalence';
 export type NotamContentComparison = {
   outcome: 'equivalent' | 'compatible-evidence' | 'contradictory' | 'unproven';
   fields: ReturnType<typeof contentDifferences>; text: NoticeComparison;
@@ -91,7 +91,7 @@ export function evaluateNotamContent(previous: NotamRecord, next: NotamRecord,
     { ...before, icaoLocations: scopes }, { ...after, icaoLocations: scopes }, beforeSchedule, afterSchedule);
   const cancellationConflicts = notamCancellationConflicts(before, after);
   const text = suppliedText ?? compareNoticeText(before, after);
-  const fields = contentDifferences(before, after, text, !!scopes, schedule, cancellationConflicts);
+  const fields = [...new Set([...contentDifferences(before, after, text, !!scopes, schedule, cancellationConflicts), ...identity.fields])];
   const evidence: ContentEvidence[] = [...proofs];
   if (scopes) evidence.push('complementary-association-scopes');
   if ((['locations', 'icaoLocations'] as const).some(field => !isDeepStrictEqual(before[field], after[field]) &&

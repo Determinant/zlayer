@@ -1,0 +1,110 @@
+{
+  "capturedAt": "2026-11-30T21:27:46.950688+00:00",
+  "source": "Production retained airport-query issues; no new FAA collection requested.",
+  "queries": [
+    "faaId=RDM&icaoId=KRDM"
+  ],
+  "issues": [
+    {
+      "id": "1796054820276363",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796055058205,
+        "lastSeenAt": 1796055688462,
+        "kinds": [
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "RDM"
+      ],
+      "icaoLocations": [
+        "KRDM"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "1796054820276363",
+          "sourceId": "NMS_ID_1796054820276363",
+          "classification": "INTL",
+          "number": "0985",
+          "series": "A",
+          "year": "",
+          "locations": [
+            "RDM"
+          ],
+          "icaoLocations": [
+            "KRDM"
+          ],
+          "accountability": "KRDM",
+          "issuedAt": 1796054820000,
+          "updatedAt": 1796054820000,
+          "sourceUpdatedAt": "2026-11-30T16:07:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796054760000,
+          "endsAt": 1815436500000,
+          "effectiveStart": "202611301606",
+          "effectiveEnd": "202707122355",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "IAP ROBERTS FLD/REDMOND MUNI, REDMOND, OR. RNAV (GPS) Y RWY 5, AMDT 3A... LPV DA 3437 HAT 362, VIS 1 ALL CATS. LNAV/VNAV DA 3609/HAT 534, VIS 1 ½ ALL CATS. LNAV MDA 3620/HAT 545 ALL CATS.CIRLCING CATS A/B/C MDA 3660/HAA 578. VDP 1.52NM TO RWY 5. TEMPORARY CRANE 3173 MSL, 872FT NW OF RWY 5 (2025-ANM-3180-NRA). TEMPORARY CRANE 3242 MSL 1029FT NORTH OF RWY 5 (2025-ANM-3983-NRA). TEMPORARY CRANE 3309 MSL 850FT N OF RWY 5 (2025-ANM-3909-NRA).",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0006 RDM IAP ROBERTS FLD/REDMOND MUNI, REDMOND, OR. RNAV (GPS) Y RWY 5, AMDT 3A... LPV DA 3437 HAT 362, VIS 1 ALL CATS. LNAV/VNAV DA 3609/HAT 534, VIS 1 ½ ALL CATS. LNAV MDA 3620/HAT 545 ALL CATS.CIRLCING CATS A/B/C MDA 3660/HAA 578. VDP 1.52NM TO RWY 5. TEMPORARY CRANE 3173 MSL, 872FT NW OF RWY 5 (2025-ANM-3180-NRA). TEMPORARY CRANE 3242 MSL 1029FT NORTH OF RWY 5 (2025-ANM-3983-NRA). TEMPORARY CRANE 3309 MSL 850FT N OF RWY 5 (2025-ANM-3909-NRA). 2611301606-2707122355EST"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A0985/26 NOTAMN Q) KZSE/QPICH/I/NBO/A/000/999/4415N12108W005 A) KRDM B) 2611301606 C) 2707122355 E) IAP ROBERTS FLD/REDMOND MUNI, REDMOND, OR. RNAV (GPS) Y RWY 5, AMDT 3A... LPV DA 3437 HAT 362, VIS 1 ALL CATS. LNAV/VNAV DA 3609/HAT 534, VIS 1 ½ ALL CATS. LNAV MDA 3620/HAT 545 ALL CATS.CIRLCING CATS A/B/C MDA 3660/HAA 578. VDP 1.52NM TO RWY 5. TEMPORARY CRANE 3173 MSL, 872FT NW OF RWY 5 (2025-ANM-3180-NRA). TEMPORARY CRANE 3242 MSL 1029FT NORTH OF RWY 5 (2025-ANM-3983-NRA). TEMPORARY CRANE 3309 MSL 850FT N OF RWY 5 (2025-ANM-3909-NRA)."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "aaf8f7821416297b3e5c386213b199f469a5430dadf69282ebbc928f7a5ba0b5"
+        },
+        {
+          "id": "1796054820276363",
+          "sourceId": "NMS_ID_1796054820276363",
+          "classification": "INTL",
+          "number": "985",
+          "series": "A",
+          "year": "2026",
+          "locations": [
+            "RDM"
+          ],
+          "icaoLocations": [
+            "KRDM"
+          ],
+          "accountability": "KRDM",
+          "issuedAt": 1796054820000,
+          "updatedAt": 1796054820000,
+          "sourceUpdatedAt": "2026-11-30T16:07:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796054760000,
+          "endsAt": 1815436500000,
+          "effectiveStart": "202611301606",
+          "effectiveEnd": "202707122355",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "IAP ROBERTS FLD/REDMOND MUNI, REDMOND, OR. RNAV (GPS) Y RWY 5, AMDT 3A... LPV DA 3437 HAT 362, VIS 1 ALL CATS. LNAV/VNAV DA 3609/HAT 534, VIS 1 Â½ ALL CATS. LNAV MDA 3620/HAT 545 ALL CATS.CIRLCING CATS A/B/C MDA 3660/HAA 578. VDP 1.52NM TO RWY 5. TEMPORARY CRANE 3173 MSL, 872FT NW OF RWY 5 (2025-ANM-3180-NRA). TEMPORARY CRANE 3242 MSL 1029FT NORTH OF RWY 5 (2025-ANM-3983-NRA). TEMPORARY CRANE 3309 MSL 850FT N OF RWY 5 (2025-ANM-3909-NRA).",
+          "translations": [
+            {
+              "type": "OTHER:ICAO",
+              "text": "<pre>\nA0985/26 NOTAMN\nQ) KZSE/QPICH/I/NBO/A/000/999/4415N12108W005\nA) KRDM\nB) 2611301606\nC) 2707122355\nE) IAP ROBERTS FLD/REDMOND MUNI, REDMOND, OR. RNAV (GPS) Y RWY 5, AMDT 3A... LPV DA 3437 HAT 362, VIS 1 ALL CATS. LNAV/VNAV DA 3609/HAT 534, VIS 1 Â½ ALL CATS. LNAV MDA 3620/HAT 545 ALL CATS.CIRLCING CATS A/B/C MDA 3660/HAA 578. VDP 1.52NM TO RWY 5. TEMPORARY CRANE 3173 MSL, 872FT NW OF RWY 5 (2025-ANM-3180-NRA). TEMPORARY CRANE 3242 MSL 1029FT NORTH OF RWY 5 (2025-ANM-3983-NRA). TEMPORARY CRANE 3309 MSL 850FT N OF RWY 5 (2025-ANM-3909-NRA).\n</pre>"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "acc879b33dad8d1e11f06f6f62a32b9d9b5b9555b6dd65bb251330b1f6acfec5"
+        }
+      ]
+    }
+  ]
+}

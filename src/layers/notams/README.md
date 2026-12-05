@@ -1171,6 +1171,14 @@ correct synchronized clock. Excess scheduler ticks never accumulate work.
    revisions follow the usual ordering. Envelope, source-ID,
    record-bound and lifecycle validation always precede reconciliation.
 
+   A missing structured change type can compose with a missing numbering year
+   through the [identity omission policy](source-comparison.md#change-type-omissions).
+   Only a supplied `N` backed by complete notice evidence qualifies; the result
+   retains both source type spellings. Explicit type/reference/header conflicts,
+   replacement/cancellation type omissions and incomplete proof stay unresolved.
+   Authenticated restore uses the same rule without advancing source clocks or
+   admission history.
+
    Active records retain stricter content checks. At equal ordering, the
    demonstrated `NMS_ID_` alias and equivalent
    update-time fractional-zero spellings do not make a conflict. Decimal notice
@@ -1228,6 +1236,12 @@ correct synchronized clock. Excess scheduler ticks never accumulate work.
    whole/multipart ICAO envelopes account for every retained translation and the
    entire primary body, including qualified full-body repetitions and F)/G) limits.
    Compact markers and one entity layer are handled without rewriting source text.
+
+   Shared evidence uses `notice-encoding.ts` to prove a single UTF-8/Latin-1 body
+   discrepancy against a retained clean primary body and complete bound ICAO
+   notices. Sparse replay and metadata checks reuse that evidence; every raw
+   translation survives. Its [comparison contract](source-comparison.md#witnessed-utf-8-body-encoding)
+   defines the supported character/envelope scope and rejection boundaries.
 
    Equal complete envelopes can establish representation equality even when they
    share inconsistent structured metadata; that does not resolve the inconsistency.

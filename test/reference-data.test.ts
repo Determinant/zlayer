@@ -46,7 +46,9 @@ for (const cached of [false, true]) {
     const { stored, cache } = cacheFixture(t);
     const resource = layer('airports', `hash-once-${cached}`);
     const text = JSON.stringify(source), digest = jsonIdentity(source), bytes = new TextEncoder().encode(text);
-    if (cached) stored.set(resource.url, new Response(text));
+    // String-backed responses may encode lazily when consumed. Keep that
+    // transport work outside the counter for the application's JSON hashing.
+    if (cached) stored.set(resource.url, new Response(bytes));
     t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
     const parse = t.mock.method(Response.prototype, 'json');
     const match = t.mock.method(cache, 'match');

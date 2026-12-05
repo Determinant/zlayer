@@ -14,6 +14,7 @@ export const notamFieldRules = {
   classification: 'exact', number: 'number', series: 'exact', year: 'exact',
   locations: 'locations', icaoLocations: 'icao-locations', accountability: 'exact',
   icaoLocationVariants: 'query-projection', sourceIcaoLocations: 'retained-evidence', sourceYears: 'retained-evidence',
+  sourceChangeTypes: 'retained-evidence',
   issuedAt: 'publication-metadata', updatedAt: 'exact', sourceUpdatedAt: 'source-order', canceledAt: 'exact',
   referred: 'reference', startsAt: 'exact', endsAt: 'exact', endKind: 'end-kind',
   effectiveStart: 'start-time', effectiveEnd: 'end-time', schedule: 'schedule',

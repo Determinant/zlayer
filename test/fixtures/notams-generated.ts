@@ -51,6 +51,7 @@ export function* generatedNotams() {
         : value.replaceAll(' ', '\r\n  ');
       const alternate = changeGeneratedNotam(full, {
         icaoLocations: [station], number: number.padStart(5, '0'), year: random(2) ? '' : full.year,
+        changeType: random(2) ? '' : full.changeType,
         schedule: random(2) ? '' : schedule, sequence: 1 + random(4), correction: random(3),
         effectiveStart: new Date(full.startsAt!).toISOString(),
         effectiveEnd: full.endsAt === null ? 'PERM' : new Date(full.endsAt).toISOString(),

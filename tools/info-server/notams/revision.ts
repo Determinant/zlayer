@@ -22,6 +22,12 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
   // No lifecycle shortcut may erase a disagreement about which notice this is.
   if (identity.fields.length || notamCancellationConflicts(identity.before, identity.after).length) return { kind: 'unresolved', reason: 'revision-conflict',
     conflicts: [{ previous, next, comparison: compareNotamContent(previous, next) }] };
+  const year = identity.before.year, changeType = identity.before.changeType;
+  const years = [...new Set([previous, next].flatMap(record => record.sourceYears ?? [record.year]))].sort();
+  const sourceYears = years.length > 1 ? years : undefined;
+  const types = [...new Set([previous, next].flatMap(record => record.sourceChangeTypes ?? [record.changeType]))].sort();
+  const sourceChangeTypes = types.length > 1 ? types : undefined;
+  const identityFacts = { year, changeType, ...(sourceYears ? { sourceYears } : {}), ...(sourceChangeTypes ? { sourceChangeTypes } : {}) };
   const inactive = (selected: NotamRecord, proof: RevisionProof): NotamRevisionDecision => {
     // Preserve a complete cancellation's primary E-text and its binding fields.
     // Replacing it with a brief header can lose the independent body witness
@@ -29,9 +35,6 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
     if (selected.lifecycle === 'cancellation') selected = [selected, previous, next].find(record =>
       notamCancellationExpiresAt(record) === notamCancellationExpiresAt(selected) &&
       notamCancellationIdentity(record).witness) ?? selected;
-    const year = identity.before.year;
-    const years = [...new Set([previous, next].flatMap(record => record.sourceYears ?? [record.year]))].sort();
-    const sourceYears = years.length > 1 ? years : undefined;
     // Keep cancellation identity evidence through sparse repeats and restarts.
     // Otherwise choosing a terse rendering could erase a supplied reference.
     const referred = selected.lifecycle === 'cancellation' ? previous.referred ?? next.referred : selected.referred;
@@ -40,9 +43,10 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
     const text = selected.lifecycle === 'cancellation' && !notamCancellationIdentity(selected).witness && !notamCancellationIdentity(selected).primaryHeader
       ? [previous, next].find(r => notamCancellationIdentity(r).primaryHeader)?.text ?? selected.text : selected.text;
     const { revision: _revision, ...facts } = selected;
-    const record = selected.year === year && isDeepStrictEqual(selected.sourceYears, sourceYears) &&
+    const record = selected.year === year && selected.changeType === changeType && isDeepStrictEqual(selected.sourceYears, sourceYears) &&
+      isDeepStrictEqual(selected.sourceChangeTypes, sourceChangeTypes) &&
       selected.text === text && isDeepStrictEqual(selected.referred, referred) && isDeepStrictEqual(selected.translations, translations) ? selected
-      : recordWithRevision({ ...facts, year, text, referred, translations, ...(sourceYears ? { sourceYears } : {}) });
+      : recordWithRevision({ ...facts, ...identityFacts, text, referred, translations });
     if (!isNotamRecord(record)) return { kind: 'unresolved', reason: 'representation-limit', conflicts: [] };
     return { kind: 'resolved', record, proofs: [proof, ...identity.proofs] };
   };
@@ -74,10 +78,7 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
   const issued = [previous.issuedAt, next.issuedAt].filter((time): time is number => time !== null);
   const issuedAt = issued.length ? Math.min(...issued) : null;
   const text = comparison.text.body!, referred = previous.referred ?? next.referred;
-  const year = identity.before.year;
   const icaoLocations = scopes ?? (previous.icaoLocations.length ? previous.icaoLocations : next.icaoLocations);
-  const years = [...new Set([previous, next].flatMap(record => record.sourceYears ?? [record.year]))].sort();
-  const sourceYears = years.length > 1 ? years : undefined;
   const associationSets = [...new Map([previous, next].flatMap(record => record.sourceIcaoLocations ?? [record.icaoLocations])
     .map(set => [[...set].sort().join(','), set])).values()].sort((a, b) => a.join(',').localeCompare(b.join(',')));
   const sourceIcaoLocations = scopes ? associationSets : previous.sourceIcaoLocations ?? next.sourceIcaoLocations;
@@ -95,12 +96,13 @@ function mergeSameNotamRevision(previous: NotamRecord, next: NotamRecord): Notam
   const resolved = (record: NotamRecord): NotamRevisionDecision => ({ kind: 'resolved', record,
     proofs: [comparison.text.proof!, ...comparison.evidence] });
   if (!added.length && issuedAt === previous.issuedAt && text === previous.text && referred === previous.referred && year === previous.year &&
+    changeType === previous.changeType && isDeepStrictEqual(sourceChangeTypes, previous.sourceChangeTypes) &&
     isDeepStrictEqual(icaoLocations, previous.icaoLocations) && endKind === previous.endKind && schedule === previous.schedule &&
     sequence === previous.sequence && correction === previous.correction && isDeepStrictEqual(sourceCounters, previous.sourceCounters) &&
     isDeepStrictEqual(sourceYears, previous.sourceYears) && isDeepStrictEqual(sourceIcaoLocations, previous.sourceIcaoLocations)) return resolved(previous);
   const { revision: _revision, ...facts } = previous;
-  const merged = recordWithRevision({ ...facts, issuedAt, text, referred, year, icaoLocations, endKind, schedule: schedule!, translations,
-    ...(sourceYears ? { sourceYears } : {}), ...(sourceIcaoLocations ? { sourceIcaoLocations } : {}),
+  const merged = recordWithRevision({ ...facts, ...identityFacts, issuedAt, text, referred, icaoLocations, endKind, schedule: schedule!, translations,
+    ...(sourceIcaoLocations ? { sourceIcaoLocations } : {}),
     sequence, correction, ...(sourceCounters ? { sourceCounters } : {}) });
   if (!isNotamRecord(merged)) return { kind: 'unresolved', reason: 'representation-limit', conflicts: [] };
   return resolved(merged);

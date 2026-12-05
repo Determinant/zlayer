@@ -1,0 +1,418 @@
+{
+  "capturedAt": "2026-12-02T06:15:56.766903+00:00",
+  "source": "Production retained airport-query issues; no new FAA collection requested.",
+  "queries": [
+    "icaoId=KSUS",
+    "icaoId=KCPS",
+    "icaoId=KSTL",
+    "icaoId=KBLV"
+  ],
+  "checkedAt": 1796192095936,
+  "generation": "cfa7e025f97647753c47a8c2b19004f90d03ec8d753818c5b880b91b197220e2",
+  "issues": [
+    {
+      "id": "2520758530145255",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796158553410,
+        "lastSeenAt": 1796187157807,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "SUS"
+      ],
+      "icaoLocations": [
+        "KSUS"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "2520758530145255",
+          "sourceId": "NMS_ID_2520758530145255",
+          "classification": "FDC",
+          "number": "0278",
+          "series": "",
+          "year": "",
+          "locations": [
+            "SUS"
+          ],
+          "icaoLocations": [
+            "KSUS"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100EST",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "SPIRIT OF ST LOUIS, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0278 SUS SID SPIRIT OF ST LOUIS, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "5802723072fe17ebf19c79a9b477d1c2cb233a36b1fdbec7b43125cf41a5d3a7"
+        },
+        {
+          "id": "2520758530145255",
+          "sourceId": "NMS_ID_2520758530145255",
+          "classification": "FDC",
+          "number": "278",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "SUS"
+          ],
+          "icaoLocations": [
+            "KSUS"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "",
+          "lifecycle": "active",
+          "text": "SID SPIRIT OF ST LOUIS, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0278 SUS SID SPIRIT OF ST LOUIS, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "d15d722bb40144db5197a161dd2db806eba59925f51368e6c1e37400ec06e439"
+        }
+      ]
+    },
+    {
+      "id": "4288310436839692",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796158553410,
+        "lastSeenAt": 1796187157807,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "CPS"
+      ],
+      "icaoLocations": [
+        "KCPS"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "4288310436839692",
+          "sourceId": "NMS_ID_4288310436839692",
+          "classification": "FDC",
+          "number": "0274",
+          "series": "",
+          "year": "",
+          "locations": [
+            "CPS"
+          ],
+          "icaoLocations": [
+            "KCPS"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100EST",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "ST LOUIS DOWNTOWN, CAHOKIA/ST LOUIS, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0274 CPS SID ST LOUIS DOWNTOWN, CAHOKIA/ST LOUIS, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A1594/26 NOTAMN Q) KZKC/QPDCH/I/NBO/A/000/999/3834N09009W005 A) KCPS B) 2612021400 C) 2612022100 E) SID ST LOUIS DOWNTOWN, CAHOKIA/ST LOUIS, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "56d2e725a095554a0800a9ed4b0b4e330f07490c94aea1b30051c147ed44fb02"
+        },
+        {
+          "id": "4288310436839692",
+          "sourceId": "NMS_ID_4288310436839692",
+          "classification": "FDC",
+          "number": "274",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "CPS"
+          ],
+          "icaoLocations": [
+            "KCPS"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "",
+          "lifecycle": "active",
+          "text": "SID ST LOUIS DOWNTOWN, CAHOKIA/ST LOUIS, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0274 CPS SID ST LOUIS DOWNTOWN, CAHOKIA/ST LOUIS, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "a6d14d0e932a013d48e5b1cf02de811d7f9418dd6029487423c301faf220d639"
+        }
+      ]
+    },
+    {
+      "id": "6149018435755092",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796158553410,
+        "lastSeenAt": 1796187157807,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "STL"
+      ],
+      "icaoLocations": [
+        "KSTL"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "6149018435755092",
+          "sourceId": "NMS_ID_6149018435755092",
+          "classification": "FDC",
+          "number": "0276",
+          "series": "",
+          "year": "",
+          "locations": [
+            "STL"
+          ],
+          "icaoLocations": [
+            "KSTL"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100EST",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "ST LOUIS LAMBERT INTL, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0276 STL SID ST LOUIS LAMBERT INTL, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A7390/26 NOTAMN Q) KZKC/QPDCH/I/NBO/A/000/999/3844N09022W005 A) KSTL B) 2612021400 C) 2612022100 E) SID ST LOUIS LAMBERT INTL, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "2e054fa7e64137e5310755594b8135ef819222dd9a52639a7c65180e7f0b11ca"
+        },
+        {
+          "id": "6149018435755092",
+          "sourceId": "NMS_ID_6149018435755092",
+          "classification": "FDC",
+          "number": "276",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "STL"
+          ],
+          "icaoLocations": [
+            "KSTL"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "",
+          "lifecycle": "active",
+          "text": "SID ST LOUIS LAMBERT INTL, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0276 STL SID ST LOUIS LAMBERT INTL, ST LOUIS, MO. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "3776c08a1743299b7c9e6dd3f2d32cfc5afaa95681cbe14b2b0c51268ebd0a34"
+        }
+      ]
+    },
+    {
+      "id": "7602023332507394",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796158553410,
+        "lastSeenAt": 1796187157807,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "BLV"
+      ],
+      "icaoLocations": [
+        "KBLV"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "7602023332507394",
+          "sourceId": "NMS_ID_7602023332507394",
+          "classification": "FDC",
+          "number": "0272",
+          "series": "",
+          "year": "",
+          "locations": [
+            "BLV"
+          ],
+          "icaoLocations": [
+            "KBLV"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100EST",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "SCOTT AFB/MIDAMERICA ST LOUIS, BELLEVILLE, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0272 BLV SID SCOTT AFB/MIDAMERICA ST LOUIS, BELLEVILLE, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A1326/26 NOTAMN Q) KZKC/QPDCH/I/NBO/A/000/999/3832N08950W005 A) KBLV B) 2612021400 C) 2612022100 E) SID SCOTT AFB/MIDAMERICA ST LOUIS, BELLEVILLE, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "4ca3da893bf9c36e5c4f498c7923ab6ebd0b0ea1a5d99dcbf8a6984441ce35fe"
+        },
+        {
+          "id": "7602023332507394",
+          "sourceId": "NMS_ID_7602023332507394",
+          "classification": "FDC",
+          "number": "272",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "BLV"
+          ],
+          "icaoLocations": [
+            "KBLV"
+          ],
+          "accountability": "FDC",
+          "issuedAt": 1796158260000,
+          "updatedAt": 1796158260000,
+          "sourceUpdatedAt": "2026-12-01T20:51:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796220000000,
+          "endsAt": 1796245200000,
+          "effectiveStart": "202612021400",
+          "effectiveEnd": "202612022100",
+          "endKind": "estimated",
+          "schedule": "",
+          "changeType": "",
+          "lifecycle": "active",
+          "text": "SID SCOTT AFB/MIDAMERICA ST LOUIS, BELLEVILLE, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!FDC 6/0272 BLV SID SCOTT AFB/MIDAMERICA ST LOUIS, BELLEVILLE, IL. GATEWAY ONE DEPARTURE... ROSEWOOD TRANSITION NA EXCEPT FOR ACFT EQUIPPED WITH SUITABLE RNAV SYSTEM WITH GPS, ROD VORTAC OUT OF SERVICE. 2612021400-2612022100EST"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "a8720994895c57cdea6b39f4677b14c9ff5840e7ca181a14d49013e34840c322"
+        }
+      ]
+    }
+  ]
+}

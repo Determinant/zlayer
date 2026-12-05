@@ -384,9 +384,10 @@ const profiles = [changed(active, { year: '2026' }), record(departureNotice()), 
   ...schedules.issues.map(issue => record(issue.variants[0]))];
 for (const profile of profiles) test(`representation/lifecycle composition matrix: ${profile.classification} ${profile.locations[0]}`, () => {
   const base = changed(profile, { locations: [...profile.locations, 'ZZX'], icaoLocations: [...profile.icaoLocations, 'KZZX'] });
-  for (let mask = 0; mask < 256; mask++) {
+  for (let mask = 0; mask < 512; mask++) {
     const variant = changed(base, {
       year: mask & 1 ? '' : base.year,
+      changeType: mask & 256 ? '' : base.changeType,
       number: mask & 2 ? base.number.padStart(5, '0') : base.number,
       ...(mask & 4 ? { sequence: base.sequence + 1, correction: base.correction + 2 } : {}),
       locations: mask & 64 ? [...base.locations].reverse() : base.locations,

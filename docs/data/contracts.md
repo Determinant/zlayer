@@ -486,14 +486,22 @@ Optional `NotamRecord.sourceYears` retains exactly the two actual numbering-year
 spellings after a qualified omission: an empty string and the supplied four-digit
 `year`. This identity evidence can survive an original-ID cancellation and sparse
 repeats at the same precise source revision; it grants no operational-content or
-lifecycle authority by itself. Optional `sourceIcaoLocations` retains two distinct original singleton
+lifecycle authority by itself. Optional `NotamRecord.sourceChangeTypes` similarly
+retains exactly `''` and `'N'` after a witnessed change-type omission; the scalar
+`changeType` must be `'N'`. The guard rejects other values, duplicates and extra
+members. This additive field preserves raw type provenance through replay and
+original-ID cancellation without changing snapshot or generation versions. Older
+records omit it. The [change-type omission policy](../../src/layers/notams/source-comparison.md#change-type-omissions)
+defines the required notice witness and rejection boundaries.
+
+Optional `sourceIcaoLocations` retains two distinct original singleton
 association sets when complete native/ICAO evidence establishes complementary
 station and FIR or explicitly rendered airport lookup scopes. `icaoLocations` is
 then their union; the codes are source query memberships, not aliases for one
 physical airport. This field and
 the disputed-association projection `icaoLocationVariants` are mutually exclusive.
 The [source comparison rules](../../src/layers/notams/source-comparison.md#field-and-transformation-rules)
-define evidence, profile and rejection boundaries for both additive fields.
+define evidence, profile and rejection boundaries for these additive fields.
 Raw translations, including distinct whitespace spellings, survive merging;
 the eight-translation bound remains enforced as an unresolved representation limit.
 

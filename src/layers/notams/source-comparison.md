@@ -47,10 +47,10 @@ text by format or a numerical confidence score.
 | --- | --- | --- |
 | 1. Establish identity and completeness | Match the canonical NMS source ID; validate the envelope and lifecycle; require all parts and retained variants for a content proof. Notice number, airport or similar prose alone cannot link two source IDs. | Implemented, including bounded/truncated evidence handling. |
 | 2. Apply a qualified source revision | A later NMS source update supersedes the prior revision for that ID. Retrieval time, issue time and unqualified AIXM counters do not establish that relationship. | Implemented using update time through nanoseconds. Equal-time observations remain subject to content/lifecycle comparison; counter differences cannot select a winner. A separate publisher-correction message workflow is not implemented. |
-| 3. Establish notice identity, then apply lifecycle evidence | All supplied classification, number, series, year and change-type values must agree through the shared identity rules. At equal ordering, a qualified original-ID cancellation timestamp takes precedence over omission of that optional timestamp. A replacement/cancellation notice's textual reference alone does not authorize deleting another NMS ID. | `identity.ts` owns precise source ordering, identity/year evidence and the cancellation predicate; `revision.ts` applies lifecycle authority only after identity agrees, including for duplicate inactive observations. |
+| 3. Establish notice identity, then apply lifecycle evidence | All supplied classification, number, series, year and change-type values must agree through the shared identity rules. At equal ordering, a qualified original-ID cancellation timestamp takes precedence over omission of that optional timestamp. A replacement/cancellation notice's textual reference alone does not authorize deleting another NMS ID. | `identity.ts` owns precise source ordering, identity omission evidence and the cancellation predicate; `revision.ts` applies lifecycle authority only after identity agrees, including for duplicate inactive observations. |
 | 4. Prefer a demonstrated native witness over its conversion | When DOMESTIC/FDC variants establish the same complete, record-bound native notice, use that witness to reconcile auxiliary conversion differences. A local rendering may omit only the terminal validity interval under the complete-witness rule below. A `LOCAL_FORMAT` or `OTHER:ICAO` label alone supplies no authority; an INTL translation is not automatically inferior to structured XML. | Implemented for the documented native-notice grammars; all structured operational fields still undergo comparison. |
 | 5. Resolve a qualified coding discrepancy | Use a complete operational statement to establish a dependent coding value only through a named, bounded rule. Require record-bound envelopes and agreement on all unaffected fields. | Implemented for the four closure subjects, QXXXX replacement and supplied purpose-upgrade chain below. Other code/qualifier corrections are not implemented. |
-| 6. Supplement a demonstrated omission | A supplied numbering year, optional association, reference, translation or schedule may supplement an absent value only under that field's qualified compatibility rule. Identity/year proof is also available before lifecycle decisions. Two supplied, different values are not an omission. | Implemented for the documented field cases below; there is no generic nonempty-field-wins merge. |
+| 6. Supplement a demonstrated omission | A supplied numbering year, NOTAMN change type, optional association, reference, translation or schedule may supplement an absent value only under that field's qualified compatibility rule. Identity omission proof is also available before lifecycle decisions. Two supplied, different values are not an omission. | Implemented for the documented field cases below; there is no generic nonempty-field-wins merge. |
 | 7. Reconcile equivalent representations | Compare complete meanings using the supported lexical, schedule, multipart and distribution-annotation rules. Select a retained original for presentation only after equivalence is established. | Implemented; distinct qualified raw translations remain retained. Shorter text is a presentation choice, never evidence of truth. |
 | 8. Contain the remaining disagreement | If only auxiliary airport associations disagree, publish the agreed filing scope and retain the disputed alternatives. Otherwise retain the bounded issue and report `contradictory` or `unproven`; independent records continue advancing. | Implemented. A sparse repeat at the same revision cannot erase retained contradictory evidence. |
 
@@ -332,7 +332,8 @@ EST witness; the encoding rule cannot select an expiry or refresh source clocks.
 
 `source-year-omission` admits an empty structured year paired with one supplied
 four-digit year at the same precise NMS revision, after all other supplied notice
-identity fields agree. Identity evidence is reusable across representations and
+identity fields agree, including a separately qualified [change-type omission](#change-type-omissions).
+Identity evidence is reusable across representations and
 lifecycle transitions. At least one observation must supply a complete native
 DOMESTIC/FDC notice or complete ICAO evidence bound to that identity and interval
 after applying the supplied year to a comparison view. Each supplied schedule
@@ -394,8 +395,8 @@ The result retains the supplied year and both actual spellings in `sourceYears`
 remains valid for the same ID, precise revision and notice identity through sparse
 repeats and terse cancellation updates; content and lifecycle retain their own
 checks. It cannot cross a revision or clear a third populated-year disagreement,
-including across batch partitions, rebasing and authenticated restore. No new
-persisted field or generation format is needed.
+including across batch partitions, rebasing and authenticated restore. The optional
+provenance field requires no generation-format version change.
 
 The [October 18 DWH pair](../../../test/fixtures/notams-cancellation-2026-10-18.json)
 shows why identity proof precedes lifecycle: one representation omits the year and
@@ -404,6 +405,58 @@ time and complete notice. The earlier active-only year rule and exact-year
 cancellation guard handled their separate cases but failed in combination.
 The composition matrix also covers sparse/terse events and missing years combined
 with schedules, counters, padding and lookup scopes.
+
+### Change-type omissions
+
+`source-change-type-omission` admits an empty structured type paired with a supplied
+`N` at the same source ID and precise NMS revision. A complete native DOMESTIC/FDC
+notice or complete record-bound ICAO notice must establish the supplied identity,
+body and interval; every supplied schedule must fit its ICAO identity witness.
+A native envelope does not spell N/R/C. Its complete binding confirms the `N`
+supplied by that source revision, rather than manufacturing a type from the text
+or from `lifecycle: active`. This is an explicit project omission policy supported
+by retained NMS evidence, not a claim that the FAA schema defaults an absent type.
+
+The [December 2 capture](../../../test/fixtures/notams-change-type-2026-12-02.json)
+contains four FDC departure notices with identical full native renderings. One
+observation omits the year and supplies `N`; the other supplies the year and omits
+the type. The bodies also differ by the native `SID` keyword. Identity comparison
+proposes only the values supplied by those observations and validates the year and
+type evidence together, before committing either comparison view. The existing
+native-body proof then handles the keyword. Applying the year and type rules
+independently in a fixed order would leave this complementary evidence unresolved.
+
+Both omitted types remain omitted. Two different supplied types, malformed or
+different supplied years, another identity disagreement, missing notice evidence,
+and omissions of `R` or `C` remain unresolved. This rule grants no replacement or
+NOTAMC authority. A supplied reference or a leading ICAO replacement/cancellation
+header contradicts a supplied `N`, including when the header is incomplete. This
+constraint runs before inactive merging as well as after omission recovery, so
+batching cannot discard a contrary active rendering before a later omission arrives.
+An explicit, qualified original-ID cancellation retains its existing presentation
+exception: its tombstone can render as NOTAMC and carry a reference while its
+original structured type remains `N`. The event grants cancellation authority,
+not an omitted-type proof; complete notice or retained type evidence is still
+required, and a conflicting supplied structured type cannot be waived.
+Words inside operational prose are not treated as leading headers. Unrecognized
+lifecycle and invalid or older original-ID cancellation events cannot qualify a
+type omission. A cancellation timestamp alone can witness the existing year rule,
+but cannot establish an omitted type.
+
+Resolved records keep the supplied `changeType: N` and both actual spellings in
+optional `sourceChangeTypes: ['', 'N']`. This authenticated identity evidence can
+survive sparse repeats and terse original-ID cancellations at the same revision;
+it does not cross a newer source revision or override a contradictory third type,
+reference or header. Lifecycle and all operational fields retain their own checks.
+Raw translations remain retained through active merging. No source requests,
+freshness changes or admission changes accompany collection replay or restore.
+
+`test/notams-change-type.test.ts` retains the observed cohort and exercises its
+XML, query, health and restart paths, including truncated and unscoped evidence
+that must stay unresolved. Invented omissions cover DOMESTIC/FDC/INTL/MIL profiles,
+encoding and terminal-interval rules. The ordinary composition and seeded
+generation matrices additionally cross type omissions with years, schedules,
+scopes, counters, UTC spellings, cancellation, arrival orders and batch partitions.
 
 ### Complementary station and FIR scopes
 
@@ -527,6 +580,7 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Translation lexical form | Whitespace and observed literal outer `<pre>` | Preserve punctuation, case, unknown markup and literal entity spelling at baseline |
 | Surface designator spacing | A witnessed compact letter/number identifier after `TXL`/`TWY` can match its split spelling at a bounded surface-clause slot | Active DOMESTIC NOTAMN, complete bound local notices, every supplied rendering accounted for; no distance, list, runway, gate or arbitrary word joining |
 | XML references | One lexical layer of the five XML entities and valid non-whitespace numeric references; one extra AIXM-body layer only through the complete bound ICAO witness above | No recursive decoding, control-reference tokenization, nested-translation normalization or standalone body guessing |
+| UTF-8 body read as Latin-1 | `icao-utf8-latin1`: one uniform byte-encoding difference from an actual retained primary body and matching complete ICAO notice | Printable Latin-1 witness; active, bound single-part NOTAMN envelopes agree under the existing schedule and qualification rules. Retained evidence can bind sparse observations and missing structured hours. Every supplied body and translation constrains the proof. |
 | ICAO field spacing | Attached or spaced values at the expected Q/A/B/C/D/E/F/G state | No global marker replacement inside E prose; reordered/duplicate fields fail |
 | ICAO whole/multipart body | Exact complete parsed contents; at most 32 complete primary-body copies | All identities, headers, part counts and closing markers agree; no missing/duplicate parts or partial repeated sentences |
 | Lost line separator before a time interval | `icao-line-break`: an actual ICAO body line break after a letter and before a valid `YYMMDDHHMM-YYMMDDHHMM` interval witnesses a space or its omission at that exact position | Every active NOTAMN observation has a complete record-bound single-part ICAO notice; all envelopes and unaffected body characters agree. At most 32 boundaries; no F/G limits, unknown translations, arbitrary word splitting or missing interval digits. Supplied local envelopes must match identity, accountability, location and interval. |
@@ -545,6 +599,44 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 The existing [collection contract](README.md#collection-and-delivery) additionally
 owns schedule supplementation, estimated-end derivation, cancellation, association
 projection, truncation and replay. These are independent of text equivalence.
+
+### Witnessed UTF-8 body encoding
+
+The [retained RDM pair](../../../test/fixtures/notams-utf8-2026-11-30.json)
+contains `½` in one complete notice and `Â½` in the other. Under
+[RFC 3629 §3](https://www.rfc-editor.org/rfc/rfc3629.html#section-3), the UTF-8
+bytes for [U+00BD](https://www.unicode.org/charts/PDF/U0080.pdf) are `C2 BD`;
+interpreting those bytes as Latin-1 produces the observed second string. This is
+evidence of an encoding discrepancy, not authority to change a numeric value.
+
+`notice-evidence.ts` requires an original primary body containing printable
+Latin-1 characters and a complete agreeing ICAO notice. `notice-encoding.ts`
+compares each whole original body against that witness, admitting only a single
+UTF-8-to-Latin-1 rendering. It reads source spans before whitespace normalization:
+for example, the second byte of misencoded `à` is NBSP, including at a field's end.
+XML references are decoded only once; malformed bytes, partial or repeated
+encoding, and inserted byte-order marks cannot establish a match.
+
+Every active NOTAMN must bind identity and interval. Supplied schedules must
+agree with the complete D fields; the existing omission rule may supplement
+missing structured hours, and equivalent D-field spellings use that same schedule
+comparison. All other ICAO fields outside E agree or satisfy the existing
+qualification rule. A sparse observation can reuse retained complete notices,
+but its own entire body and structured fields must still bind to that evidence.
+Optional complete FDC conversions retain their own shared native header, location
+and validity and must account for the whole body. They never establish an ICAO
+number. Other translation types, multipart notices, F/G limits, controls in the
+clean body, other scripts, already misencoded witnesses and substantive
+differences remain unresolved.
+
+The result selects the original clean primary body and retains every raw
+translation. Merged records expose the same qualified ICAO comparison evidence
+to identity, schedule, qualification and association checks, including after
+restore. The lexical parser and source strings are unchanged. Ordinary
+identity, lifecycle, estimated-end, scope and source-order rules still apply;
+authenticated restore can reconsider saved evidence without changing collection
+times or quota. No current warning is cleared merely because a byte conversion
+is possible.
 
 ### FAA local-envelope grammar
 
@@ -755,6 +847,12 @@ are not silently admitted as understood ICAO NOTAMN envelopes.
 
 Server-scoped conformance coverage:
 
+- `test/notams-utf8.test.ts`: captured RDM recovery, all 95 printable Latin-1
+  characters, original byte boundaries, complete-envelope and native-conversion
+  constraints, differing third observations, all delivery orders and batch
+  partitions, sparse replay, year/hour omissions, purpose and association
+  evidence after merging/restoration, rebasing and two authenticated restores
+  with unchanged source clocks and quota.
 - `test/notams-witnessed-recovery.test.ts`: captured KORD body encoding and CKH
   station/airport associations, chunked XML ingestion, independent encoding,
   keyword, location, expiry, year/schedule omission and counter combinations,

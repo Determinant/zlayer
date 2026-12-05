@@ -1,7 +1,7 @@
 import type { NotamRecord } from '@zlayer/contracts';
 import { fdcContinuationEvidence } from './source-text';
 import { noticeRepresentation, parseIcaoNotice, parseLocalNotice, icaoContentKey, type IcaoNotice } from './representation';
-import { localKey, sharedLocalEvidence, icaoBody, matchesIcaoBody, icaoEvidence, sharedIcaoSchedule } from './notice-evidence';
+import { localKey, sharedLocalEvidence, icaoBody, matchesIcaoBody, icaoEvidence, sharedIcaoSchedule, utf8NoticeEvidence } from './notice-evidence';
 import { compareIcaoQualification, type IcaoQualificationProof } from './notice-qualification';
 import { lineBreakNoticeEvidence } from './notice-line-breaks';
 import { surfaceDesignatorEvidence } from './notice-designators';
@@ -22,7 +22,7 @@ export function translationsByType(record: NotamRecord) {
 /** Processed views are comparison evidence only. Raw source fields and every
  * distinct retained translation survive merging. Rules apply to the complete
  * set, so sparse input cannot erase a disagreement or manufacture a correction. */
-type IcaoProof = { body: string; proof: 'icao-notice' | 'icao-rendering' | 'icao-body-encoding' | 'icao-distribution-annotation' | IcaoQualificationProof };
+type IcaoProof = { body: string; proof: 'icao-notice' | 'icao-rendering' | 'icao-body-encoding' | 'icao-utf8-latin1' | 'icao-distribution-annotation' | IcaoQualificationProof };
 function sharedIcaoProof(previous: NotamRecord, next: NotamRecord): IcaoProof | undefined {
   const before = icaoEvidence(previous, 'aixm'), after = icaoEvidence(next, 'aixm');
   if (!before || !after) return;
@@ -38,6 +38,7 @@ function sharedIcaoProof(previous: NotamRecord, next: NotamRecord): IcaoProof | 
   if (notices.every(notice => icaoContentKey(notice) === icaoContentKey(first))) {
     if (annotated) return witness('icao-distribution-annotation');
     if (before.bodyEntityLayer || after.bodyEntityLayer) return witness('icao-body-encoding');
+    if (before.bodyUtf8Latin1 || after.bodyUtf8Latin1) return witness('icao-utf8-latin1');
     return witness(before.recordBound && after.recordBound ? 'icao-notice' : 'icao-rendering');
   }
   // Corrections and qualification upgrades need stronger authority than equality
@@ -123,6 +124,10 @@ export function compareNoticeText(previous: NotamRecord, next: NotamRecord): Not
   if (lineBreak) proof = 'icao-line-break';
   if (designators) proof = 'surface-designator-spacing';
   if (local?.intervalOmission) proof = 'local-interval-omission';
+  if (failures.some(failure => failure !== null)) {
+    const encoding = utf8NoticeEvidence([previous, next]);
+    if (encoding) return { body: encoding.body, translationsCompatible: true, proof: 'icao-utf8-latin1', failure: null };
+  }
   return { body, translationsCompatible: translationFailures.every(failure => failure === null), proof,
     failure: failures.includes('different-content') ? 'different-content'
       : failures.includes('unsupported-representation') ? 'unsupported-representation' : null };

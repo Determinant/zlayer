@@ -22,6 +22,8 @@ export type NotamRecord = {
   sourceIcaoLocations?: string[][];
   /** Actual numbering-year spellings retained after a witnessed omission. */
   sourceYears?: string[];
+  /** Actual type spellings retained after a witnessed omission of NOTAMN. */
+  sourceChangeTypes?: string[];
   issuedAt: number | null; updatedAt: number;
   sourceUpdatedAt: string; canceledAt: string;
   referred: { series: string; number: string; year: string } | null;
@@ -125,6 +127,8 @@ export function isNotamRecord(v: unknown): v is NotamRecord {
     (v.sourceYears === undefined || Array.isArray(v.sourceYears) && v.sourceYears.length === 2 &&
       v.sourceYears.includes('') && v.sourceYears.includes(v.year) && typeof v.year === 'string' && /^\d{4}$/.test(v.year) &&
       new Set(v.sourceYears).size === 2) &&
+    (v.sourceChangeTypes === undefined || v.changeType === 'N' && Array.isArray(v.sourceChangeTypes) &&
+      v.sourceChangeTypes.length === 2 && v.sourceChangeTypes.includes('') && v.sourceChangeTypes.includes('N')) &&
     (v.sourceIcaoLocations === undefined || v.icaoLocationVariants === undefined && Array.isArray(v.sourceIcaoLocations) &&
       v.sourceIcaoLocations.length === 2 && v.sourceIcaoLocations.every(set => codes(set) && set.length === 1) &&
       new Set(v.sourceIcaoLocations.flat()).size === 2 &&
