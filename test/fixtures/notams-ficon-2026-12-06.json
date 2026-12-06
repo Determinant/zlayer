@@ -1,0 +1,111 @@
+{
+  "source": "Retained FAA NMS variants read from the deployed ZLayer CYS/KCYS airport endpoint on 2026-12-06 UTC; no new FAA acquisition. checkedAt is the retained feed source time.",
+  "checkedAt": 1796524302426,
+  "issues": [
+    {
+      "id": "8270941309230008",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1796520103872,
+        "lastSeenAt": 1796520523778,
+        "kinds": [
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "CYS"
+      ],
+      "icaoLocations": [
+        "KCYS"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "8270941309230008",
+          "sourceId": "NMS_ID_8270941309230008",
+          "classification": "DOMESTIC",
+          "number": "051",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "CYS"
+          ],
+          "icaoLocations": [
+            "KCYS"
+          ],
+          "accountability": "CYS",
+          "issuedAt": 1796519820000,
+          "updatedAt": 1796519820000,
+          "sourceUpdatedAt": "2026-12-06T01:17:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796519640000,
+          "endsAt": 1796606040000,
+          "effectiveStart": "202612060114",
+          "effectiveEnd": "202612070114",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY C FICON WET OBS AT 2612060114. COND NOT MNT 2612060500-2612061300.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!CYS 12/051 CYS TWY C FICON WET OBS AT 2612060114. COND NOT MNT 2612060500-2612061300."
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A1209/26 NOTAMN Q) KZDV/QMXXX////000/999/4109N10448W005 A) KCYS B) 2612060114 C) 2612070114 E) TWY C FICON WET OBS AT 2612060114. COND NOT MNT 2612060500-2612061300."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "1ea45e79336c282af808d47b489c278257778b49fc131d36721135b699a1dea9"
+        },
+        {
+          "id": "8270941309230008",
+          "sourceId": "NMS_ID_8270941309230008",
+          "classification": "DOMESTIC",
+          "number": "51",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "CYS"
+          ],
+          "icaoLocations": [
+            "KCYS"
+          ],
+          "accountability": "CYS",
+          "issuedAt": 1796519820000,
+          "updatedAt": 1796519820000,
+          "sourceUpdatedAt": "2026-12-06T01:17:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1796519640000,
+          "endsAt": 1796606040000,
+          "effectiveStart": "202612060114",
+          "effectiveEnd": "202612070114",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY C FICON WET OBS AT 2612060114. COND NOT MNT .",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!CYS 12/051 CYS TWY C FICON WET OBS AT 2612060114. COND NOT MNT 2612060500-2612061300."
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "12/051 NOTAMR Q) ZDV/QMXXX/IV/M/A/000/999/4109N10448W005 A) KCYS B) 2612060114 C) 2612070114  E) TWY C FICON WET OBS AT 2612060114 COND NOT MNT 2612060500-2612061300."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "5f858fd5113d627e44b46da9110a68fc697d2d75d9f656733ddb3f1db1eca3f7"
+        }
+      ]
+    }
+  ]
+}

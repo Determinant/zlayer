@@ -115,6 +115,15 @@ representations from established differences. These diagnostics grant no readine
 exception. Current unresolved content and incomplete evidence remain blocking;
 complete agreeing fixed intervals can become historical under the
 [issue-impact contract](../../src/layers/notams/README.md#issue-impact-over-time).
+Native field comparisons may additionally expose `nativeFields`, a bounded
+eight-field assessment from the same evaluator used for publication. It separates
+identity, validity, schedule, body, conversion identity/location/qualifiers and
+syntax, with `agreed`, `equivalent`, `omitted`, `unsupported` or `contradictory`
+states. An omitted field is not itself a contradiction; the complete evidence
+must still establish the overall `native-field-evidence` proof. An individual
+field state never waives an unresolved record or changes health counts. See
+[native field evidence](../../src/layers/notams/source-comparison.md#native-field-evidence)
+for parsing, corroboration, source-span selection and rejection boundaries.
 When supplied associations differ, a comparison also includes `association` from
 the same evaluation that supplies merge values. A successful proof reports
 `outcome: proved`, its `domestic` or `icao` witness and the supplied scopes. A

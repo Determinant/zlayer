@@ -4,6 +4,7 @@ import { compareNoticeText, sharedLocalNotice, type NoticeComparison } from '../
 import { notamEndKind } from '../../../src/layers/notams/validity';
 import { parseNotamSchedule, equalNotamSchedules, notamBodySchedule, notamScheduleFits, conflictingNotamSchedules, type NotamSchedule } from '../../../src/layers/notams/schedule';
 import { sharedIcaoSchedule } from '../../../src/layers/notams/notice-evidence';
+import { evaluateNativeFields } from '../../../src/layers/notams/notice-native';
 import { compareNotamIdentity, notamNumberContent as numberContent } from './identity';
 import { compareNotamScopes, type NotamScopeComparison } from './association-scopes';
 import { notamCancellationConflicts } from './cancellation-identity';
@@ -89,8 +90,11 @@ export function evaluateNotamContent(previous: NotamRecord, next: NotamRecord,
   // supply hours or relax a conflicting schedule.
   if (schedule === undefined && scopes) schedule = equivalentSchedule(
     { ...before, icaoLocations: scopes }, { ...after, icaoLocations: scopes }, beforeSchedule, afterSchedule);
+  const nativeFields = schedule === undefined ? evaluateNativeFields([before, after]) : undefined;
+  if (nativeFields?.outcome === 'proved') schedule = nativeFields.schedule;
   const cancellationConflicts = notamCancellationConflicts(before, after);
-  const text = suppliedText ?? compareNoticeText(before, after);
+  const text = suppliedText ?? compareNoticeText(before, after, nativeFields);
+  if (text.schedule !== undefined) schedule = text.schedule;
   const fields = [...new Set([...contentDifferences(before, after, text, !!scopes, schedule, cancellationConflicts), ...identity.fields])];
   const evidence: ContentEvidence[] = [...proofs];
   if (scopes) evidence.push('complementary-association-scopes');

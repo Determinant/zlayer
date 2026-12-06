@@ -1,8 +1,10 @@
 import { icaoContentKey, surfaceClosureSubject, type IcaoContent } from './representation';
+import { surfaceSubjectCodes } from './subjects';
 
 // FAA Order 7930.2U Appendix B: FA aerodrome, MN apron, MR runway,
 // MX taxiway; LC closed. These codes describe the parsed subject, not an airport.
-const closureCodes = { AD: 'QFALC', APRON: 'QMNLC', RWY: 'QMRLC', TWY: 'QMXLC' } as const;
+const closureCodes = Object.fromEntries(Object.entries(surfaceSubjectCodes).map(([subject, code]) =>
+  [subject, `Q${code}LC`])) as Record<keyof typeof surfaceSubjectCodes, string>;
 const closureAlternatives = new Set<string>([...Object.values(closureCodes), 'QXXXX']);
 // OPADD 4.1, Qualifier PURPOSE (p. 91): only these documented upgrades.
 // This is not a general ranking of arbitrary qualifier strings or missing data.

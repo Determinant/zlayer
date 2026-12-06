@@ -35,6 +35,45 @@ Unverified interface details do not prevent a project policy: the priorities bel
 state our decisions explicitly, with their evidence requirements and implementation
 limits. They must not be presented as an undocumented FAA mandate.
 
+### Processing approach and external implementations
+
+[OPADD 4.1, chapter 3](https://www.eurocontrol.int/sites/default/files/2021-07/eurocontrol-guidelines-opadd-ed4-1.pdf#page=81)
+provides the processing model: separate conversion, syntax correction and data
+correction, retain originals, and expose unresolved ambiguities. Its procedures
+include operational staff and publishing-office clarification; they do not
+authorize this collector to guess absent facts or choose between conflicting
+source versions. Our automated rules need reproducible evidence for each field.
+
+[Digital NOTAM](https://ext.eurocontrol.int/aixm_confluence/display/DNOTAM/Digital%2BNOTAM%2BSpecification)
+uses scenario-specific structured facts and validation rules. AIXM transport alone
+does not establish that those facts are present: the
+[FAA's API explanation](https://www.faa.gov/media/19456#page=1)
+distinguishes free-text events from richer digital events within AIXM 5.1. This
+adapter consumes retained event fields and text; it does not infer feature
+TimeSlices, baseline geography or a Digital NOTAM scenario from a prose match.
+
+[AVWX's NOTAM parser](https://engine.avwx.rest/avwx/current/notam.html) separates
+raw and sanitized text and extracts individual fields.
+[PyNotam](https://github.com/slavak/PyNotam) uses a grammar for standard ICAO
+notices. These are useful parsing examples, not replacements for our NMS revision,
+cross-representation, persistence and quota contracts. Neither is introduced as a
+runtime dependency. We keep bounded source spans, field states and explicit
+acceptance policy in the existing TypeScript pipeline.
+
+The resulting boundaries are:
+
+- Extract supported fields without treating a missing field as loss of every
+  other field. Complete-notice parsers remain strict; partial extraction cannot
+  establish complete identity, validity or lifecycle by itself.
+- Compare opaque text by equality. Interpret a named operational field only when
+  recovery needs it; do not require understanding every restriction to retain it.
+- Combine supplied evidence for omissions, check every supplied contradiction,
+  and keep unsupported syntax distinct from conflicting data. Field diagnostics
+  explain the acceptance decision; they cannot grant a health exception.
+- Preserve all raw translations and select an original body or native body span.
+  Never assemble a new restriction from pieces or let two incomplete renderings
+  erase text neither can explain.
+
 ## Conflict-resolution priority
 
 Apply these decisions in order, within the same source environment and identity.
@@ -48,7 +87,7 @@ text by format or a numerical confidence score.
 | 1. Establish identity and completeness | Match the canonical NMS source ID; validate the envelope and lifecycle; require all parts and retained variants for a content proof. Notice number, airport or similar prose alone cannot link two source IDs. | Implemented, including bounded/truncated evidence handling. |
 | 2. Apply a qualified source revision | A later NMS source update supersedes the prior revision for that ID. Retrieval time, issue time and unqualified AIXM counters do not establish that relationship. | Implemented using update time through nanoseconds. Equal-time observations remain subject to content/lifecycle comparison; counter differences cannot select a winner. A separate publisher-correction message workflow is not implemented. |
 | 3. Establish notice identity, then apply lifecycle evidence | All supplied classification, number, series, year and change-type values must agree through the shared identity rules. At equal ordering, a qualified original-ID cancellation timestamp takes precedence over omission of that optional timestamp. A replacement/cancellation notice's textual reference alone does not authorize deleting another NMS ID. | `identity.ts` owns precise source ordering, identity omission evidence and the cancellation predicate; `revision.ts` applies lifecycle authority only after identity agrees, including for duplicate inactive observations. |
-| 4. Prefer a demonstrated native witness over its conversion | When DOMESTIC/FDC variants establish the same complete, record-bound native notice, use that witness to reconcile auxiliary conversion differences. A local rendering may omit only the terminal validity interval under the complete-witness rule below. A `LOCAL_FORMAT` or `OTHER:ICAO` label alone supplies no authority; an INTL translation is not automatically inferior to structured XML. | Implemented for the documented native-notice grammars; all structured operational fields still undergo comparison. |
+| 4. Prefer a demonstrated native witness over its conversion | When DOMESTIC/FDC variants establish the same complete, record-bound native notice, use that witness to reconcile auxiliary conversion differences. A missing native validity suffix may use a complete native witness or the separate field-evidence rule below, which checks every conversion. A `LOCAL_FORMAT` or `OTHER:ICAO` label alone supplies no authority; an INTL translation is not automatically inferior to structured XML. | Implemented for the documented native-notice grammars and [native field evidence](#native-field-evidence); all structured operational fields still undergo comparison. |
 | 5. Resolve a qualified coding discrepancy | Use a complete operational statement to establish a dependent coding value only through a named, bounded rule. Require record-bound envelopes and agreement on all unaffected fields. | Implemented for the four closure subjects, QXXXX replacement and supplied purpose-upgrade chain below. Other code/qualifier corrections are not implemented. |
 | 6. Supplement a demonstrated omission | A supplied numbering year, NOTAMN change type, optional association, reference, translation or schedule may supplement an absent value only under that field's qualified compatibility rule. Identity omission proof is also available before lifecycle decisions. Two supplied, different values are not an omission. | Implemented for the documented field cases below; there is no generic nonempty-field-wins merge. |
 | 7. Reconcile equivalent representations | Compare complete meanings using the supported lexical, schedule, multipart and distribution-annotation rules. Select a retained original for presentation only after equivalence is established. | Implemented; distinct qualified raw translations remain retained. Shorter text is a presentation choice, never evidence of truth. |
@@ -200,8 +239,11 @@ authorizes guessing a location, frequency, date, limit or restriction.
 ## Processing stages
 
 1. `representation.ts` creates bounded lexical views with original token offsets
-   and parses local/ICAO envelopes through field states. No acquisition, record
-   precedence or correction policy belongs in that parser.
+   and parses local/ICAO envelopes through field states. `parseLocalFields` exposes
+   absent validity without discarding the header/body; `parseIcaoConversion`
+   exposes the known missing domestic R reference without fabricating it.
+   `parseLocalNotice` and `parseIcaoNotice` retain their strict contracts. No
+   acquisition, record precedence or correction policy belongs in these parsers.
 2. `notice-evidence.ts` accounts for the whole record body and **every** retained
    rendering. It distinguishes equal enclosing text from a notice whose identity,
    location, interval and schedule also bind to the structured record.
@@ -210,6 +252,9 @@ authorizes guessing a location, frequency, date, limit or restriction.
    content and comparison keys, not token graphs. Domestic month/number keys
    ignore decimal zero padding only; an international series-number/year header
    cannot masquerade as a domestic number or supply missing-year authority.
+   `notice-native.ts` separately combines native/conversion fields when that
+   complete-native proof is unavailable. `notice-body-fields.ts` owns named body
+   slots and preserves all surrounding opaque content.
 3. `notice-comparison.ts` applies the evidence rules below;
    `notice-qualification.ts` owns the standards-based Q-code and purpose rules.
    Comparison selects an original body and reports the proof and failure kind.
@@ -587,6 +632,9 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Complete enclosing ICAO notice | Same identity, reference, all eight Q components, A/B/C/D/E/F/G across every retained rendering | Each primary body matches its complete E field or E-through-G rendering; reports `icao-notice` when record-bound, otherwise `icao-rendering` |
 | Native DOMESTIC/FDC notice | Same complete record-bound local notice, including supported schedule/body wrappers | Authoritative native evidence can coexist with differing auxiliary ICAO conversions; it does not assert that their Q fields are equal |
 | Omitted native validity suffix | `local-interval-omission`: a complete retained DOMESTIC/FDC local notice witnesses another rendering's omission of only its terminal validity interval | Every record binds to the complete witness's identity, body and structured validity; every retained local rendering equals that notice or its entire header/body prefix. Internal body intervals and punctuation remain significant; no inferred endpoints or arbitrary suffix removal. |
+| Native and converted fields | `native-field-evidence`: corroborated native identity/body and complete conversion fields establish separate validity, schedule and body facts | Active DOMESTIC/FDC NOTAMN; all supplied fields and renderings constrain the [field-evidence proof](#native-field-evidence). Sparse observations may reuse retained evidence; no inferred lifecycle, year or lookup scope. |
+| Omitted FICON monitoring interval | An intact native body and complete N conversion witness an explicitly empty `COND NOT MNT .` slot | The [monitoring-interval rule](#ficon-monitoring-interval) compares the named slot independently of surface, condition and Q code, retaining every other word/value. Monitoring hours never supply notice validity. |
+| Native surface keyword carried by Q | A conversion omits only the leading `AD`, `APRON`, `RWY` or `TWY` keyword, while its Q subject pair identifies that same surface | The [conversion-subject rule](#conversion-subject-field) requires an intact native body and an unabridged N conversion. All remaining content and supplied Q components constrain recovery; native and primary keywords cannot be omitted by this rule. |
 | E-only versus full ICAO primary text | Identical retained ICAO rendering and complete E-onward match | Existing `icao-body` proof may preserve an omitted C field, but cannot supply that end or authorize a correction |
 | Optional ICAO traffic/purpose/scope | A missing value can coexist with a supplied value | Supplied differences need an independent qualification proof; omission does not authorize that proof |
 | Selection code | Qualified `QFALC`/`QMNLC`/`QMRLC`/`QMXLC` and `QXXXX` alternatives | Record-bound complete notice, exact whole-body grammar, one retained agreeing code; other fields equal except a separately proved purpose upgrade |
@@ -599,6 +647,107 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 The existing [collection contract](README.md#collection-and-delivery) additionally
 owns schedule supplementation, estimated-end derivation, cancellation, association
 projection, truncation and replay. These are independent of text equivalence.
+
+### Native field evidence
+
+`notice-native.ts` evaluates native identity, validity, schedule, body, converted
+identity, converted location, Q qualifiers and syntax separately. Assessments use
+`agreed`, `equivalent`, `omitted`, `unsupported` or `contradictory`; only an overall
+`proved` result supplies publication values. Successful extraction alone cannot
+authorize publication. This path applies to active DOMESTIC/FDC N records with
+supplied numbering years and no structured series/reference. Existing identity,
+revision, cancellation and association policies remain independent.
+
+All native headers must bind their office, number/year and filing location to
+every record. Every supplied native interval and conversion B/C must agree with
+the record's raw and normalized validity, including fixed/EST/PERM semantics.
+A missing native interval may use corroborating conversion B/C fields. An internal
+body interval never supplies B/C. Every body is compared in full; an intact native
+body and at least one complete N conversion must corroborate the selected text.
+Unfamiliar body prose is usable by equality without an operational interpretation.
+Raw primary bodies and parsed fields each decode exactly one character-reference
+layer; composing field comparisons never decodes a parsed body again.
+
+Each supplied conversion must have completely parsed, ordered fields. Native
+numbers bind domestic conversion headers; international conversion headers must
+agree on identity and the supplied year. Converted A fields agree and name only
+supplied locations. Q components retain their own meaning: nonempty differing
+values remain conflicting here, while optional selection/traffic/purpose/scope
+omissions may coexist with supplied values. The separately qualified selection
+and purpose correction rules retain their existing scope. No Q field is guessed
+from an unfamiliar body, and F/G or multipart conversions need their existing
+dedicated proof rather than this native path.
+
+The captured domestic-number R conversion without its reference is exposed as
+partial syntax, never accepted as a complete replacement notice. It must bind
+the native number and all other fields; a complete N conversion must also be
+present. Its three-letter Q FIR may match the supplied modern Q FIR with leading
+`K`, as a conversion spelling only. It establishes no query association or
+lifecycle authority. Other malformed or unknown translations remain unsupported.
+
+Schedule comparison uses the shared schedule semantics. A complete supplied D
+field can witness absent or partial structured/D schedules only when every
+supplied schedule fits it; unequal known schedules conflict and unequal opaque
+schedules remain unproven. The evaluator returns the actual supplied schedule
+alongside the selected body, and `content.ts` consumes those same values. It
+never infers a schedule from a body monitoring interval. A selected native-field
+proof carries its schedule through the text-comparison result even when both
+structured schedules have the same empty or partial value. That earlier equality
+must not discard the proved D-field hours during publication or replay.
+
+Sparse same-revision observations can reuse retained native/conversion evidence;
+their own fields and complete body still constrain the result. Presentation
+prefers a complete original primary body; if none retains the named field, an
+intact native body's original source span can supply it. Header/validity removal
+uses parser spans, never reconstruction from extracted facts. Raw translations
+remain retained, and representation overflow remains an issue. The proof composes
+with lexical variants, padding, optional associations and supported UTC spellings;
+it does not independently extend year/type omission or scope inference.
+
+### FICON monitoring interval
+
+[FAA movement-area guidance](https://www.faa.gov/air_traffic/publications/atpubs/notam_html/chap5_section_1.html)
+defines observation time and `COND NOT MNT` hours separately from notice validity.
+The [retained December 6 CYS pair](../../../test/fixtures/notams-ficon-2026-12-06.json)
+demonstrates a missing monitoring interval in a primary body, an absent native
+validity suffix, and a legacy conversion missing its reference and the period
+after `OBS AT`. These are separate fields and transformations.
+
+`notice-body-fields.ts` recognizes one `COND NOT MNT` slot following a FICON
+observation. It leaves surface descriptions, contaminants and all surrounding
+prose opaque and significant. The selected complete body must contain valid
+monitoring endpoints inside B/C and an observation no later than monitoring
+starts. The observation may predate B. Other bodies may have the same interval
+or an explicitly empty slot; different supplied endpoints conflict. The period
+between that observation and the following named clause may be absent. Other
+punctuation, missing clauses, exceptions, measurements and unfamiliar suffixes
+cannot be discarded. An intact native body and complete N conversion must
+corroborate the entire chosen body through the field-evidence rule above.
+
+The same rule applies across runway, taxiway and apron text without matching a
+particular designator, contaminant or Q code. It never guesses monitoring hours,
+fills an arbitrary textual gap or uses those hours as the notice-validity suffix.
+
+### Conversion subject field
+
+The [retained LAR/RKS/ICT pairs](../../../test/fixtures/notams-subject-omission-2026-12-06.json)
+combine the monitoring-field omissions with a legacy E field that drops `APRON`.
+Both native text and an unabridged N conversion retain it; the legacy conversion's
+Q subject pair `MN` also identifies the apron. [FAA Appendix B](https://www.faa.gov/air_traffic/publications/atpubs/notam_html/appendix_b.html)
+defines the subject pairs. Accepting these captured omissions is our evidence
+policy, not a claim that the standard permits arbitrary keyword deletion.
+
+`compareConvertedBodyFields` compares that separately evidenced leading subject
+before reusing ordinary body-field comparison for the entire remainder. The shared
+surface-code map covers `AD/FA`, `APRON/MN`, `RWY/MR` and `TWY/MX`, independently
+of airport, designator or condition. It can compose with monitoring-hour omission
+and the observation separator. An explicit different leading keyword, missing or
+wrong subject code, changed designator, exception, measurement or interior word
+cannot pass. An intact native body and an unabridged complete N conversion must
+still corroborate the full chosen text. Every supplied conversion also constrains
+identity, validity, schedules and Q qualifiers through the native-field evaluator.
+Recovery never removes a keyword from publication, supplies one to primary/native
+input, or interprets an operational effect from the Q status alone.
 
 ### Witnessed UTF-8 body encoding
 
@@ -931,6 +1080,18 @@ Server-scoped conformance coverage:
   generated DOMESTIC/FDC headers, EST/PERM, encoding, padding and cancellation;
   internal body intervals and changed body/header/validity counterexamples.
   Restore preserves source clocks and admission bytes without source requests.
+- `test/notams-native-fields.test.ts`: strict versus partial extraction,
+  captured monitoring-interval loss through XML, every arrival order/partition,
+  repeats, rebasing and authenticated restore. Generated DOMESTIC/FDC opaque
+  bodies cross validity, schedules, optional scopes, lexical variants and sparse
+  delivery, including nested character references that must remain distinct.
+  Movement-area families and contradictory third observations check
+  body preservation, field diagnostics and lifecycle boundaries. Original source
+  spans and raw translations survive without source-clock or admission changes.
+  Captured APRON omissions cross XML ingestion and restart; generated surface
+  subjects cover opaque restrictions, monitoring fields, sparse inputs and wrong
+  codes/keywords. Equal structured schedule omissions must publish the proved D
+  field and retain it through repeats and rebasing, while contrary hours block.
 - `test/notams-fdc-continuations.test.ts` and `test/notams-reconciliation.test.ts`:
   native authority, retained conflict families, schedules, associations,
   cancellations, full-sync/delta and persistence behavior.

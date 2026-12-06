@@ -505,6 +505,12 @@ define evidence, profile and rejection boundaries for these additive fields.
 Raw translations, including distinct whitespace spellings, survive merging;
 the eight-translation bound remains enforced as an unresolved representation limit.
 
+For [native field reconciliation](../../src/layers/notams/source-comparison.md#native-field-evidence),
+canonical `text` may select an intact native body's original source span when
+primary bodies omit a corroborated field. It never combines clauses into invented
+text. The complete native and converted translations remain retained; partial
+parser states are internal evidence, not a new wire format or complete-notice claim.
+
 `NotamAirportSnapshot` in `packages/contracts/src/notams.ts` owns the validated
 wire shape. Airport schema 1 supports legacy snapshots and adds paired `issues`
 and `contentCoverage` fields for unresolved source records. Resolved and unresolved

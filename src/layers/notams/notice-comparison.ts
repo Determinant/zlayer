@@ -5,6 +5,7 @@ import { localKey, sharedLocalEvidence, icaoBody, matchesIcaoBody, icaoEvidence,
 import { compareIcaoQualification, type IcaoQualificationProof } from './notice-qualification';
 import { lineBreakNoticeEvidence } from './notice-line-breaks';
 import { surfaceDesignatorEvidence } from './notice-designators';
+import { evaluateNativeFields, type NativeFieldAssessment, type NativeFieldEvidence } from './notice-native';
 export { sharedLocalNotice } from './notice-evidence';
 
 /** Baseline comparison retains literal entity spelling. Decoding is admitted
@@ -66,12 +67,16 @@ function compatibleIcao(a: string, b: string): boolean {
 }
 
 export type NoticeComparison = { body: string | undefined; translationsCompatible: boolean;
-  proof: IcaoProof['proof'] | 'exact' | 'local-notice' | 'local-interval-omission' | 'icao-body' | 'fdc-continuation' | 'icao-line-break' | 'surface-designator-spacing' | null;
+  /** A proved native-field schedule travels with its body through publication,
+   * including when both structured schedules have the same omission. */
+  schedule?: string;
+  proof: IcaoProof['proof'] | 'exact' | 'local-notice' | 'local-interval-omission' | 'icao-body' | 'fdc-continuation' | 'icao-line-break' | 'surface-designator-spacing' | 'native-field-evidence' | null;
+  fields?: NativeFieldAssessment[];
   failure: 'unsupported-representation' | 'different-content' | null };
 
 /** Reconciliation consumes complete representations, independently of the PWA's
  * intentionally partial operational facts. Every supplied variant constrains it. */
-export function compareNoticeText(previous: NotamRecord, next: NotamRecord): NoticeComparison {
+export function compareNoticeText(previous: NotamRecord, next: NotamRecord, suppliedNativeFields?: NativeFieldEvidence): NoticeComparison {
   const local = sharedLocalEvidence(previous, next), icao = sharedIcaoProof(previous, next);
   const before = translationsByType(previous), after = translationsByType(next);
   // Each rule must account for the complete supplied evidence independently.
@@ -124,11 +129,16 @@ export function compareNoticeText(previous: NotamRecord, next: NotamRecord): Not
   if (lineBreak) proof = 'icao-line-break';
   if (designators) proof = 'surface-designator-spacing';
   if (local?.intervalOmission) proof = 'local-interval-omission';
+  const nativeFields = suppliedNativeFields ?? (failures.some(failure => failure !== null) ? evaluateNativeFields([previous, next]) : undefined);
+  if (nativeFields?.outcome === 'proved') return { body: nativeFields.body, schedule: nativeFields.schedule, translationsCompatible: true,
+    proof: 'native-field-evidence', fields: nativeFields.fields, failure: null };
   if (failures.some(failure => failure !== null)) {
     const encoding = utf8NoticeEvidence([previous, next]);
     if (encoding) return { body: encoding.body, translationsCompatible: true, proof: 'icao-utf8-latin1', failure: null };
   }
   return { body, translationsCompatible: translationFailures.every(failure => failure === null), proof,
-    failure: failures.includes('different-content') ? 'different-content'
+    ...(nativeFields ? { fields: nativeFields.fields } : {}),
+    failure: failures.includes('different-content') || nativeFields?.outcome === 'contradictory' &&
+      nativeFields.fields.every(field => field.state !== 'unsupported') ? 'different-content'
       : failures.includes('unsupported-representation') ? 'unsupported-representation' : null };
 }

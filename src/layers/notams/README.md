@@ -1632,6 +1632,18 @@ also reconciles bounded `TXL`/`TWY` letter-number spacing, including the capture
 EWR `A 12`/`A12` pair. It requires complete bound native notices and agreement
 across all retained renderings, preserves originals, and does not join arbitrary
 words, dimensions, lists or other identifier types.
+[Native field evidence](source-comparison.md#native-field-evidence) separates
+missing validity and conversion references from the fields those renderings do
+supply. It combines corroborated identity, validity, schedule and complete bodies,
+preserving opaque prose and distinguishing omissions, unsupported syntax and
+contradictions. The [monitoring-interval rule](source-comparison.md#ficon-monitoring-interval)
+recovers the captured CYS `COND NOT MNT` omission across movement-area families;
+that interval never supplies notice validity. Original primary bodies or intact
+native body spans and all raw translations survive replay and restore.
+The [conversion-subject field](source-comparison.md#conversion-subject-field)
+also handles a leading surface keyword carried in Q but omitted from legacy E,
+including the retained LAR/RKS/ICT `APRON` cases. It requires an intact native
+body, a complete unabridged conversion and agreement on the entire remainder.
 `notams-state-machine.test.ts` generates arrival orders and batch partitions with
 sparse and contradictory observations, then checks lifecycle precedence, rebasing,
 historical boundaries, rollback, HTTP caching, restart and unchanged admission.

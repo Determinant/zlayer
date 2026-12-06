@@ -1,0 +1,333 @@
+{
+  "source": "Production airport API snapshots retained before the 2026-12-06 native-field rollout",
+  "cases": [
+    {
+      "airport": "LAR",
+      "checkedAt": 1796538792534,
+      "issue": {
+        "id": "4456244572932417",
+        "reason": "revision-conflict",
+        "observations": {
+          "firstSeenAt": 1796531234093,
+          "lastSeenAt": 1796533171631,
+          "kinds": [
+            "bulk",
+            "delta"
+          ]
+        },
+        "variantsTruncated": false,
+        "locations": [
+          "LAR"
+        ],
+        "icaoLocations": [
+          "KLAR"
+        ],
+        "unscoped": false,
+        "variants": [
+          {
+            "id": "4456244572932417",
+            "sourceId": "NMS_ID_4456244572932417",
+            "classification": "DOMESTIC",
+            "number": "151",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "LAR"
+            ],
+            "icaoLocations": [
+              "KLAR"
+            ],
+            "accountability": "LAR",
+            "issuedAt": 1796530980000,
+            "updatedAt": 1796530980000,
+            "sourceUpdatedAt": "2026-12-06T04:23:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796530680000,
+            "endsAt": 1796569200000,
+            "effectiveStart": "202612060418",
+            "effectiveEnd": "202612061500",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON ALL FICON PATCHY ICE OBS AT 2612060418. COND NOT MNT .",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!LAR 12/151 LAR APRON ALL FICON PATCHY ICE OBS AT 2612060418. COND NOT MNT 2612060420-2612061200."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "12/151 NOTAMN  Q) KZDV/QMNXX/IV/NBO/A/000/999/4118N10540W005  A) KLAR  B) 2612060418  C) 2612061500  E) ALL FICON   PATCHY ICE OBS AT 2612060418 COND NOT MNT 2612060420-2612061200."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "ccdfc835336c31237f0fe720614c48de032abecaa827a7b77c34e9f60754ca61"
+          },
+          {
+            "id": "4456244572932417",
+            "sourceId": "NMS_ID_4456244572932417",
+            "classification": "DOMESTIC",
+            "number": "151",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "LAR"
+            ],
+            "icaoLocations": [
+              "KLAR"
+            ],
+            "accountability": "LAR",
+            "issuedAt": 1796530980000,
+            "updatedAt": 1796530980000,
+            "sourceUpdatedAt": "2026-12-06T04:23:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796530680000,
+            "endsAt": 1796569200000,
+            "effectiveStart": "202612060418",
+            "effectiveEnd": "202612061500",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON ALL FICON PATCHY ICE OBS AT 2612060418. COND NOT MNT 2612060420-2612061200.",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!LAR 12/151 LAR APRON ALL FICON PATCHY ICE OBS AT 2612060418. COND NOT MNT 2612060420-2612061200."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "A3102/26 NOTAMN Q) KZDV/QMNXX////000/999/4118N10540W005 A) KLAR B) 2612060418 C) 2612061500 E) APRON ALL FICON PATCHY ICE OBS AT 2612060418. COND NOT MNT 2612060420-2612061200."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "d3324f6daa0623d32aa2a417b5b0d80f63cb5fa2f154cc44002f6e73e148ab4c"
+          }
+        ]
+      }
+    },
+    {
+      "airport": "RKS",
+      "checkedAt": 1796538792534,
+      "issue": {
+        "id": "3244421372493456",
+        "reason": "revision-conflict",
+        "observations": {
+          "firstSeenAt": 1796536483859,
+          "lastSeenAt": 1796536904096,
+          "kinds": [
+            "delta"
+          ]
+        },
+        "variantsTruncated": false,
+        "locations": [
+          "RKS"
+        ],
+        "icaoLocations": [
+          "KRKS"
+        ],
+        "unscoped": false,
+        "variants": [
+          {
+            "id": "3244421372493456",
+            "sourceId": "NMS_ID_3244421372493456",
+            "classification": "DOMESTIC",
+            "number": "059",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "RKS"
+            ],
+            "icaoLocations": [
+              "KRKS"
+            ],
+            "accountability": "RKS",
+            "issuedAt": 1796536200000,
+            "updatedAt": 1796536200000,
+            "sourceUpdatedAt": "2026-12-06T05:50:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796536080000,
+            "endsAt": 1796622480000,
+            "effectiveStart": "202612060548",
+            "effectiveEnd": "202612070548",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON COMMERCIAL SERVICE RAMP FICON PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548. COND NOT MNT 2612060600-2612061100.",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!RKS 12/059 RKS APRON COMMERCIAL SERVICE RAMP FICON PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548. COND NOT MNT 2612060600-2612061100."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "A0824/26 NOTAMN Q) KZLC/QMNXX////000/999/4135N10903W005 A) KRKS B) 2612060548 C) 2612070548 E) APRON COMMERCIAL SERVICE RAMP FICON PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548. COND NOT MNT 2612060600-2612061100."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "a38ade8a3954f6ecfd895a18e6927dc498d9d54f025526e1d60eba3f36beeb5c"
+          },
+          {
+            "id": "3244421372493456",
+            "sourceId": "NMS_ID_3244421372493456",
+            "classification": "DOMESTIC",
+            "number": "59",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "RKS"
+            ],
+            "icaoLocations": [
+              "KRKS"
+            ],
+            "accountability": "RKS",
+            "issuedAt": 1796536200000,
+            "updatedAt": 1796536200000,
+            "sourceUpdatedAt": "2026-12-06T05:50:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796536080000,
+            "endsAt": 1796622480000,
+            "effectiveStart": "202612060548",
+            "effectiveEnd": "202612070548",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON COMMERCIAL SERVICE RAMP FICON PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548. COND NOT MNT .",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!RKS 12/059 RKS APRON COMMERCIAL SERVICE RAMP FICON PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548. COND NOT MNT 2612060600-2612061100."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "12/059 NOTAMR  Q) KZLC/QMNXX/IV/NBO/A/000/999/4135N10903W005  A) KRKS  B) 2612060548  C) 2612070548  E) COMMERCIAL SERVICE RAMP FICON   PATCHY COMPACTED SN BA MEDIUM TO POOR OBS AT 2612060548 COND NOT MNT 2612060600-2612061100."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "e90c936a16109ec07149a7797a12bc12c6cfbb3bb703206b43f0a7fb50f4bd49"
+          }
+        ]
+      }
+    },
+    {
+      "airport": "ICT",
+      "checkedAt": 1796538792534,
+      "issue": {
+        "id": "5756739582656723",
+        "reason": "revision-conflict",
+        "observations": {
+          "firstSeenAt": 1796536904096,
+          "lastSeenAt": 1796537534369,
+          "kinds": [
+            "delta"
+          ]
+        },
+        "variantsTruncated": false,
+        "locations": [
+          "ICT"
+        ],
+        "icaoLocations": [
+          "KICT"
+        ],
+        "unscoped": false,
+        "variants": [
+          {
+            "id": "5756739582656723",
+            "sourceId": "NMS_ID_5756739582656723",
+            "classification": "DOMESTIC",
+            "number": "116",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "ICT"
+            ],
+            "icaoLocations": [
+              "KICT"
+            ],
+            "accountability": "ICT",
+            "issuedAt": 1796536620000,
+            "updatedAt": 1796536620000,
+            "sourceUpdatedAt": "2026-12-06T05:57:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796536560000,
+            "endsAt": 1796622960000,
+            "effectiveStart": "202612060556",
+            "effectiveEnd": "202612070556",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON ALL FICON WET OBS AT 2612060556. COND NOT MNT 2612060700-2612061030.",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!ICT 12/116 ICT APRON ALL FICON WET OBS AT 2612060556. COND NOT MNT 2612060700-2612061030."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "A4297/26 NOTAMN Q) KZKC/QMNXX////000/999/3738N09725W005 A) KICT B) 2612060556 C) 2612070556 E) APRON ALL FICON WET OBS AT 2612060556. COND NOT MNT 2612060700-2612061030."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "60beb0b0d3175c7b00e768d1dc0ea3f5d7b56a9c504faf2b9e9511dc00c522a0"
+          },
+          {
+            "id": "5756739582656723",
+            "sourceId": "NMS_ID_5756739582656723",
+            "classification": "DOMESTIC",
+            "number": "116",
+            "series": "",
+            "year": "2026",
+            "locations": [
+              "ICT"
+            ],
+            "icaoLocations": [
+              "KICT"
+            ],
+            "accountability": "ICT",
+            "issuedAt": 1796536620000,
+            "updatedAt": 1796536620000,
+            "sourceUpdatedAt": "2026-12-06T05:57:00.000Z",
+            "canceledAt": "",
+            "referred": null,
+            "startsAt": 1796536560000,
+            "endsAt": 1796622960000,
+            "effectiveStart": "202612060556",
+            "effectiveEnd": "202612070556",
+            "endKind": "fixed",
+            "schedule": "",
+            "changeType": "N",
+            "lifecycle": "active",
+            "text": "APRON ALL FICON WET OBS AT 2612060556. COND NOT MNT .",
+            "translations": [
+              {
+                "type": "LOCAL_FORMAT",
+                "text": "!ICT 12/116 ICT APRON ALL FICON WET OBS AT 2612060556. COND NOT MNT 2612060700-2612061030."
+              },
+              {
+                "type": "OTHER:ICAO",
+                "text": "12/116 NOTAMR  Q) KZKC/QMNXX/IV/NBO/A/000/999/3738N09725W005  A) KICT  B) 2612060556  C) 2612070556  E) ALL FICON   WET OBS AT 2612060556 COND NOT MNT 2612060700-2612061030."
+              }
+            ],
+            "sequence": 1,
+            "correction": 0,
+            "revision": "f94e32e7059f1768833f035543b4bd82174a0f4ae802c500023ed8f432b7fccc"
+          }
+        ]
+      }
+    }
+  ]
+}

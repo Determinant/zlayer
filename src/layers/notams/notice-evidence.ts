@@ -15,10 +15,21 @@ export function domesticNoticeNumber(value: string): string | undefined {
   return parts ? `${parts[1]}/${numberContent(parts[2]!)}` : undefined;
 }
 export function bindsDomesticLocalNotice(record: NotamRecord, notice: LocalNotice): boolean {
+  return record.classification === 'DOMESTIC' && bindsLocalIdentity(record, notice) && noticeIntervalMatches(record, notice);
+}
+
+/** Native identity is usable independently of body interpretation or a missing
+ * validity suffix. This predicate supplies no content or lifecycle authority. */
+export function bindsLocalIdentity(record: NotamRecord, notice: LocalNotice): boolean {
+  if (record.series || notice.office !== record.accountability || !record.locations.includes(notice.location)) return false;
+  if (record.classification === 'FDC') {
+    const [year, number] = notice.number.split('/');
+    return notice.office === 'FDC' && /^\d{4}$/.test(record.year) && record.year.endsWith(year!) &&
+      numberContent(record.number) === numberContent(number!);
+  }
   const identity = domesticNoticeNumber(notice.number);
-  return identity !== undefined && record.classification === 'DOMESTIC' && !record.series && notice.office === record.accountability &&
-    record.locations.includes(notice.location) &&
-    (numberContent(record.number) === identity.split('/')[1] || domesticNoticeNumber(record.number) === identity) && noticeIntervalMatches(record, notice);
+  return identity !== undefined && record.classification === 'DOMESTIC' &&
+    (numberContent(record.number) === identity.split('/')[1] || domesticNoticeNumber(record.number) === identity);
 }
 
 function completeLocalNotice(record: NotamRecord, notice: LocalNotice, source: string): boolean {

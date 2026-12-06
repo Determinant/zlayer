@@ -132,10 +132,13 @@ export function surfaceClosureSubject(body: string): 'AD' | 'APRON' | 'RWY' | 'T
 
 /** A field marker is meaningful only in its expected state. Every transition
  * consumes input; complete multipart order/identity is checked by the owner. */
-function icaoPart(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: string): RepresentationResult<IcaoPart> {
+function icaoPart(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: string, conversion = false): RepresentationResult<IcaoPart> {
   const id = cursor.word(identity), change = cursor.word(/^NOTAM[NRC]$/)?.slice(-1) as IcaoPart['change'] | undefined;
   if (!id || !change) return fail('header');
-  const reference = change === 'N' ? '' : cursor.word(identity);
+  // A domestic conversion can omit an R reference. Only the field-extraction
+  // entry point admits that syntax; it never becomes a complete NOTAMR.
+  const reference = change === 'N' || conversion && change === 'R' && /^\d{2}\/\d{3}$/.test(id) && cursor.atField('Q)')
+    ? '' : cursor.word(identity);
   if (reference === undefined) return fail('header');
   const fields = icaoFields(cursor, allowMissingEnd, change === 'C' ? cancellationBody : undefined);
   return fields.ok ? { ok: true, value: { ...fields.value, identity: id, change, reference } } : fields;
@@ -247,6 +250,19 @@ export function parseFdcIcaoFields(source: string): RepresentationResult<Omit<Ic
 }
 
 export function parseIcaoNotice(source: string, options: { allowMissingEnd?: boolean; cancellationBody?: string } = {}): RepresentationResult<IcaoNotice> {
+  return parseIcaoRepresentation(source, options);
+}
+
+/** Extract a complete set of ordered conversion fields independently of its
+ * reference. Consumers must bind these fields to native identity/content and
+ * cannot use a missing reference as replacement or cancellation authority. */
+export function parseIcaoConversion(source: string): RepresentationResult<{ notice: IcaoNotice; reference: 'present' | 'absent' | 'not-applicable' }> {
+  const parsed = parseIcaoRepresentation(source, {}, true);
+  return parsed.ok ? { ok: true, value: { notice: parsed.value,
+    reference: parsed.value.change === 'N' ? 'not-applicable' : parsed.value.reference ? 'present' : 'absent' } } : parsed;
+}
+
+function parseIcaoRepresentation(source: string, options: { allowMissingEnd?: boolean; cancellationBody?: string }, conversion = false): RepresentationResult<IcaoNotice> {
   const representation = noticeRepresentation(source, true);
   if (!representation) return fail('limit');
   const cursor = new Cursor(representation), parts = new Map<number, IcaoPart>();
@@ -254,7 +270,7 @@ export function parseIcaoNotice(source: string, options: { allowMissingEnd?: boo
   let first: IcaoPart | undefined;
   do {
     if (parts.size >= 32) return fail('limit');
-    const parsed = icaoPart(cursor, options.allowMissingEnd ?? false, cancellationBody); if (!parsed.ok) return parsed;
+    const parsed = icaoPart(cursor, options.allowMissingEnd ?? false, cancellationBody, conversion); if (!parsed.ok) return parsed;
     const part = parsed.value, number = part.part?.number ?? 1;
     if (parts.has(number) || first && (!part.part || !first.part || part.part.total !== first.part.total || fieldsKey(part) !== fieldsKey(first))) return fail('multipart');
     first ??= part; parts.set(number, part);
@@ -273,6 +289,17 @@ export function parseIcaoNotice(source: string, options: { allowMissingEnd?: boo
  * Chapter 7 permits state prefixes for ROUTE/AIRSPACE. Dots remain literal
  * evidence at lexical boundaries; this is not punctuation correction. */
 export function parseLocalNotice(source: string): RepresentationResult<LocalNotice> {
+  return parseLocalRepresentation(source, false);
+}
+
+/** Missing validity is an explicit field state, not an invented interval or a
+ * complete-notice proof. Opaque body text and original spans remain available. */
+export function parseLocalFields(source: string): RepresentationResult<{ notice: LocalNotice; validity: 'present' | 'absent' }> {
+  const parsed = parseLocalRepresentation(source, true);
+  return parsed.ok ? { ok: true, value: { notice: parsed.value, validity: parsed.value.start ? 'present' : 'absent' } } : parsed;
+}
+
+function parseLocalRepresentation(source: string, allowMissingInterval: boolean): RepresentationResult<LocalNotice> {
   const representation = noticeRepresentation(source, true);
   if (!representation) return fail('limit');
   const cursor = new Cursor(representation);
@@ -329,13 +356,14 @@ export function parseLocalNotice(source: string): RepresentationResult<LocalNoti
           interval = /^(\d{10})\s*-\s*(\d{10}(?:EST)?|PERM)$/.exec(tokens.slice(last).map(t => t.value).join(' '));
           if (interval) break;
         }
-        if (!interval) return fail('interval');
+        if (!interval && !allowMissingInterval) return fail('interval');
+        if (!interval) last = tokens.length;
         const segment = cursor.segment(from, last);
         if (!segment) return fail('body');
         // Multipart local notices need a separately qualified assembly grammar.
         if (representation.tokens.slice(from, last).some((token, i, tokens) => /(?:^|\.)PART$/.test(token.value) &&
           /^\d+$/.test(tokens[i + 1]?.value ?? '') && tokens[i + 2]?.value === 'OF')) return fail('multipart');
-        result.start = interval[1]!; result.end = interval[2]!; result.body = segment.text; result.segments = [segment];
+        result.start = interval?.[1] ?? ''; result.end = interval?.[2] ?? ''; result.body = segment.text; result.segments = [segment];
         cursor.position = representation.tokens.length; state = 'done'; break;
       }
     }
