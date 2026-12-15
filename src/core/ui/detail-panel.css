@@ -139,7 +139,7 @@
   .detail-panel,
   .detail-panel--wide {
     --detail-edge-gap: 72px;
-    top: 8px;
+    top: var(--detail-top-gap, 8px);
     bottom: 8px;
     width: min(390px, calc(100% - 82px - var(--edge-handle-width)));
     height: auto;
@@ -154,7 +154,7 @@
 @container workspace (max-height: 300px) {
   .detail-panel,
   .detail-panel--wide {
-    top: 0;
+    top: var(--detail-top-gap, 0px);
     bottom: 0;
   }
   .feature-card { padding: 4px; }

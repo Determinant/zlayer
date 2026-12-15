@@ -4,10 +4,11 @@ import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 
 test.describe('airport details on touch screens', () => {
   test.use({ hasTouch: true });
-  for (const [width, height] of [[320, 568], [393, 852], [568, 320]] as const) {
+  for (const [width, height] of [[320, 568], [393, 852], [568, 320], [640, 320], [852, 393]] as const) {
     test(`stowing preserves Info, Plates, and ID at ${width}×${height}`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width, height });
       await page.goto('/');
+      await expect(page.getByRole('button', { name: 'Show NavLog', exact: true })).toBeVisible();
       await selectAirport(page, 'KSBA');
       const card = page.locator('.feature-card');
       const body = page.locator('.feature-card-content');

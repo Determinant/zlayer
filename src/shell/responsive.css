@@ -12,6 +12,9 @@
   }
 }
 
+/* Short detail panels must clear the route overlay's full touch target. */
+.app-shell:has(.route-navlog) .side-panels { --detail-top-gap: calc(max(24px, var(--touch-target)) + 8px); }
+
 /* Width changes rearrange the shell; panel sizing belongs to each component. */
 @media (max-width: 880px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }

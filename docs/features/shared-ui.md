@@ -62,6 +62,8 @@ affect the available viewport.
   editor, and resizing preserves an in-progress edit.
 - Feature cards keep the identifier, append action and close control outside one
   scrollable body. Metadata, tabs and details remain reachable even in short windows.
+  Short detail panels reserve space below the NavLog handle's full touch target,
+  keeping their header actions reachable in landscape and reduced-height windows.
   An unstowed feature-details card marks its map point with an open-center crosshair;
   every selected entity's identifier stays visible beside it. Stowing or closing the card
   removes this focus marker. See [Navigation](../../src/layers/navigation/README.md#interaction-efficiency).
