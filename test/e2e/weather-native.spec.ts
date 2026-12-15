@@ -6,10 +6,10 @@ import { FORECAST_REQUESTS, RAW_WEATHER_REQUESTS } from './weather-requests';
 // Exercise durable storage in a fresh real profile. WebKit's ephemeral context
 // can drop CacheStorage bodies when its final document unloads.
 const test = base.extend({
-  context: async ({ playwright, browserName, baseURL, headless }, use, testInfo) => {
+  context: async ({ playwright, browserName, baseURL, headless, launchOptions }, use, testInfo) => {
     const profile = testInfo.outputPath('profile');
     await mkdir(profile, { recursive: true });
-    const context = await playwright[browserName].launchPersistentContext(profile, { baseURL: baseURL!, headless });
+    const context = await playwright[browserName].launchPersistentContext(profile, { ...launchOptions, baseURL: baseURL!, headless });
     try { await use(context); } finally { await context.close(); }
   },
 });

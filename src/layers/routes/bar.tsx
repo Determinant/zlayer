@@ -1,8 +1,8 @@
 import { pluginStorage } from './storage';
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useMemo, useState } from 'react';
 import { PersistentDetails } from '../../core/ui/persistent-details';
 
-import { routeEntryPins, type RouteApproach, type RouteTerminal, type RouteEntry, type RoutePlan } from '@zlayer/domain';
+import { routeEntryPins, type FlightProfile, type RouteApproach, type RouteTerminal, type RouteEntry, type RoutePlan } from '@zlayer/domain';
 import type { CatalogResponse, GeoPointFeature, NavigationData } from '@zlayer/contracts';
 
 import { RouteEditor } from './editor';
@@ -15,8 +15,20 @@ import type { RouteMapPreview } from './map-preview';
 import { routeConditions } from './conditions';
 import type { DirectToAction } from './direct-to';
 import type { ProcedureSelection } from '../plates/data';
+import type { LayerStore } from '../../core/layers/store';
+import type { TerrainApi } from '../terrain/public';
+import type { WeatherAwcApi } from '../weather-awc/public';
+import type { NotamsApi } from '../notams/public';
+import { useRouteFlight, type RouteFlightState } from './use-route-flight';
+import { navLogRows } from './navlog-rows';
+import type { ProfileFocus } from './profile-inspection';
 
 type RouteBarProps = {
+  onFlightProfile?: ((profile: FlightProfile | undefined) => void) | undefined;
+  onProfileFocus?: ProfileFocus | undefined;
+  terrain?: LayerStore<TerrainApi | undefined> | undefined;
+  weather?: LayerStore<WeatherAwcApi | undefined> | undefined;
+  notams?: LayerStore<NotamsApi | undefined> | undefined;
   plan: RoutePlan;
   status: RouteLoadStatus;
   catalog: CatalogResponse;
@@ -64,9 +76,16 @@ export function RouteBar({
   onDepartureChange,
   onArrivalChange,
   onOpenPlate,
+  terrain,
+  weather,
+  notams,
+  onProfileFocus,
+  onFlightProfile,
 }: RouteBarProps) {
-  // Mount on first opening, then retain the drawer for its closing animation.
-  const [navlogOpen, setNavlogOpen] = useState<boolean>();
+  const flight = useRouteFlight(plan, weather);
+  useLayoutEffect(() => { onFlightProfile?.(flight.profile); }, [flight.profile, onFlightProfile]);
+  useLayoutEffect(() => () => onFlightProfile?.(undefined), [onFlightProfile]);
+  const [navlogOpen, setNavlogOpen] = useState(false);
   const navlogId = useId();
   const toggleNavlog = () => setNavlogOpen(open => !open);
   return (
@@ -114,17 +133,20 @@ export function RouteBar({
             </svg>
             <span>Fit</span>
           </button>
-          <RouteSummary plan={plan} status={status} />
+          <div className="route-overview">
+            <RouteTotals plan={plan} flight={flight} />
+            <RouteSummary plan={plan} status={status} />
+          </div>
         </>}
       />
-      {navlogOpen !== undefined && <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
-        plan={plan} status={status} revision={catalog.revision} />}
+      <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
+        plan={plan} status={status} revision={catalog.revision} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} onProfileFocus={onProfileFocus} />
     </section>
   );
 }
 
 function RouteSummary({ plan, status }: Pick<RouteBarProps, 'plan' | 'status'>) {
-  if (status === 'loading') return <Summary muted>Loading FAA index…</Summary>;
+  if (status === 'loading') return <span id="route-summary" className="route-summary is-muted">Loading FAA index…</span>;
   const messages = plan.issues.map(issue => issue.message);
   if (plan.procedures.length) messages.push('SID/STAR planning preview: paths and restrictions depend on the available procedure data. Consult the plates.');
   if (status === 'error') messages.unshift('Route data unavailable. Connect to download the FAA index.');
@@ -147,7 +169,7 @@ function RouteSummary({ plan, status }: Pick<RouteBarProps, 'plan' | 'status'>) 
             {warning ? <path d="M12 3 2 21h20Z M12 9v5 M12 17v1" />
               : <><circle cx="12" cy="12" r="9" /><path d="M12 11v6 M12 7v1" /></>}
           </svg>
-          <span>{warning ? messages[0] : `${Math.round(plan.distanceNm).toLocaleString()} NM · ${approachDetails.length ? 'Approach' : tecDetails.length ? 'TEC' : 'Route'} details`}</span>
+          <span>{warning ? messages[0] : `${approachDetails.length ? 'Approach' : tecDetails.length ? 'TEC' : 'Route'} details`}</span>
         </summary>
         <ul id="route-summary" className="route-issues" aria-live="polite">
           {[...messages, ...tecDetails, ...approachDetails, ...connectionDetails].map((message, index) => <li key={index}>{message}</li>)}
@@ -155,35 +177,18 @@ function RouteSummary({ plan, status }: Pick<RouteBarProps, 'plan' | 'status'>) 
       </PersistentDetails>
     );
   }
-  if (plan.waypoints.length < 2) return <Summary muted>{null}</Summary>;
-  return (
-    <Summary>
-      {plan.transitions.length > 0 && (
-        <>
-          via <strong>{plan.transitions.map(({ ident }) => ident).join(' · ')}</strong>
-          <i />
-        </>
-      )}
-      <strong>{plan.legs.length}</strong> {plan.legs.length === 1 ? 'leg' : 'legs'}
-      <i />
-      <strong>{Math.round(plan.distanceNm).toLocaleString()}</strong> NM
-    </Summary>
-  );
+  return null;
 }
 
-type SummaryProps = {
-  children: ReactNode;
-  muted?: boolean;
-};
-
-function Summary({ children, muted = false }: SummaryProps) {
-  const className = [
-    'route-summary',
-    muted ? 'is-muted' : '',
-  ].filter(Boolean).join(' ');
-  return (
-    <div id="route-summary" className={className} aria-live="polite">
-      {children}
-    </div>
-  );
+function RouteTotals({ plan, flight }: { plan: RoutePlan; flight: RouteFlightState }) {
+  const { rows, incomplete } = useMemo(() => navLogRows(plan, null, flight.departureTime, flight.profile, flight.legs), [plan, flight.departureTime, flight.profile, flight.legs]);
+  if (rows.length < 2) return null;
+  const total = rows.at(-1)!.totalConsumption;
+  const minutes = total.minutes === null ? null : Math.round(total.minutes);
+  const time = minutes === null ? '—' : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+  return <div id="route-totals" className="route-totals" role="status" aria-label="Route totals" title={`${flight.windStatus}${incomplete ? ' · known legs only' : ''}`}>
+    <span><strong>{plan.distanceNm.toFixed(1)}</strong> NM{incomplete ? '*' : ''}</span>
+    <span><strong>{time}</strong> <small>h:mm</small></span>
+    <span><strong>{total.gallons === null ? '—' : total.gallons.toFixed(1)}</strong> G</span>
+  </div>;
 }

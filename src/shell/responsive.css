@@ -45,6 +45,8 @@
 /* Keep the logo, search and Settings on one row, including narrow phones. */
 @media (max-width: 600px) {
   :root { --topbar-height: calc(var(--topbar-control-size) + 16px); --map-panel-gap: 8px; }
+  /* Expanded left tabs need a separate row below the NavLog's touch target. */
+  .app-shell:has(.route-navlog) .map-edge-tools { --edge-top-gap: calc(max(24px, var(--touch-target)) + 8px); }
   .topbar {
     column-gap: 6px;
     padding-inline: 8px;
@@ -78,4 +80,11 @@
   .route-tools, .app-shell > .route-bar .route-tools { grid-column: 2 / -1; grid-row: 2; gap: 8px; }
   .route-fit { width: auto; padding: 0 10px; }
   .route-fit span { display: inline; }
+}
+
+@media (max-width: 370px) and (min-height: 400px) {
+  .route-heading > span, .route-fit span { display: none; }
+  .route-fit { width: max(34px, var(--touch-target)); padding: 0; }
+  .route-tools, .app-shell > .route-bar .route-tools { gap: 4px; }
+  .route-recommend { padding-inline: 6px; }
 }

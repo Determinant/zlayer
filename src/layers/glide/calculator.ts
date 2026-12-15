@@ -15,7 +15,7 @@ export type GlideOrigin = {
   elevationFt?: number;
 };
 
-/** One origin's terrain and profile. The planner owns all discovery, geometry,
+/** One work window's terrain and latest origin profile. The planner owns discovery, geometry,
  * source invalidation and cache budgets; this kernel never sees the camera. */
 export class GlideCalculator {
   #grid: ElevationGrid | undefined;
@@ -31,6 +31,11 @@ export class GlideCalculator {
   }
 
   async calculate(origin: GlideOrigin, signal: AbortSignal) {
+    const result = await this.prepare(origin, signal);
+    return { ...result, footprint: profileFootprint(result.profile, origin.altitude, origin.ratio, origin.elevationFt) };
+  }
+
+  async prepare(origin: GlideOrigin, signal: AbortSignal) {
     signal.throwIfAborted();
     const { viewport, altitude, ratio, elevationFt } = origin;
     const bounds = viewportBounds(viewport), center = unwrapPoint(origin.coordinate, viewport);
@@ -40,7 +45,7 @@ export class GlideCalculator {
     while (layout.width * layout.height > 512 * 512) layout = elevationGridLayout(bounds, --zoom);
     const factor = planningCellFactor(layout);
     layout = elevationGridLayout(bounds, zoom - Math.log2(factor));
-    const key = JSON.stringify([viewport, center, zoom, factor]);
+    const key = JSON.stringify([viewport, zoom, factor]);
     if (key !== this.#key) {
       this.#key = key;
       this.#grid = { ...layout, values: new Float32Array(layout.width * layout.height).fill(NaN) };
@@ -53,7 +58,7 @@ export class GlideCalculator {
     // Sample whole planning cells around the reachable disk, including its halo.
     const radius = Math.min(Math.hypot(grid.width, grid.height) / grid.size,
       Math.ceil(Math.max(0, height) * ratio / minScale * grid.size / 16) * 16 / grid.size + 3 / grid.size);
-    if (!this.#profile || this.#profile.radius < radius) {
+    if (!this.#profile || this.#profile.center[0] !== center[0] || this.#profile.center[1] !== center[1] || this.#profile.radius < radius) {
       const mask = new Uint8Array(grid.width * grid.height);
       const left = Math.max(0, Math.floor((center[0] - radius) * grid.size) - grid.x);
       const right = Math.min(grid.width, Math.ceil((center[0] + radius) * grid.size) - grid.x);
@@ -76,6 +81,6 @@ export class GlideCalculator {
     } else work.profilesReused++;
     work.terrainSourceCells = this.pool.sourceCells - sourceCells;
     const profile = this.#profile;
-    return { profile, footprint: profileFootprint(profile, altitude, ratio, elevationFt), work };
+    return { profile, work };
   }
 }

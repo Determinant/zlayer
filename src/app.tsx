@@ -229,6 +229,11 @@ export function App() {
       </header>
 
       {loaded.routes && <RouteBar {...route.barProps} catalog={context.routing}
+        terrain={workspaceLayers.routes.terrain}
+        weather={workspaceLayers.routes.weather}
+        notams={workspaceLayers.routes.notams}
+        onProfileFocus={workspaceLayers.routes.profileFocus.publish}
+        onFlightProfile={workspaceLayers.routes.flightProfile.publish}
         onIdentify={loaded.navigation ? featureSelection.identifyFeature : undefined}
         onOpenPlate={loaded.plates ? openPlate : undefined} />}
 
@@ -277,6 +282,7 @@ export function App() {
                 feature={featureSelection.feature ?? selected}
                 catalog={context}
                 metarClient={metarLayer.client}
+                airportStations={globalAirports}
                 notamsApi={notamsApi}
                 onWeatherStatus={metarLayer.setReportStatus}
                 features={{ routes: !!loaded.routes, weather: !!loaded.metar, terrain: !!loaded.terrain, plates: !!loaded.plates }}

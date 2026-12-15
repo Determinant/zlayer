@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { gridFixture } from '../fixtures/awc-grids';
 import { WEATHER_NOW } from '../fixtures/awc-advisories';
+import { mockWeatherStations } from './weather-station-fixture';
 
 test.use({ serviceWorkers: 'block', hasTouch: true, viewport: { width: 393, height: 852 } });
 test.beforeEach(async ({ page }) => {
@@ -172,7 +173,8 @@ test('disabled plugins do not appear as startup work', async ({ page }) => {
   await expect(splash(page)).toHaveCount(0);
 });
 
-test('restored weather UI is usable while METAR and TAF responses are pending', async ({ page }) => {
+test('restored weather UI is usable while METAR and TAF responses are pending', async ({ page, context }) => {
+  await mockWeatherStations(context);
   await page.addInitScript(() => {
     localStorage.setItem('zlayer-ui:selected-feature', JSON.stringify({ version: 1, value: {
       type: 'Feature', id: 'airport:KSBA', geometry: { type: 'Point', coordinates: [-119.84, 34.43] },

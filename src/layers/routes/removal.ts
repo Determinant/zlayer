@@ -35,7 +35,7 @@ export function removeRoutePoint(draft: RouteDraft, plan: RoutePlan, point: Rout
   if (routePointRemovalProblem(plan, point)) return draft;
   const expand = new Set(routeItemsForPoint(plan, point).map(entry => entry.id));
   if (!point.edit) expand.add(point.source.entryId);
-  return { entries: draft.entries.flatMap(entry => {
+  return { ...draft, entries: draft.entries.flatMap(entry => {
     if (point.edit?.entryId === entry.id) return [];
     if (!expand.has(entry.id)) return [entry];
     return plan.waypoints.filter(candidate => candidate.source.entryId === entry.id && candidate !== point)

@@ -5,6 +5,7 @@ import { packagesForTerrainTile } from './sources';
 import { packagesForElevationTile } from './geographic';
 export { terrainSources, terrainSourceKey } from './sources';
 export { DEFAULT_ELEVATION_URL, TERRAIN_ATTRIBUTION } from './elevation';
+export { clearanceColor } from './clearance';
 
 /** Data-only provider for core sampling, independent of Terrain's map visibility. */
 export function createTerrainElevationReader(sources: readonly TerrainSource[], base: string, tileUrl: string): ElevationReader {

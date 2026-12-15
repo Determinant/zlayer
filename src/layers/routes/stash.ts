@@ -1,6 +1,6 @@
 import { isRecord } from '@zlayer/contracts';
 import { createRouteEntry, routeTokensFromText, type RouteDraft, type RouteEntry } from '@zlayer/domain';
-import { parseRouteEntries } from './draft-storage';
+import { parseRouteDraft } from './draft-storage';
 import { pluginStorage } from './storage';
 
 const stashSlot = pluginStorage.slot('stash', 'zlayer-route-stash-v1');
@@ -21,7 +21,7 @@ export function readRouteStash(storage?: StashStorage): SavedRoute[] {
     return value.routes.map((route: unknown) => {
       if (!isRecord(route) || typeof route.id !== 'string' || !route.id || ids.has(route.id) ||
         typeof route.name !== 'string' || !isRecord(route.draft)) throw new Error();
-      const draft = parseRouteEntries(route.draft.entries);
+      const draft = parseRouteDraft(route.draft);
       if (!draft?.entries.length) throw new Error();
       ids.add(route.id);
       return { id: route.id, name: route.name.trim(), draft };
@@ -92,5 +92,5 @@ export function editSavedDraft(draft: RouteDraft, text: string): RouteDraft {
     else if (i < old.length && matches[i + 1]![j]! > matches[i]![j + 1]!) i++;
     else entries.push(createRouteEntry(tokens[j++]!));
   }
-  return { entries: head.concat(entries, tail) };
+  return { ...draft, entries: head.concat(entries, tail) };
 }

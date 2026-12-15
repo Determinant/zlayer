@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { openPluginSettings as settings } from './settings';
+import { mockWeatherStations } from './weather-station-fixture';
 
 test.beforeEach(async ({ request }) => { await request.post('/__test/reset'); });
 
@@ -56,6 +57,7 @@ test('navigation and weather enable independently and preserve their choices acr
 });
 
 test('disabled weather removes airport reports and wind, stops requests, and keeps cached reports for re-enabling', async ({ page, context }, testInfo) => {
+  await mockWeatherStations(context);
   const now = Date.parse('2026-09-17T18:00:00Z');
   await page.clock.install({ time: now });
   const requests = { metar: 0, taf: 0 };

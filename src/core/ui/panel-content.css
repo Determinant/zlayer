@@ -86,3 +86,6 @@
 .ui-disclosure > summary:where(:hover) { text-decoration: underline; }
 .ui-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 3px; }
 .ui-disclosure[open] > summary { margin-bottom: var(--ui-panel-gap); }
+/* Opt-in density matches slim buttons without fixing the height of wrapping text. */
+.ui-disclosure--slim > summary { min-height: var(--ui-control-height-compact); padding-block: 4px; }
+.ui-disclosure--slim[open] > summary { margin-bottom: var(--ui-space-related); }

@@ -174,7 +174,7 @@ export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onL
         <button type="button" role="menuitem" aria-expanded={navlogOpen} aria-controls={navlogOpen ? navlogId : undefined}
           onClick={() => { close(); onToggleNavlog(); }}>{navlogOpen ? 'Hide' : 'Show'} NavLog</button>
         <button type="button" role="menuitem" disabled={plan.entries.length < 2}
-          onClick={() => { close(); onLoadRoute({ entries: [...plan.entries].reverse() }); }}>Reverse Route</button>
+          onClick={() => { close(); onLoadRoute({ entries: [...plan.entries].reverse(), ...(plan.profile ? { profile: plan.profile } : {}) }); }}>Reverse Route</button>
         <div role="separator" />
         <button type="button" role="menuitem" ref={copyButtonRef} disabled={!text}
           aria-haspopup="menu" aria-expanded={exportAction === 'copy'}
@@ -194,7 +194,7 @@ export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onL
         {formats('share')}
         <div role="separator" />
         <button type="button" role="menuitem" disabled={!plan.entries.length} onClick={() => {
-          setOpen(false); setStash({ mode: 'save', draft: structuredClone({ entries: plan.entries }) });
+          setOpen(false); setStash({ mode: 'save', draft: structuredClone({ entries: plan.entries, ...(plan.profile ? { profile: plan.profile } : {}) }) });
         }}>Save Route</button>
         <button type="button" role="menuitem" onClick={() => { setOpen(false); setStash({ mode: 'list' }); }}>Manage Routes</button>
         <div role="separator" />

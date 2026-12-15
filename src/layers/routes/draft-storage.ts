@@ -1,12 +1,12 @@
 import { isRecord } from '@zlayer/contracts';
-import { normalizeRouteCoordinate, parseRadialDefinition, radialDefinitionText, routeDraftFromText, routeTokensFromText, type RouteApproach, type RouteDraft, type RouteEntry, type RouteTerminal } from '@zlayer/domain';
+import { isRouteProfileIntent, normalizeRouteCoordinate, parseRadialDefinition, radialDefinitionText, routeDraftFromText, routeTokensFromText, type RouteApproach, type RouteDraft, type RouteEntry, type RouteTerminal } from '@zlayer/domain';
 import { pluginStorage } from './storage';
 import { EMPTY_ROUTE_DRAFT } from './draft';
 import { identificationFields } from './identification-storage';
 
 export const routeDraftRecord = pluginStorage.record('draft', {
   version: 2, fallback: EMPTY_ROUTE_DRAFT, legacyKey: 'zlayer-route-draft-v1',
-  decode: decodeDraft, encode: draft => ({ version: 2, entries: draft.entries }),
+  decode: decodeDraft, encode: draft => ({ version: 2, ...draft }),
 });
 
 function decodeDraft(value: unknown): RouteDraft | undefined {
@@ -17,7 +17,15 @@ function decodeDraft(value: unknown): RouteDraft | undefined {
     return routeDraftFromText(value.input, Object.fromEntries(Object.entries(pins).flatMap(([index, id]) =>
       /^(0|[1-9]\d*)$/.test(index) && Number(index) < count && typeof id === 'string' && id.length > 0 ? [[index, id]] : [])));
   }
-  return value.version === 2 ? parseRouteEntries(value.entries) : undefined;
+  return value.version === 2 ? parseRouteDraft(value) : undefined;
+}
+
+export function parseRouteDraft(value: unknown): RouteDraft | undefined {
+  if (!isRecord(value)) return;
+  const profile = value.profile;
+  if (profile !== undefined && !isRouteProfileIntent(profile)) return;
+  const draft = parseRouteEntries(value.entries);
+  return draft ? { ...draft, ...(profile ? { profile } : {}) } : undefined;
 }
 
 /** Shared boundary for active drafts and saved routes. Legacy attachments acquire

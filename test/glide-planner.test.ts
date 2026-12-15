@@ -15,11 +15,30 @@ function airport(lng = 0, id = String(lng)): GlideAirport {
 }
 function request(overrides: Partial<GlideRequest> = {}): GlideRequest {
   const bounds: Bounds = [-.025, -.025, .025, .025];
-  return { id: 1, viewport: boundsViewport(bounds), airports: [airport()], altitude: 6500, ratio: 8,
+  return { id: 1, viewport: boundsViewport(bounds), airports: [airport()], altitude: 6500, ownshipAltitude: overrides.altitude === undefined ? 6500 : overrides.altitude, pointAltitude: 6500, ratio: 8,
     segments: [[project([-2, 0]), project([2, 0])]], ownship: null, point: null,
     sources: [], sourceKey: 'terrain', airportKey: 'navigation', base: 'https://charts.test/', tileUrl: '', ...overrides };
 }
 const signal = () => new AbortController().signal;
+
+test('manual and flight altitudes invalidate only their own footprints and missing flight height preserves manual planning', async () => {
+  let reads = 0;
+  const planner = new GlidePlanner(async () => { reads++; return new Float32Array(65536); });
+  const start = request({ ownship: [0, 0], point: [.01, 0] });
+  const first = await planner.calculate(start, signal()), coldReads = reads;
+  const manual = await planner.calculate({ ...start, pointAltitude: 5000 }, signal());
+  assert.strictEqual(manual.areas, first.areas); assert.strictEqual(manual.ownship, first.ownship);
+  assert.notDeepEqual(manual.point!.area, first.point!.area);
+  assert.equal(manual.work.profilesReused, 1); assert.equal(manual.work.planReused, true);
+  const flight = await planner.calculate({ ...start, pointAltitude: 5000, altitude: 4000, ownshipAltitude: 4000 }, signal());
+  assert.strictEqual(flight.point, manual.point);
+  assert.notDeepEqual(flight.areas, manual.areas); assert.notDeepEqual(flight.ownship!.area, manual.ownship!.area);
+  assert.equal(flight.work.profilesReused, 2);
+  const unavailable = await planner.calculate({ ...start, pointAltitude: 5000, altitude: null, ownshipAltitude: null }, signal());
+  assert.equal(unavailable.ownship, null); assert.equal(unavailable.areas.features.length, 0);
+  assert.strictEqual(unavailable.point, flight.point);
+  assert.equal(unavailable.work.profilesReused, 0); assert.equal(reads, coldReads);
+});
 
 test('complete airport footprints survive pan, rotation and zoom without more terrain work', async () => {
   let reads = 0;
@@ -106,6 +125,26 @@ test('route edits reclip complete visited footprints off screen without terrain 
   assert.equal(restored.work.terrainCells, 0); assert.equal(restored.work.profilesBuilt, 0);
 });
 
+test('constant-height profile edits reclip and restore visited offscreen airports without discovery', async () => {
+  let reads = 0;
+  const planner = new GlidePlanner(async () => { reads++; return new Float32Array(65536); });
+  const profile = (latitude: number) => [{ line: [project([-2, latitude]), project([2, latitude])] as [Point, Point], fromFt: 18000, toFt: 18000 }];
+  const start = request({ altitude: 18000, ratio: 20, routeProfile: profile(0) });
+  const first = await planner.calculate(start, signal()), initialReads = reads;
+  const outside = { ...start, viewport: boundsViewport([.5, -.1, .7, .1]), airports: [], discover: false };
+  const shifted = await planner.calculate({ ...outside, routeProfile: profile(.2) }, signal());
+  assert.equal(shifted.airports.length, 1);
+  assert.notDeepEqual(shifted.areas, first.areas, 'profile geometry changes reclip even before displayed route geometry updates');
+  const removed = await planner.calculate({ ...outside, routeProfile: profile(1) }, signal());
+  assert.equal(removed.airports.length, 0);
+  const restored = await planner.calculate(outside, signal());
+  assert.deepEqual(restored.areas, first.areas); assert.deepEqual(restored.airports, first.airports);
+  assert.equal(reads, initialReads); assert.equal(restored.work.profilesBuilt, 0);
+  const lower = await planner.calculate({ ...outside, altitude: 5000,
+    routeProfile: profile(0).map(segment => ({ ...segment, fromFt: 5000, toFt: 5000 })) }, signal());
+  assert.equal(lower.airports.length, 0, 'height changes cannot reuse an offscreen footprint at the old height');
+});
+
 test('overview reconciliation cannot acquire new forward origins or retain ranges for obsolete inputs', async () => {
   let reads = 0;
   const planner = new GlidePlanner(async () => { reads++; return new Float32Array(65536); });
@@ -136,6 +175,12 @@ test('forward ranges retain complete geometry off screen and never follow an obs
   assert.equal(outside.work.terrainCells, 0); assert.equal(outside.work.footprintsReused, 2);
   const changed = await planner.calculate({ ...start, ownship: [.005, 0], point: null }, signal());
   assert.notDeepEqual(changed.ownship, first.ownship); assert.equal(changed.point, null);
+  assert.ok(changed.work.terrainCells < first.work.terrainCells * .05, 'nearby ownship movement retains its DEM window');
+  assert.equal(changed.work.profilesBuilt, 1, 'terrain geometry still uses the exact new position');
+  const jump = { ...start, viewport: boundsViewport([.99, .99, 1.01, 1.01]), ownship: [1, 1] as Point, point: null };
+  const jumped = await planner.calculate(jump, signal());
+  const fresh = await new GlidePlanner(async () => new Float32Array(65536)).calculate(jump, signal());
+  assert.deepEqual(jumped.ownship, fresh.ownship, 'leaving the work window rebuilds a complete new footprint');
   const newOffscreen = await planner.calculate({ ...start, ownship: [10, 0], point: [10, 0] }, signal());
   assert.equal(newOffscreen.ownship, null); assert.equal(newOffscreen.point, null);
   assert.equal(newOffscreen.work.terrainCells, 0);
@@ -181,7 +226,7 @@ test('selected landing arrival uses field elevation and reserve, responds to alt
   assert.strictEqual(again.point, first.point); assert.equal(reads, count);
   const higherField = await planner.calculate({ ...base, pointElevationFt: 4000 }, signal());
   assert.ok(higherField.pointRouteNm! < first.pointRouteNm!);
-  const low = await planner.calculate({ ...base, altitude: 2400 }, signal());
+  const low = await planner.calculate({ ...base, pointAltitude: 2400 }, signal());
   assert.equal(low.point!.area.features.length, 0); assert.equal(low.pointRouteNm, 0);
   const { pointElevationFt: _elevation, ...forwardRequest } = base;
   const forward = await planner.calculate(forwardRequest, signal());

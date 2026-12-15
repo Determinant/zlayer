@@ -1,7 +1,49 @@
 import type { TfrState } from './tfr-client';
-import { tfrDetailFresh, tfrTiming } from './tfr-time';
+import { TFR_STALE_MS, type AirspaceLimit } from '@zlayer/contracts';
+import { selectLayerStore, type LayerStore } from '../../core/layers/store';
+import type { TfrDisplayArea, TfrDisplayState } from './public';
+import { tfrDetailFresh, tfrNextChange, tfrSourceConflictsOnly, tfrTiming } from './tfr-time';
 
 export type TfrAreaSelection = { noticeId: string; areaId: string };
+
+/** Interpret only the normalized labels emitted by the TFR source adapter. */
+export function tfrAltitude(label: string): AirspaceLimit | null {
+  const value = label.replace(/^Excluding /, '');
+  if (value === 'SFC') return { reference: 'AGL', value: 0, label };
+  const level = /^FL(\d+(?:\.\d+)?)$/.exec(value);
+  if (level) return { reference: 'FL', value: Number(level[1]), label };
+  const feet = /^(\d+(?:\.\d+)?) ft (MSL|AGL|pressure altitude)$/.exec(value);
+  return feet ? { reference: feet[2] === 'pressure altitude' ? 'FL' : feet[2] as 'MSL' | 'AGL',
+    value: Number(feet[1]) / (feet[2] === 'pressure altitude' ? 100 : 1), label } : null;
+}
+
+/** Reuse area identities through ordinary clock/loading notifications. No copied source or timer. */
+export function createTfrDisplayStore(store: LayerStore<TfrState>): LayerStore<TfrDisplayState> {
+  let snapshot: TfrState['snapshot'], previousTime = -Infinity, nextChange = -Infinity;
+  let areas: TfrDisplayArea[] = [], reviewCount = 0;
+  return selectLayerStore(store, state => {
+    const { now } = state;
+    if (snapshot !== state.snapshot || now < previousTime || now >= nextChange) {
+      snapshot = state.snapshot; previousTime = now; nextChange = tfrNextChange(snapshot, now);
+      const issues = new Map(snapshot?.issues?.map(issue => [issue.id, issue]));
+      areas = (snapshot?.notices ?? []).flatMap(notice => notice.areas.flatMap(area => {
+        const timing = tfrTiming(notice, area, now);
+        if (!timing) return [];
+        const issue = issues.get(notice.id);
+        const { windows: _windows, ...published } = area;
+        return [{ ...published, id: `${notice.id}:${area.id}`, noticeId: notice.id, title: notice.title, type: notice.type, text: notice.text,
+          floor: tfrAltitude(area.lower), ceiling: tfrAltitude(area.upper),
+          timing: { status: timing.status, startsAt: timing.startsAt, endsAt: timing.endsAt }, detailCheckedAt: notice.detailCheckedAt,
+          warning: issue ? issue.validityConflict ? 'FAA validity dates disagree. Showing retained detail.' : 'FAA detail refresh failed. Showing retained detail.'
+            : !tfrDetailFresh(notice, now) ? 'Check FAA source for current boundaries and timing.' : undefined }];
+      }));
+      reviewCount = tfrReviewNotices(state).length;
+    }
+    return { areas, checkedAt: snapshot?.checkedAt, loading: state.loading, error: state.error, reviewCount,
+      stale: !!snapshot && (now < snapshot.checkedAt || now - snapshot.checkedAt >= TFR_STALE_MS || !!state.error ||
+        !!snapshot.error && !tfrSourceConflictsOnly(snapshot, now)) };
+  });
+}
 
 /** Resolve identities against current source data and time, never retained map properties. */
 export function selectedTfrAreas(state: TfrState, selected: readonly TfrAreaSelection[]) {
@@ -20,7 +62,8 @@ export function tfrReviewNotices(state: TfrState) {
   const issues = new Map(state.snapshot?.issues?.map(issue => [issue.id, issue]));
   return [...new Set([...notices.keys(), ...issues.keys()])].sort().flatMap(id => {
     const notice = notices.get(id), issue = issues.get(id), reasons: string[] = [];
-    if (issue) reasons.push(issue.reason === 'detail-invalid' ? 'FAA detail could not be validated' : 'FAA detail unavailable');
+    if (issue) reasons.push(issue.validityConflict ? 'FAA validity dates disagree' :
+      issue.reason === 'detail-invalid' ? 'FAA detail could not be validated' : 'FAA detail unavailable');
     if (notice) {
       if (!notice.areas.length || notice.areas.every(area => !area.geometry)) reasons.push('Boundary unavailable');
       else if (notice.areas.some(area => !area.geometry)) reasons.push('Some boundaries unavailable');

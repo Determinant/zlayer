@@ -155,11 +155,11 @@ test('masked core DEM only acquires intersecting active tiles and leaves unreque
 
 function request(overrides: Partial<GlideRequest> = {}): GlideRequest {
   const bounds: [number, number, number, number] = [-.6, -.6, .6, .6];
-  return { id: 1, viewport: boundsViewport(bounds), airports: [airport], altitude: 6500, ratio: 8,
+  return { id: 1, viewport: boundsViewport(bounds), airports: [airport], altitude: 6500, ownshipAltitude: overrides.altitude === undefined ? 6500 : overrides.altitude, pointAltitude: 6500, ratio: 8,
     segments: [[project([-.5, 0]), project([.5, 0])]], ownship: null, sources: [], sourceKey: 'flat', base: 'https://charts.test/', tileUrl: '', ...overrides };
 }
 
-test('slider adjustments reuse polar terrain profiles and ownship movement reuses the merged airport plan', async t => {
+test('flight altitude adjustments reuse polar terrain profiles and ownship movement reuses the merged airport plan', async t => {
   let reads = 0;
   const calculator = new GlidePlanner(async () => { reads++; return new Float32Array(65536); });
   const signal = new AbortController().signal, start = performance.now();
@@ -175,6 +175,30 @@ test('slider adjustments reuse polar terrain profiles and ownship movement reuse
   assert.equal(moving.work.planReused, true); assert.strictEqual(moving.areas, warm.areas);
   assert.equal(moving.work.profilesBuilt, 1);
   t.diagnostic(`Origin DEMs: ${cold.work.terrainCells} cells cold, ${warm.work.terrainCells} warm; profiles ${cold.work.profilesBuilt} cold, ${warm.work.profilesBuilt} warm; ${coldMs.toFixed(1)} ms cold / ${warmMs.toFixed(1)} ms slider (non-gating timing)`);
+});
+
+test('moving origins reuse DEM cells while exactly matching a fresh terrain profile at every new position', async t => {
+  const viewport = boundsViewport([-.3, -.3, .3, .3]);
+  const tiles = new Map<string, Float32Array>();
+  const read = async ({ z, x, y }: { z: number; x: number; y: number }) => {
+    const key = `${z}/${x}/${y}`;
+    if (!tiles.has(key)) tiles.set(key, Float32Array.from({ length: 65536 }, (_, i) => {
+      const lon = ((x * 256 + i % 256) / (256 * 2 ** z) - .5) * 360;
+      return lon > .08 && lon < .09 ? 4000 : lon < -.1 ? NaN : 300;
+    }));
+    return tiles.get(key)!;
+  };
+  const warm = new GlideCalculator(read), signal = new AbortController().signal;
+  let reusedCells = 0, freshCells = 0;
+  for (let i = 0; i <= 12; i++) {
+    const origin = { coordinate: [i * .001, i * .0002] as Point, viewport, altitude: 6500 - i * 10, ratio: 8 };
+    const actual = await warm.calculate(origin, signal), fresh = await new GlideCalculator(read).calculate(origin, signal);
+    assert.deepEqual(actual.footprint, fresh.footprint, 'retained cells preserve ridges, gaps, and exact new-origin results');
+    assert.equal(actual.work.profilesBuilt, 1, 'each accepted position gets new polar terrain geometry');
+    if (i) { reusedCells += actual.work.terrainCells; freshCells += fresh.work.terrainCells; }
+  }
+  assert.ok(reusedCells < freshCells * .02, 'only the newly exposed terrain crescent is copied');
+  t.diagnostic(`12 moving fixes: ${reusedCells} terrain cells copied with reuse / ${freshCells} with fresh grids.`);
 });
 
 test('a rotated work window masks terrain acquisition and bounds the kernel profile', async () => {

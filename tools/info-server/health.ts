@@ -30,7 +30,7 @@ export type InfoHealthInput = {
   radar: Radar; radarMotion: Motion; advisories: Record<string, Published>; notams: NotamFeedStatus;
   globalPressure: Forecast;
   pireps: Published;
-  tfrs: Published & { unresolvedRecords: number };
+  tfrs: Published & { unresolvedRecords: number; sourceConflictOnly?: boolean };
   notamReconciliation: { state: string; error: string | null; nextAttemptAt: number } | null;
 };
 type FreshnessCheck = { clock: string; timestamp: number | null; fresh: boolean; maxAgeMs?: number };
@@ -45,13 +45,16 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
     ({ clock, timestamp: timestamp ?? null, maxAgeMs, fresh: freshAt(timestamp, now, maxAgeMs, tolerance) });
   const horizon = (timestamp: number | undefined): FreshnessCheck =>
     ({ clock: 'forecast-horizon', timestamp: timestamp ?? null, fresh: timestamp !== undefined && timestamp >= now });
-  function source(name: string, value: Published, maxAge: number, options: { valid?: boolean; checks?: FreshnessCheck[]; coverage?: SourceHealth['coverage'] } = {}) {
+  function source(name: string, value: Published, maxAge: number, options: { valid?: boolean; checks?: FreshnessCheck[]; coverage?: SourceHealth['coverage']; errorIsWarning?: boolean } = {}) {
     const freshness = [age('source-check', value.checkedAt, maxAge, 30_000), ...(options.checks ?? [])];
     const fresh = freshness.every(check => check.fresh) && options.valid !== false;
     sources[name] = { available: value.ready, fresh, coverage: options.coverage ?? 'complete', checkedAt: value.checkedAt ?? null,
       nextAttemptAt: value.nextAttemptAt ?? null, error: value.error ?? null, errorDetail: value.errorDetail ?? null, freshness };
     const reason = !value.ready ? 'unavailable' : !fresh ? 'stale' : value.error;
-    if (reason) problems.push({ product: name, reason, severity: 'error' });
+    if (reason) {
+      const warning = value.ready && fresh && options.errorIsWarning;
+      (warning ? warnings : problems).push({ product: name, reason, severity: warning ? 'warning' : 'error' });
+    }
   }
   for (const product of ['clouds', 'icing', 'winds']) {
     const value = input.forecasts[product] ?? { ready: false };
@@ -86,7 +89,8 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
   }
   source('pireps', input.pireps, INFO_FRESHNESS.advisory,
     { coverage: input.pireps.ready ? 'complete' : 'unknown' });
-  source('tfrs', input.tfrs, INFO_FRESHNESS.tfrs, { coverage: input.tfrs.unresolvedRecords ? 'partial' : 'complete' });
+  source('tfrs', input.tfrs, INFO_FRESHNESS.tfrs, { coverage: input.tfrs.unresolvedRecords ? 'partial' : 'complete',
+    errorIsWarning: input.tfrs.error === 'incomplete-details' && input.tfrs.sourceConflictOnly === true });
   const feed = input.notams;
   if (feed.enabled) {
     source('notams', { ready: feed.generation !== null, checkedAt: feed.checkedAt, error: feed.error, nextAttemptAt: feed.nextAttemptAt },

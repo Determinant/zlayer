@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isNotamSourceIssue, type NotamRecord } from '@zlayer/contracts';
 import fixture from './fixtures/notams-ewr-designator-2026-10-22.json';
+import lists from './fixtures/notams-ind-list-spacing-2026-12-15.json';
 import { aixm } from './fixtures/notams';
 import { permutations, batchPartitions } from './helpers/permutations';
 import { createNotamXmlParser, recordWithRevision } from '../tools/info-server/notams/normalize';
@@ -18,10 +19,12 @@ const textChanged = (r: NotamRecord, before: string, after: string) => changed(r
   text: r.text.replaceAll(before, after), translations: r.translations.map(t => ({ ...t, text: t.text.replaceAll(before, after) })),
 });
 
-test('captured EWR designator spacing resolves in both XML and stored forms, retaining all originals', () => {
+for (const captured of [fixture, lists]) test(`captured ${captured.issues[0]!.locations[0]} designator spacing resolves in XML and stored forms, retaining all originals`, () => {
+  const issue = captured.issues[0]!; assert.ok(isNotamSourceIssue(issue));
+  const [spaced, compact] = issue.variants as [NotamRecord, NotamRecord];
   const parsed: NotamRecord[] = [];
   for (const r of issue.variants) {
-    const parser = createNotamXmlParser(r => parsed.push(r), { count: 1, snapshotAt: fixture.checkedAt });
+    const parser = createNotamXmlParser(r => parsed.push(r), { count: 1, snapshotAt: captured.checkedAt });
     parser.write(aixm(r)); parser.finish();
   }
   for (const variants of [issue.variants, parsed]) for (const order of permutations(variants)) {
@@ -29,13 +32,42 @@ test('captured EWR designator spacing resolves in both XML and stored forms, ret
     assert.equal(decision.kind, 'resolved');
     if (decision.kind === 'resolved') {
       assert.ok(decision.proofs.includes('surface-designator-spacing'));
-      assert.ok(decision.proofs.includes('source-year-omission'));
-      assert.equal(decision.record.text, compact.text); assert.equal(decision.record.year, '2026');
+      if (captured === fixture) assert.ok(decision.proofs.includes('source-year-omission'));
+      assert.equal(decision.record.text, captured === fixture ? compact.text : spaced.text); assert.equal(decision.record.year, '2026');
       assert.equal(decision.record.updatedAt, spaced.updatedAt); assert.equal(decision.record.endsAt, spaced.endsAt);
       for (const t of variants.flatMap(r => r.translations)) assert.ok(decision.record.translations.some(v => v.type === t.type && v.text === t.text));
       assert.equal(collectNotamRecords({ records: [decision.record] }, order).issues?.length ?? 0, 0);
     }
     assert.deepEqual(order, saved);
+  }
+});
+
+test('taxiway closure lists preserve identifiers, order, separators and every surrounding qualifier', () => {
+  const issue = lists.issues[0]!; assert.ok(isNotamSourceIssue(issue));
+  const [spaced, compact] = issue.variants as [NotamRecord, NotamRecord];
+  for (const body of ['TWY A,BB7 CLSD', 'APRON EAST RAMP TXL C2,DD42,Z99 CLSD']) {
+    const a = textChanged(spaced, spaced.text, body.replaceAll(',', ', '));
+    const b = textChanged(compact, compact.text, body);
+    for (const order of permutations([a, b])) assert.equal(resolveNotamRevision(order).kind, 'resolved', body);
+  }
+  const contrary = [
+    'TWY C2,C7,C8,C10 CLSD', 'TWY C2,C8,C7,C9 CLSD', 'TWY C2,C7,C9 CLSD',
+    'TWY C2-C9 CLSD', 'TWY C2 C7,C8,C9 CLSD', 'TWY C2,C7,C8,C9 CLSD EXC EMERG',
+  ].map(body => textChanged(compact, compact.text, body));
+  contrary.push(changed(spaced, { translations: spaced.translations.map(t => t.type === 'OTHER:ICAO'
+    ? { ...t, text: t.text.replace('QMXLC', 'QMXLT') } : t) }));
+  for (const negative of contrary) for (const order of permutations([spaced, compact, negative])) for (const batches of batchPartitions(order)) {
+    let state: ReturnType<typeof collectNotamRecords> = { records: [] };
+    for (const batch of batches) state = collectNotamRecords(state, batch);
+    assert.equal(state.records.length, 0); assert.equal(state.issues?.length, 1);
+    assert.equal(collectNotamRecords(state, [spaced, compact]).issues?.length, 1);
+    assert.equal(rebaseNotamRecords(state, [compact], lists.checkedAt).issues?.length, 1);
+  }
+  for (const body of ['TWY A 1,B CLSD', 'TWY 1,2 CLSD', 'RWY 01,02 CLSD', 'TWY A,B UNKNOWN',
+    'TWY A CLSD 100,200FT', `TWY ${Array.from({ length: 33 }, (_, i) => `A${i + 1}`).join(',')} CLSD`]) {
+    const a = textChanged(spaced, spaced.text, body.replaceAll(',', ', '));
+    const b = textChanged(compact, compact.text, body);
+    assert.equal(resolveNotamRevision([a, b]).kind, 'unresolved', body);
   }
 });
 

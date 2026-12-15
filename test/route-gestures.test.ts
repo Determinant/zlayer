@@ -817,6 +817,7 @@ test('workspace TFR inspection shares context-menu and long-press suppression wi
   const registry = new PluginRegistry<{ notams: import('../src/layers/notams/public').NotamsApi }>();
   const provider = registry.registration('notams', { publicApi: scope => ({
     state: createLayerStore({ queries: {}, now: 0 }), charted: createLayerStore([]), chartedTfrs: createLayerStore([]),
+    tfrs: createLayerStore({ areas: [], checkedAt: undefined, loading: false, error: undefined, stale: false, reviewCount: 0 }),
     retain: () => () => {}, previewChart: () => ({ update() {}, highlight: () => () => {}, release() {} }), retry() {},
     contextActions: scope.command(() => [{ id: 'notams:inspect-tfr', label: 'Inspect TFRs',
       select: scope.command(() => { inspections++; }) }]),
@@ -884,7 +885,7 @@ test('workspace retry restores route gestures after an initial snapshot failure 
       } }),
       preview: scope.store(createLayerStore(undefined)), displayedRoutes: scope.store(createLayerStore([])),
       editing: scope.store(createLayerStore<RouteMapEditing | undefined>(() => {})),
-      actions: { insert() {}, replace() {}, remove() {} },
+      flightProfile: createLayerStore(undefined), setCruiseAltitude() {}, actions: { insert() {}, replace() {}, remove() {} },
     };
   } });
   provider.activate();
@@ -958,7 +959,7 @@ for (const failure of ['move', 'release'] as const) test(`a route preview failur
   const host = new MapLayerHost(map, (id, error) => errors.push(`${id}:${String(error)}`));
   const registry = new PluginRegistry<{ routes: RoutesApi; ruler: import('../src/layers/ruler/public').RulerApi; plates: import('../src/layers/plates/public').PlatesApi }>();
   const registration = registry.registration('routes', { publicApi: () => ({
-    plan: createLayerStore(fixture.getRoute()), preview: createLayerStore(undefined), displayedRoutes: createLayerStore([]), editing,
+    plan: createLayerStore(fixture.getRoute()), preview: createLayerStore(undefined), displayedRoutes: createLayerStore([]), editing, flightProfile: createLayerStore(undefined), setCruiseAltitude() {},
     actions: {
       insert() { assert.fail('must not edit after renderer failure'); },
       replace() { assert.fail('must not edit after renderer failure'); },

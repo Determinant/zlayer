@@ -1,6 +1,6 @@
 import { GRID_BELOW_GROUND, GRID_MISSING, GRID_OUTSIDE, type AwcGridField } from '@zlayer/contracts';
 import { decodeGrib, lambertGeometrySignature, type GribIdentity, type LambertGrid } from '../../src/layers/weather-awc/grids/grib';
-import { samplingMap, projectField, windRotation } from '../../src/layers/weather-awc/grids/conversion';
+import { samplingMap, projectField, windRotation, convertValue } from '../../src/layers/weather-awc/grids/conversion';
 import type { NativeManifest } from '../../src/layers/weather-awc/grids/native-source';
 import { packGridBands } from '../../src/layers/weather-awc/grids/packed';
 import { weatherTiming } from '../../src/layers/weather-awc/grids/performance';
@@ -48,6 +48,14 @@ export function createConverter() {
       values = new Float32Array(width * height * value.fields.length);
       received.clear(); if (terrain) received.add('terrain'); windGrid = undefined;
     },
+    surfaceWind() {
+      if (manifest.product !== 'winds' || !terrain) throw new Error('Surface winds require model terrain');
+      const count = terrain.length;
+      // The anchor's MSL height is derived from the same terrain used to mask
+      // pressure levels. No temperature is inferred at the 10 m wind height.
+      for (let i = 0; i < count; i++) values[i] = convertValue('windHeight', terrain[i]! + 10);
+      values.fill(GRID_MISSING, 3 * count); received.add('windHeight'); received.add('temperature');
+    },
     field(field: AwcGridField, raw: ArrayBuffer, identity: GribIdentity) {
       const done = weatherTiming('grib-project');
       try {
@@ -58,7 +66,7 @@ export function createConverter() {
       const band = manifest.fields.indexOf(field);
       if (band < 0 || received.has(field) || manifest.product !== 'clouds' && !terrain) throw new Error('Unexpected NOAA field order');
       const count = indices.length;
-      projectField(field, decoded.values, indices, values.subarray(band * count, (band + 1) * count), terrain, identity.altitude,
+      projectField(field, decoded.values, indices, values.subarray(band * count, (band + 1) * count), terrain, identity.surface === 102 ? identity.altitude : undefined,
         field === 'icingSeverity' ? values.subarray(0, count) : undefined);
       if (manifest.product === 'winds') {
         const target = values.subarray(band * count, (band + 1) * count);

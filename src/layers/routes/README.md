@@ -29,6 +29,7 @@ This adds airport points for direct route planning, not global fixes, airways or
 
 This guide covers route editing, resolution, recommendations and persistence.
 Supporting guides cover [terminal procedures](terminal-procedures.md),
+[profile airspace cross-sections](airspace.md),
 [approach geometry](approach-geometry.md) and
 [coverage, source evidence and remaining validation](approach-coverage.md).
 The [point-identification guide](radial-distance-plan.md) defines radial/bearing
@@ -581,24 +582,68 @@ app handoff. **Open in ForeFlight** automatically uses ForeFlight coordinate
 syntax. The menu does not detect whether ForeFlight is installed.
 
 **Show NavLog** reveals a compact drawer below the route input without resizing
-the map. The lower bezel collapses the entire drawer, leaving no tab behind;
-reopen it from the Route menu. Closing with the bezel or Escape returns focus
-to the Route button. Closed rows retain their last rendered content and scroll
+the map. Its bezel tab remains visible while stowed, including before the first
+opening, and toggles the drawer. The visible tab stays 24px high and 72px wide
+on larger screens. On phones it shifts left and narrows to 64px to clear the map
+zoom controls; its transparent tap area extends to 44px high on touch devices.
+The Route menu also toggles NavLog. Closing
+with the bezel or Escape returns focus to the opener, either the tab or the Route
+button. Closed rows retain their last rendered content and scroll
 position through the closing animation, without recalculating on route edits;
 reopening immediately uses the latest plan. The open drawer follows route edits,
 uses the shared panel scrollbar, and keeps its column headings visible while scrolling.
 Waypoint names share the route chips' type colors: ice blue airports, soft gray fixes,
 lavender navaids, slate NDBs, and amber VFR waypoints. Procedure groups remain green.
 Subtle alternating backgrounds across waypoint rows help track course and distance.
-Rows describe the incoming leg at each expanded waypoint occurrence: initial
-course, leg NM, and cumulative NM. Courses show magnetic / true (for example,
-`113°M / 126°T`), retaining true course when the magnetic reference is unavailable; curved and
-composite paths show **Varies**. Distances use resolved route geometry, with gaps,
+The header, table cells, profile notes and footer share a 12px horizontal inset.
+Phone layouts retain that inset and scroll the table rather than compressing cell
+padding. Rows remain 32px high. Navigation values, including time, distance and
+fuel, use 12px tabular text; 11px is reserved for column labels, units and secondary
+metadata. Metric columns include their padding when sizing to long values.
+Rows describe the incoming leg at each expanded waypoint occurrence. **MH/TC**
+pairs the average wind-corrected magnetic heading with the original true course.
+Heading has an explicit true-north fallback when magnetic data is unavailable;
+curved and composite paths show **Varies**. The centered **GS/Wind** heading labels
+average groundspeed and compact head/tailwind arrows. **Leg (Time/NM/G)** and
+**Total (Time/NM/G)** keep time, nautical miles and US gallons on one line.
+Leg and Total each size their shared numeric grid tracks from the longest formatted
+values in that column. Values are centered in those tracks so unused digit space
+does not gather on one side of the slashes. Slashes use their natural width with
+1px gaps; longer values widen the table instead of overlapping. The wind indicator
+reserves space for its partial-coverage marker. Long published procedure restrictions
+truncate within the waypoint cell; the full text remains in its tooltip and
+accessible content, and cannot paint over altitude or navigation values.
+The summary after **Fit** keeps distance, time and fuel visible on phones too;
+the NavLog header shows wind availability instead of repeating route totals.
+The header wraps its status and Retry action without clipping. Wind errors stay
+in an expandable **Wind failure details** block; **Wind source & timing** exposes
+departure and HRRR run times without requiring hover. Footer units use metadata
+type, while empty states and warnings use the shared supporting-text role.
+Unresolved route issues expand in place to show their full messages. These
+disclosures work by keyboard and touch and remain within the panel while the
+numeric table scrolls horizontally.
+NavLog disclosures use the shared slim 32px summary with 4px between footer
+items, matching the density of its controls. Expanded source fields share label
+and value alignment. Long labels may increase the row height instead of clipping.
+The footer explains units and wind arrows; partial coverage stays in the status
+and each affected wind indicator's tooltip and accessible label.
+Distances use resolved route geometry, with gaps,
 VTF and missed-approach sections identified. Attached airport markers do not
 become extra flown legs. Map planning connections and NavLog share the same
 flight-sequence calculation: departure bundle markers are omitted unless an incoming
-leg actually reaches that airport as an intermediate stop. Incomplete routes show known distance only; holds and
-schematic paths are excluded. Speed, time and fuel are not modeled in this view.
+leg actually reaches that airport as an intermediate stop. Table distances show known connections only; holds and
+schematic paths are excluded. The profile separately estimates displayed procedure
+paths, direct connections across unresolved routing, and one circuit per hold.
+Its graph supports horizontal zoom/pan, nested terrain corridor lines, and
+hover/tap inspection with 100%/50%/25% clearance at the selected distance. A
+vertical bar reaches the inner 25% terrain line, and a matching map marker
+identifies that route position without moving the camera.
+The single-line altitude column opens crossing,
+incoming-leg cruise and whole-leg minimum edits. A collapsible profile
+above the table uses saved aircraft performance and optional terrain data through
+the plugin bridge. See [altitude planning](profile.md) for the calculation,
+persistence, corridor and [time/fuel assumptions](profile.md#time-and-fuel).
+[Forecast winds](winds.md) describes the AWC bridge, interpolation and limits.
 
 **Reverse Route**, immediately below Show/Hide NavLog, reverses the entire draft's
 entry order, including input committed when opening the menu. Entry identities,

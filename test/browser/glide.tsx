@@ -9,7 +9,7 @@ import { LayerPanels } from '../../src/core/layers/panels';
 import { EdgePanels } from '../../src/core/ui/edge-panels';
 import { PANEL_LAYOUT } from '../../src/workspace/panel-layout';
 import { useLayerSnapshot } from '../../src/core/layers/use-snapshot';
-import { emptyRoutePlan, type RoutePlan } from '@zlayer/domain';
+import { calculateFlightProfile, createRouteResolver, DEFAULT_ROUTE_PROFILE, distanceNm, emptyRoutePlan, type FlightProfile, type ProfilePosition, type RoutePlan } from '@zlayer/domain';
 import { PluginRegistry } from '../../src/core/layers/bridge';
 import { createLayerInput, createLayerStore } from '../../src/core/layers/store';
 import type { RoutesApi } from '../../src/layers/routes/public';
@@ -31,7 +31,7 @@ declare global { interface Window { glideRasterAudit: typeof glideRasterAudit } 
 window.glideRasterAudit = glideRasterAudit;
 const catalog: CatalogResponse = { schemaVersion: 1, revision: '2026-09-03', generatedAt: '2026-09-03T00:00:00Z', charts: [], weather: [],
   navigation: [{ id: 'airports', title: 'Airports', count: 3, sourceCount: 3, minZoom: 0, url: '/chart-data/2026-09-03/nav/airports.geojson' }] };
-declare global { interface Window { glideAudit: { map: Map; remount(): void; route(coordinates: Point[] | null): void; ownship(coordinates: Point | null, state?: GpsSnapshot['state']): void; provider(id: 'routes' | 'ownship', enabled: boolean): void } } }
+declare global { interface Window { glideAudit: { map: Map; remount(): void; route(coordinates: Point[] | null): void; cruise(altitude: number): void; profile(path: ProfilePosition[]): void; ownship(coordinates: Point | null, state?: GpsSnapshot['state'], altitude?: number | null): void; provider(id: 'routes' | 'ownship', enabled: boolean): void } } }
 function Fixture() {
   const target = useRef<HTMLDivElement>(null);
   const [plugin] = useState(createGlidePlugin);
@@ -48,14 +48,24 @@ function Fixture() {
       canvasContextAttributes: { preserveDrawingBuffer: true }, style: { version: 8, glyphs: '/fonts/{fontstack}/{range}.pbf', sources: {},
         layers: [{ id: 'background', type: 'background', paint: { 'background-color': '#eeeae1' } }] } });
     const displayed = createLayerStore<readonly RoutePlan[]>([{ ...emptyRoutePlan(), approachExtensions: [[[-120.1, 34.43], [-119.4, 34.43]]] }]);
+    const plan = createLayerStore(emptyRoutePlan());
+    const template = calculateFlightProfile(createRouteResolver([])('342548N1200600W 342548N1192400W'));
+    const flightProfile = createLayerStore<FlightProfile | undefined>(undefined);
+    let routeCoordinates: Point[] | null = [[-120.1, 34.43], [-119.4, 34.43]], altitude = 5500;
+    const publishProfile = () => {
+      const endNm = routeCoordinates?.slice(1).reduce((sum, p, i) => sum + distanceNm(routeCoordinates![i]!, p), 0) ?? 0;
+      flightProfile.publish({ ...template, legs: routeCoordinates ? [{ ...template.legs[0]!, coordinates: routeCoordinates,
+        startNm: 0, endNm, path: [{ distanceNm: 0, altitudeFt: altitude }, { distanceNm: endNm, altitudeFt: altitude }] }] : [] });
+    };
+    publishProfile();
     const position = createLayerStore<GpsSnapshot & { enabled: boolean }>({ enabled: true, state: 'acquiring', fix: null });
     const registry = new PluginRegistry<{ glide: GlideApi; routes: RoutesApi; ownship: OwnshipApi }>();
     const connections = {
       glide: registry.registration('glide', plugin),
       routes: registry.registration('routes', { publicApi: scope => ({
-        plan: scope.store(createLayerStore(emptyRoutePlan())), displayedRoutes: scope.store(displayed),
+        plan: scope.store(plan), flightProfile: scope.store(flightProfile), displayedRoutes: scope.store(displayed),
         preview: scope.store(createLayerStore(undefined)), editing: scope.store(createLayerStore(undefined)),
-        actions: { insert() {}, replace() {}, remove() {} },
+        setCruiseAltitude() {}, actions: { insert() {}, replace() {}, remove() {} },
       }) }),
       ownship: registry.registration('ownship', { publicApi: scope => ({ position: scope.store(position) }) }),
     };
@@ -79,12 +89,15 @@ function Fixture() {
       map.addLayer({ id: 'fixture-route', type: 'line', source: 'fixture-route', paint: { 'line-color': '#555555', 'line-width': 2 } });
       window.glideAudit = { map, remount: () => host.mount([...modules, selection]),
         route: coordinates => {
+          routeCoordinates = coordinates; publishProfile();
           displayed.publish(coordinates ? [{ ...emptyRoutePlan(), approachExtensions: [coordinates] }] : []);
           map.getSource<GeoJSONSource>('fixture-route')!.setData(routeData(coordinates ?? []));
         },
-        ownship: (coordinates, state = 'tracking') => position.publish({ enabled: true, state, fix: coordinates ? {
+        cruise: value => { altitude = value; publishProfile(); plan.publish({ ...plan.getSnapshot(), profile: { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: value } }); },
+        profile: path => flightProfile.publish({ ...flightProfile.getSnapshot()!, legs: [{ ...flightProfile.getSnapshot()!.legs[0]!, path }] }),
+        ownship: (coordinates, state = 'tracking', altitude = null) => position.publish({ enabled: true, state, fix: coordinates ? {
           coordinates, accuracy: 10, timestamp: Date.now(), time: performance.now() / 1000,
-          altitude: null, altitudeAccuracy: null, track: null, speed: null, estimated: false,
+          altitude, altitudeAccuracy: altitude === null ? null : 10, track: null, speed: null, estimated: false,
         } : null }),
         provider: (id, enabled) => enabled ? connections[id].activate() : connections[id].deactivate(),
       };

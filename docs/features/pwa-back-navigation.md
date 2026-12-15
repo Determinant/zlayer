@@ -34,7 +34,9 @@ navigation without delivering it to the page, the platform controls Back.
 panel selection, retained drafts, delayed and removed panels, guarded stowing,
 nested dialogs and menus, search, AHRS/plate full screen, repeated idle Back,
 reloads, welcome cancellation, and ordinary browser navigation. It exercises
-real same-document history traversal, rather than dispatching fake `popstate`
+the detection and guarded-dialog cases through both installed-app signals,
+including the iOS cancel-event fallback; shared surface ordering runs once.
+It uses real same-document history traversal, rather than dispatching fake `popstate`
 events. Physical Android system Back/predictive Back and iOS edge-swipe checks
 remain necessary; browser automation does not reproduce the operating-system
 gesture or soft-keyboard dismissal.

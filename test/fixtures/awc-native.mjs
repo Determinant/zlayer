@@ -28,9 +28,13 @@ export function nativeForecastFiles() {
       ['TCDC','entire atmosphere',10,[75,0,25,50,10][phase]], ['HGT','cloud base',2,1000], ['HGT','cloud top',3,6000],
       ['HGT','0C isotherm',4,3000], ['HGT','highest tropospheric freezing level',204,4500], ['HGT','surface',1,1500],
     ]) records.push({ parameter, surface, bytes: field(lead, parameter === 'TCDC' ? 6 : 3, parameter === 'TCDC' ? 1 : 5, type, value) });
-    else if (product === 'winds') for (let pressure = 1000; pressure >= 100; pressure -= 25) {
+    else if (product === 'winds') {
+      for (const [parameter, number, value] of [['UGRD', 2, 2 + phase], ['VGRD', 3, -1 - phase]])
+        records.push({ parameter, surface: '10 m above ground', bytes: field(lead, 2, number, 103, value, 10 / .3048) });
+      for (let pressure = 1000; pressure >= 100; pressure -= 25) {
       for (const [parameter, category, number, value] of [['HGT',3,5,10+(1000-pressure)*12], ['UGRD',2,2,[10,20,0,-20,30][phase]], ['VGRD',2,3,[5,0,0,10,-10][phase]], ['TMP',0,0,273.15 + [10,-10,-30,25,0][phase]]])
         records.push({ parameter, surface: `${pressure} mb`, bytes: field(lead, category, number, 100, value, pressure) });
+      }
     }
     else for (const [parameter, number, value] of [['ICPRB',233,[0.7,0,1,0.25,0.5][phase]], ['SIPD',217,[0.25,0,0.75,0.5,1][phase]], ['var discipline=0 master_table=2 parmcat=19 parm=37',37,[3,0,4,1,2][phase]]]) {
       for (let altitude = 500; altitude <= 30000; altitude += 500) records.push({ parameter, surface: `${Number((altitude * 0.3048).toFixed(1))} m above mean sea level`, bytes: field(lead, 19, number, 102, value, altitude) });

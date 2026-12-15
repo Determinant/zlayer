@@ -15,11 +15,11 @@ const airports: GlideAirport[] = Array.from({ length: 12 }, (_, i) => {
 });
 const bounds: Bounds = [-.35, -.3, .35, .3];
 const request: GlideRequest = {
-  id: 1, airports, altitude: 6500, ratio: 8, viewport: boundsViewport(bounds),
+  id: 1, airports, altitude: 6500, ownshipAltitude: 6500, pointAltitude: 6500, ratio: 8, viewport: boundsViewport(bounds),
   segments: [[project([-.3, 0]), project([.3, 0])]], ownship: [.03, 0], point: [.02, 0],
   sources: [], sourceKey: 'bench', base: 'https://charts.test', tileUrl: '',
 };
-const samples: { cold: number; camera: number }[] = [];
+const samples: { cold: number; camera: number; moving: number; rebuilding: number }[] = [];
 let evidence: object | undefined;
 for (let run = 0; run < 5; run++) {
   const tiles = new Map<string, Float32Array>();
@@ -42,8 +42,25 @@ for (let run = 0; run < 5; run++) {
     terrainCells += result.work.terrainCells; profilesBuilt += result.work.profilesBuilt;
   }
   const end = performance.now();
-  if (run) samples.push({ cold: ready - start, camera: end - ready });
-  evidence = { cold: cold.work, cameraTerrainCells: terrainCells, cameraProfilesBuilt: profilesBuilt };
+  const motion = async (residentBytes: number) => {
+    const live = new GlidePlanner(read, { airports: 512, geometryBytes: 8 * 1024 * 1024, residentBytes });
+    const base = { ...request, airports: [], segments: [], point: null };
+    await live.calculate(base, signal);
+    let cells = 0, profiles = 0;
+    const start = performance.now();
+    for (let fix = 1; fix <= 30; fix++) {
+      const result = await live.calculate({ ...base, ownship: [.03 + fix * .0005, 0], ownshipAltitude: 6500 - fix * 10 }, signal);
+      cells += result.work.terrainCells; profiles += result.work.profilesBuilt;
+    }
+    return { ms: performance.now() - start, terrainCells: cells, profilesBuilt: profiles };
+  };
+  // The one-byte budget reproduces discarded origin grids while leaving shared
+  // source-tile pooling warm. Both runs still rebuild polar geometry at every fix.
+  const moving = await motion(32 * 1024 * 1024), rebuilding = await motion(1);
+  if (run) samples.push({ cold: ready - start, camera: end - ready, moving: moving.ms, rebuilding: rebuilding.ms });
+  evidence = { cold: cold.work, cameraTerrainCells: terrainCells, cameraProfilesBuilt: profilesBuilt,
+    movingTerrainCells: moving.terrainCells, rebuildingTerrainCells: rebuilding.terrainCells, movingProfilesBuilt: moving.profilesBuilt };
 }
-const median = (key: 'cold' | 'camera') => samples.map(s => s[key]).sort((a, b) => a - b)[Math.floor(samples.length / 2)]!.toFixed(1);
-console.log(JSON.stringify({ origins: 14, coldMedianMs: median('cold'), fourCameraChangesMs: median('camera'), ...evidence }));
+const median = (key: keyof typeof samples[number]) => samples.map(s => s[key]).sort((a, b) => a - b)[Math.floor(samples.length / 2)]!.toFixed(1);
+console.log(JSON.stringify({ origins: 14, coldMedianMs: median('cold'), fourCameraChangesMs: median('camera'),
+  movingFixes: 30, movingMedianMs: median('moving'), rebuildingMedianMs: median('rebuilding'), ...evidence }));

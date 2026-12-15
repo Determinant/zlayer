@@ -10,7 +10,7 @@ import { withAbort } from '../../src/core/data/abort';
 import { DurationStats } from './metrics';
 import { atomicStateFile, readStateJson } from './state-file';
 
-export const DEFAULT_WEATHER_CACHE_BYTES = 8192 * MiB;
+export const DEFAULT_WEATHER_CACHE_BYTES = 16384 * MiB;
 export const DEFAULT_WEATHER_CACHE_ENTRIES = 5000;
 
 type Entry = Omit<Payload, 'body'> & { resource: Resource; product: string; bytes: number; offset: number; file: string; removed?: boolean;

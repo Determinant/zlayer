@@ -43,7 +43,7 @@ export function expandRouteEntry(draft: RouteDraft, plan: RoutePlan, entryId: st
   if (children[0]) children[0] = { ...children[0], id: entryId };
   const index = plan.entries.findIndex(entry => entry.id === entryId);
   const tec = plan.tecRoutes.some(item => item.tokenIndex === index);
-  return { entries: draft.entries.flatMap((entry, at) => {
+  return { ...draft, entries: draft.entries.flatMap((entry, at) => {
     if (entry.id === entryId) return children;
     // TEC matching can disambiguate a short airport alias from a navaid. Keep
     // that exact airport when the TEC no longer supplies the constraint.

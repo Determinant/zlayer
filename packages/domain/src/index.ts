@@ -3,6 +3,8 @@ export * from './route.js';
 export * from './geographic.js';
 export * from './route-model.js';
 export * from './route-sequence.js';
+export * from './route-profile.js';
+export * from './route-profile-performance.js';
 export * from './approaches.js';
 export * from './route-text.js';
 export * from './route-coordinate.js';
@@ -23,3 +25,7 @@ export * from './route-draft.js';
 export * from './departures.js';
 export * from './coded-terminals.js';
 export type { RouteOwner, RouteSource } from './route-source.js';
+
+export type { ProfileRate } from './route-profile-rates.js';
+export * from './route-wind.js';
+export * from './route-flight.js';

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { runwayEnds, runwayHeading, runwayWindComponents } from '@zlayer/domain';
 import { magneticBearing } from '../../../core/geo/magnetic-model';
 import { useMetarDeclination } from './use-declination';
+import { WindArrow } from '../../../core/ui/wind-arrow';
 
 export function AirportRunwayWeather({ feature, revision, active, children }: {
   feature: GeoPointFeature; revision: string; active: boolean;
@@ -95,22 +96,13 @@ export function RunwayWind({ end, properties, declination }: {
 
 type WindDirection = 'head' | 'tail' | 'left' | 'right' | 'cross';
 
-function WindArrow({ direction }: { direction: WindDirection }) {
-  const rotation = { head: 0, tail: 180, left: 90, right: -90, cross: 0 }[direction];
-  return <svg className="runway-wind-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
-    fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-    <path transform={`rotate(${rotation} 12 12)`} d={direction === 'cross'
-      ? 'M3 12h18M8 7l-5 5 5 5M16 7l5 5-5 5' : 'M12 3v18M5 14l7 7 7-7'} />
-  </svg>;
-}
-
 function WindComponent({ label, direction, value, gust, tailwind = false, estimated = false }: {
   label: string; direction: WindDirection; value: number; gust: number | undefined; tailwind?: boolean; estimated?: boolean;
 }) {
   const description = `${estimated ? 'Approximate ' : ''}${label}: ${knots(value)} kt${gust === undefined ? '' : `, gust ${knots(gust)} kt`}`;
   return <span className={tailwind ? 'runway-wind-component is-tailwind' : 'runway-wind-component'}
     role="img" aria-label={description} title={description}>
-    <WindArrow direction={direction} />
+    <WindArrow className="runway-wind-arrow" direction={direction} />
     <strong aria-hidden="true">{knots(value)}{gust !== undefined && <small className="ui-meta">G{knots(gust)}</small>}</strong>
   </span>;
 }

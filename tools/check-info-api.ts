@@ -4,10 +4,12 @@ import { readFile } from 'node:fs/promises';
 import { isAirportStations, AIRPORT_STATIONS_REFRESH_MS, isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
   isPirepSourceSnapshot, isRadarContours, isRadarMotionCatalog, isRadarMotionSnapshot, isAwcAdvisorySnapshot,
   isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
-import { isNativeManifest } from '../src/layers/weather-awc/grids/native-source';
+import { isNativeCatalog, decodeNativeCatalog, isPublishedNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
+import { windBlockGroups, windBlockKey, windBlockPath, windBlockGeometry, decodeWindBlock } from '../src/layers/weather-awc/grids/wind-blocks';
 import { forecastPath, gridKey } from '../src/layers/weather-awc/grids/identity';
 import { terrainKey, terrainPath } from '../src/layers/weather-awc/grids/model-terrain';
 import { INFO_FRESHNESS, freshAt, notamHealthCounts } from './info-server/health';
+import { tfrSourceConflictsOnly } from '../src/layers/notams/tfr-time';
 
 const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 export type RetainedInfoFailures = {
@@ -144,10 +146,10 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
       assert.equal(state.error, null, `${name}: source refresh failed`);
   }
   for (const product of ['clouds', 'icing', 'winds'] as const) {
-    const saved = await read(`/api/weather/grids/${product}.json`), catalog = saved.json();
-    assert.equal(saved.response.headers.get('x-weather-catalog'), 'complete-native-v1');
-    assert.ok(isNativeManifest(catalog) && catalog.product === product, `${product}: invalid catalog`);
-    assert.equal(catalog.frames.length, { clouds: 19, icing: 1080, winds: 703 }[product]);
+    const saved = await read(`/api/weather/grids/${product}.json`), wire = saved.json();
+    assert.ok(isPublishedNativeCatalog(saved.response.headers.get('x-weather-catalog')), `${product}: unpublished catalog`);
+    assert.ok(isNativeCatalog(wire) && wire.product === product, `${product}: invalid catalog`);
+    const catalog = decodeNativeCatalog(wire);
     fresh(catalog.checkedAt, INFO_FRESHNESS.gridCheck, `${product} source check`);
     fresh(catalog.runTime, INFO_FRESHNESS.modelRun, `${product} model run`, 0);
     const frame = catalog.frames.find(f => f.validTime >= Date.now());
@@ -160,6 +162,15 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
       const identity = sha256(terrainKey(catalog, catalog.frames[0]!));
       const terrain = await read('/api/weather/grids/' + terrainPath(catalog, identity));
       assert.equal(terrain.response.headers.get('x-weather-artifact'), identity);
+      if (catalog.windBlocks) {
+        const group = windBlockGroups(catalog).find(group => !group.terrain && group.frames.some(frame => frame.validTime >= Date.now() && frame.pressureHpa === 800));
+        assert.ok(group, 'Regional wind forecast horizon has expired');
+        const identity = sha256(windBlockKey(catalog, group)), tile = 45; // Central CONUS.
+        const block = await read(`/api/weather/grids/${windBlockPath(catalog, group, identity)}/${tile}.gz`);
+        assert.equal(block.response.headers.get('x-weather-artifact'), `${identity}/${tile}`);
+        assert.match(block.response.headers.get('x-weather-sha256') ?? '', /^[a-f0-9]{64}$/);
+        await decodeWindBlock(Uint8Array.from(block.body).buffer, windBlockGeometry(catalog.grid, tile), catalog.fields, group.frames.length, false);
+      }
     }
   }
   for (const product of ['analysis', 'forecast'] as const) {
@@ -228,8 +239,12 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   const reports = (await read('/api/weather/metars.geojson?ids=KSFO')).json(); assert.ok(isMetarFeatureCollection(reports));
   const tafs = (await read('/api/weather/tafs.json?ids=KSFO')).json(); assert.ok(Array.isArray(tafs) && tafs.every(isTafReport));
   const tfrs = (await read('/api/notams/tfrs')).json();
-  assert.ok(isTfrSnapshot(tfrs) && !tfrs.error, 'TFR snapshot unavailable or degraded');
+  assert.ok(isTfrSnapshot(tfrs), 'Invalid TFR snapshot');
   fresh(tfrs.checkedAt, TFR_STALE_MS, 'TFR source check');
+  if (tfrs.error) {
+    assert.ok(tfrSourceConflictsOnly(tfrs, Date.now()), 'TFR snapshot unavailable or degraded');
+    warnings.push(`tfr-source-validity-conflicts:${tfrs.issues!.length}`);
+  }
   const feed = (await read('/api/notams/healthz')).json(); assert.ok(isNotamFeedStatus(feed));
   if (notams === 'disabled') {
     assert.equal(feed.state, 'disabled'); assert.equal(feed.enabled, false);

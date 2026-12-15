@@ -1,6 +1,7 @@
 import { GLOBAL_PRESSURE_MAX_BYTES, GLOBAL_PRESSURE_CATALOG_MAX_BYTES, PIREP_MAX_BYTES, PIREP_SOURCE_MAX_AGE_MS, PROGS_COVERAGE_MAX_BYTES, PROGS_COVERAGE_CATALOG_MAX_BYTES, RADAR_MOTION_MAX_BYTES, SURFACE_MAX_BYTES, SURFACE_CATALOG_MAX_BYTES } from '@zlayer/contracts';
 import { isModelVersion, modelVersionKey, type ModelVersion, type ModelMirror } from '../../src/layers/weather-awc/grids/source-version';
 import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_MAX_BYTES, AIRPORT_STATIONS_REFRESH_MS } from '@zlayer/contracts';
+import { WIND_BLOCK_ARCHIVE_MAX_BYTES } from '../../src/layers/weather-awc/grids/wind-blocks';
 
 export const MiB = 1024 * 1024;
 export const GAIRMET_SOURCE = 'https://aviationweather.gov/data/cache/gairmets.cache.xml.gz';
@@ -31,7 +32,7 @@ const awc = 'https://aviationweather.gov/api/data/';
 const nomads = 'https://nomads.ncep.noaa.gov/pub/data/nccf/com/';
 export type PreparedFamily = 'forecast' | 'progs' | 'pressure' | 'coverage' | 'radar' | 'motion' | 'pireps';
 type WeatherRoute = { type: 'query'; resource: Resource } |
-  { type: 'catalog' | 'artifact'; family: PreparedFamily; resource: Resource };
+  { type: 'catalog' | 'artifact'; family: PreparedFamily; resource: Resource; windBlock?: number };
 const preparedRoutes: { pattern: RegExp; type: 'catalog' | 'artifact'; family: PreparedFamily; maxBytes: number }[] = [
   { pattern: /^\/api\/weather\/pireps\.json$/, type: 'catalog', family: 'pireps', maxBytes: PIREP_MAX_BYTES },
   { pattern: /^\/api\/weather\/grids\/(clouds|icing|winds)\.json$/, type: 'catalog', family: 'forecast', maxBytes: 4 * MiB },
@@ -45,8 +46,9 @@ const preparedRoutes: { pattern: RegExp; type: 'catalog' | 'artifact'; family: P
   { pattern: /^\/api\/weather\/progs\/coverage\/[a-f0-9]{64}\.png$/, type: 'artifact', family: 'coverage', maxBytes: PROGS_COVERAGE_MAX_BYTES },
   { pattern: /^\/api\/weather\/radar\/(CONUS|T[A-Z]{3})\/\d{13}-[a-f0-9]{64}\.json$/, type: 'artifact', family: 'radar', maxBytes: 16 * MiB },
   { pattern: /^\/api\/weather\/radar\/motion\/[a-f0-9]{64}\.json$/, type: 'artifact', family: 'motion', maxBytes: RADAR_MOTION_MAX_BYTES },
-  { pattern: /^\/api\/weather\/grids\/(?:(?:clouds|icing)\/\d{13}-\d{1,2}-\d{1,5}|winds\/\d{13}-\d{1,2}-p\d{3,4})-[a-f0-9]{64}\.zwp\.gz$/, type: 'artifact', family: 'forecast', maxBytes: 16 * MiB },
+  { pattern: /^\/api\/weather\/grids\/(?:(?:clouds|icing)\/\d{13}-\d{1,2}-\d{1,5}|winds\/\d{13}-\d{1,2}-(?:p\d{3,4}|agl10))-[a-f0-9]{64}\.zwp\.gz$/, type: 'artifact', family: 'forecast', maxBytes: 16 * MiB },
   { pattern: /^\/api\/weather\/grids\/winds\/\d{13}-terrain-[a-f0-9]{64}\.zwt\.gz$/, type: 'artifact', family: 'forecast', maxBytes: 16 * MiB },
+  { pattern: /^\/api\/weather\/grids\/winds\/\d{13}-\d{1,2}-(?:p\d{3,4}|agl10|terrain)-[a-f0-9]{64}\.zwb$/, type: 'artifact', family: 'forecast', maxBytes: WIND_BLOCK_ARCHIVE_MAX_BYTES },
 ];
 
 // Immutable files remain available while their owner retains them. These ages
@@ -89,9 +91,16 @@ export function routeFor(path: string, range?: string): WeatherRoute {
   if (path.split('?')[0] !== url.pathname || /%/.test(url.pathname)) throw new HttpError(400, 'Invalid request path');
   const query = url.searchParams;
   if ([...query.keys()].some(key => query.getAll(key).length !== 1)) throw new HttpError(400, 'Duplicate query parameter');
+  const windBlock = /^(\/api\/weather\/grids\/winds\/[^/]+\.zwb)\/(0|[1-9]\d{0,3})\.gz$/.exec(url.pathname);
+  if (windBlock) {
+    if (query.size || range) throw new HttpError(400, 'Wind blocks take no query or range');
+    const parent = routeFor(windBlock[1]!);
+    if (parent.type !== 'artifact') throw new HttpError(400, 'Invalid wind block archive');
+    return { ...parent, windBlock: Number(windBlock[2]) };
+  }
   if (url.pathname === '/api/weather/airport-stations.json') {
     if (query.size || range) throw new HttpError(400, 'Airport stations take no query or range');
-    return { type: 'query', resource: { key: `${AIRPORT_STATIONS_SOURCE}:international-v1`, url: AIRPORT_STATIONS_SOURCE,
+    return { type: 'query', resource: { key: `${AIRPORT_STATIONS_SOURCE}:report-stations-v2`, url: AIRPORT_STATIONS_SOURCE,
       upstream: 'awc', kind: 'station-cache', ttl: AIRPORT_STATIONS_REFRESH_MS, maxBytes: AIRPORT_STATIONS_MAX_BYTES, revalidate: true } };
   }
   const prepared = preparedRoutes.find(route => route.pattern.test(url.pathname));

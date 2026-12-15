@@ -13,6 +13,7 @@ come from each edition's validated manifests.
 - [Spatial/zoom package manifest](#spatialzoom-package-manifest)
 - [Legacy sheet manifest](#legacy-sheet-manifest)
 - [Identity and caching](#identity-and-caching)
+- [Airspace publication](#airspace-publication)
 - [Publication and transport rules](#publication-and-transport-rules)
 - [Navigation and supplement exports](#navigation-and-supplement-exports)
 
@@ -251,6 +252,21 @@ rejects bytes that do not match the manifest identity. Package filenames are imm
 and content-addressed. Upload all referenced archives before replacing either manifest,
 so clients never observe an index whose bytes are not yet available. Keep old package
 files for open clients and saved regions; do not mirror with blanket deletion.
+
+## Airspace publication
+
+`charts/airspace/manifest.json` is a feed-wide FAA B/C/D and SUA product prepared
+by `faa-downloader`, alongside independently versioned terrain and obstacles.
+It references immutable, hashed gzip files and records FAA source updates,
+source check time and preparation time separately. It is not selected through
+`cycles.json` or implicitly tied to a navigation edition.
+
+The `build:airspace` command is scheduled independently of the chart pipeline.
+Chart publication excludes airspace. Scoped publication uploads only airspace payloads, then its manifest,
+preserving older files and all unrelated indexes. Routes uses the configured
+chart root and its plugin file cache for authenticated offline browsing; regional
+download completeness does not yet include this product. See the
+[airspace contract and lifecycle](../../src/layers/routes/airspace.md#source-and-lifecycle).
 
 ## Publication and transport rules
 

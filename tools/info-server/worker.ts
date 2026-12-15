@@ -1,10 +1,11 @@
 import { parentPort } from 'node:worker_threads';
 import { createConverter } from './converter';
-import { HRRR_FIELDS, IFI_PARAMETERS, WIND_FIELDS, type NativeFrame, type SourceRecord } from '../../src/layers/weather-awc/grids/native-source';
+import { HRRR_FIELDS, IFI_PARAMETERS, WIND_FIELDS, SURFACE_WIND_FIELDS, surfaceWindFrame, type NativeFrame, type SourceRecord } from '../../src/layers/weather-awc/grids/native-source';
 import { compressGrid } from '../../src/layers/weather-awc/grids/packed';
 import { workerFailure, type ConversionJob, type ConversionRequest, type ConversionResponse } from './worker-protocol';
 import type { AwcGridField } from '@zlayer/contracts';
 import { GribSourceError, type GribIdentity } from '../../src/layers/weather-awc/grids/grib';
+import { prepareWindBlocks } from './wind-blocks';
 
 function fieldIdentity(field: AwcGridField, frame: NativeFrame): Omit<GribIdentity, 'runTime' | 'lead'> {
   if (field in HRRR_FIELDS) {
@@ -13,7 +14,8 @@ function fieldIdentity(field: AwcGridField, frame: NativeFrame): Omit<GribIdenti
   }
   if (field in WIND_FIELDS) {
     const { category, parameter } = WIND_FIELDS[field as keyof typeof WIND_FIELDS];
-    return { category, parameter, surface: 100, pressureHpa: frame.pressureHpa! };
+    return surfaceWindFrame(frame) ? { category, parameter, surface: 103, altitude: frame.heightAglM / .3048 }
+      : { category, parameter, surface: 100, pressureHpa: frame.pressureHpa! };
   }
   return { category: 19, parameter: IFI_PARAMETERS[field as keyof typeof IFI_PARAMETERS], surface: 102, altitude: frame.altitudeFtMsl! };
 }
@@ -35,8 +37,12 @@ function decodeRecord<T>(record: SourceRecord, decode: () => T): T {
 const read = (record: SourceRecord) => new Promise<ArrayBuffer>(resolve => {
   const id = ++serial; reads.set(id, resolve); parentPort!.postMessage({ type: 'read', id, record } satisfies ConversionResponse);
 });
-async function convert({ product, manifest, frame, terrainOnly }: ConversionJob) {
+async function convert(job: ConversionJob) {
   converter.reset();
+  if (job.kind === 'wind-blocks') return prepareWindBlocks(job.manifest, job.group, index => new Promise(resolve => {
+    const id = ++serial; reads.set(id, resolve); parentPort!.postMessage({ type: 'prepared', id, index } satisfies ConversionResponse);
+  }));
+  const { product, manifest, frame, terrainOnly } = job;
   if (product !== 'clouds') {
     const record = frame.records.terrain, key = JSON.stringify([manifest.grid, record]);
     let prepared = terrain.get(key);
@@ -50,8 +56,10 @@ async function convert({ product, manifest, frame, terrainOnly }: ConversionJob)
     converter.init(manifest); converter.terrain(prepared);
   } else converter.init(manifest);
   const readLevel = async (level: NativeFrame) => {
-    for (let start = 0; start < manifest.fields.length; start += 2) {
-      const fields = manifest.fields.slice(start, start + 2), records = await Promise.all(fields.map(field => read(level.records[field]!)));
+    const sourceFields = surfaceWindFrame(level) ? SURFACE_WIND_FIELDS : manifest.fields;
+    if (surfaceWindFrame(level)) converter.surfaceWind();
+    for (let start = 0; start < sourceFields.length; start += 2) {
+      const fields = sourceFields.slice(start, start + 2), records = await Promise.all(fields.map(field => read(level.records[field]!)));
       for (const [index, field] of fields.entries()) {
         const identity = fieldIdentity(field, level);
         decodeRecord(level.records[field]!, () => converter.field(field, records[index]!,

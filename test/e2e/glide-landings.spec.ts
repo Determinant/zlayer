@@ -190,7 +190,7 @@ test('ownship details work without a route and disappear on GPS loss', async ({ 
   await serve(context);
   await page.goto('/test/browser/glide.html');
   await page.waitForFunction(() => !!window.glideAudit);
-  await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.ownship([-119.81, 34.42]); });
+  await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.ownship([-119.81, 34.42], 'tracking', 1800); });
   await page.getByRole('switch', { name: 'Show glide coverage' }).click();
   await page.getByRole('switch', { name: 'Show off-field coverage' }).click();
   await expect(page.getByRole('status', { name: 'Landing areas status' })).toHaveText('2 candidate patches loaded');
@@ -223,7 +223,7 @@ for (const routeVisible of [false, true]) test(`moving ownship preserves a pendi
     await page.waitForFunction(() => !!window.glideAudit);
     await page.evaluate(routeVisible => {
       if (!routeVisible) window.glideAudit.route(null);
-      window.glideAudit.ownship([-119.81, 34.42]);
+      window.glideAudit.ownship([-119.81, 34.42], 'tracking', 1800);
     }, routeVisible);
     await page.getByRole('switch', { name: 'Show glide coverage' }).click();
     await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
@@ -232,9 +232,11 @@ for (const routeVisible of [false, true]) test(`moving ownship preserves a pendi
     await page.evaluate(() => { document.documentElement.dataset.landingCancellations = '0'; });
     for (const longitude of [-119.8094, -119.8088, -119.8082]) {
       await page.evaluate(longitude => {
-        window.glideAudit.ownship([longitude, 34.42]);
+        window.glideAudit.ownship([longitude, 34.42], 'tracking', 1800);
         window.glideAudit.map.jumpTo({ center: [longitude, 34.42] }, { gpsCamera: true });
       }, longitude);
+      // Replay a 1 Hz receiver while candidate acquisition remains blocked.
+      await page.waitForTimeout(1000);
       await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
     }
     await expect(page.locator('html')).toHaveAttribute('data-landing-cancellations', '0');
@@ -242,6 +244,31 @@ for (const routeVisible of [false, true]) test(`moving ownship preserves a pendi
     release();
     await expect(page.getByRole('status', { name: 'Landing areas status' })).toHaveText('2 candidate patches loaded');
     expect(reads, 'new ranges reuse the completed download').toBe(1);
+    await page.evaluate(() => {
+      document.documentElement.dataset.detailUpdates = '0'; document.documentElement.dataset.glideBlanks = '0';
+      for (const id of ['glide-ownship', 'glide-ownship-area', 'glide-landing-areas']) {
+        const source = window.glideAudit.map.getSource<GeoJSONSource>(id)!, original = source.setData.bind(source);
+        source.setData = (...args: Parameters<typeof source.setData>) => {
+          if (!(args[0] as GeoJSON.FeatureCollection).features.length) document.documentElement.dataset.glideBlanks = String(Number(document.documentElement.dataset.glideBlanks) + 1);
+          const accepted = original(...args);
+          if (id === 'glide-landing-areas' && (args[0] as GeoJSON.FeatureCollection).features.length) {
+            void Promise.resolve(accepted).then(() => { document.documentElement.dataset.detailUpdates = String(Number(document.documentElement.dataset.detailUpdates) + 1); });
+          }
+          return accepted;
+        };
+      }
+    });
+    for (let i = 1; i <= 4; i++) {
+      const before = await page.evaluate(() => Number(document.documentElement.dataset.detailUpdates));
+      await page.evaluate(i => {
+        const longitude = -119.8082 + i * .0004;
+        window.glideAudit.ownship([longitude, 34.42], 'tracking', 1800 - i * 10);
+        window.glideAudit.map.easeTo({ center: [longitude, 34.42], duration: 250 }, { gpsCamera: true });
+      }, i);
+      await expect.poll(() => page.evaluate(() => Number(document.documentElement.dataset.detailUpdates))).toBeGreaterThan(before);
+      await expect(page.locator('html')).toHaveAttribute('data-glide-blanks', '0');
+      expect(reads).toBe(1);
+    }
     await expect(page.getByTestId('errors')).toBeEmpty();
   } finally { release(); }
 });
@@ -280,7 +307,7 @@ test('inspect landing area keeps individual flags and calculates a purple arriva
   await page.evaluate(() => window.glideAudit.remount());
   await expect(card.getByText('Glide to selected area', { exact: true })).toBeVisible();
   await expect.poll(data).toEqual(first);
-  await page.getByRole('slider', { name: 'Glide start altitude' }).fill('9500');
+  await page.getByRole('slider', { name: 'Manual point altitude' }).fill('9500');
   await expect(page.getByLabel('Selected point glide status')).toContainText('NM of route inside arrival range');
   await expect.poll(data).not.toEqual(first);
   await page.screenshot({ path: testInfo.outputPath('landing-arrival.png') });
@@ -335,7 +362,7 @@ test('GPS loss during inspection discards the retired worker error and permits a
   });
   await page.goto('/test/browser/glide.html');
   await page.waitForFunction(() => !!window.glideAudit);
-  await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.ownship([-119.81, 34.42]); });
+  await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.ownship([-119.81, 34.42], 'tracking', 1800); });
   await page.getByRole('switch', { name: 'Show glide coverage' }).click();
   await page.getByRole('switch', { name: 'Show off-field coverage' }).click();
   const status = page.getByRole('status', { name: 'Landing areas status' });
@@ -355,7 +382,7 @@ test('GPS loss during inspection discards the retired worker error and permits a
   await expect(page.getByLabel('Selected glide point', { exact: true })).toHaveCount(0);
   await page.evaluate(() => {
     document.documentElement.dataset.holdLandingInspection = 'false';
-    window.glideAudit.ownship([-119.81, 34.42]);
+    window.glideAudit.ownship([-119.81, 34.42], 'tracking', 1800);
   });
   await expect(status).toHaveText('2 candidate patches loaded');
   await select();

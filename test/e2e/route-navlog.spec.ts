@@ -32,49 +32,56 @@ test('route chips and NavLog retain distinct, matching waypoint type colors', as
   await page.screenshot({ path: info.outputPath('route-entity-colors.png') });
 });
 
-test('NavLog follows edits and gaps, stays open on map interaction, and hides completely through the bezel or menu', async ({ page }, info) => {
+test('NavLog follows edits and gaps, stays open on map interaction, and retains its tab when stowed', async ({ page }, info) => {
   await page.goto('/test/browser/routes.html?map');
   const bar = page.locator('.route-bar'), before = (await bar.boundingBox())!;
-  await expect(page.locator('.route-navlog-bezel')).toHaveCount(0);
+  const tab = page.getByRole('button', { name: 'Show NavLog', exact: true });
+  await expect(tab).toBeInViewport({ ratio: 1 });
+  await expect(tab).toHaveAttribute('aria-expanded', 'false');
+  await tab.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('NavLog rows', { exact: true })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(tab).toBeFocused();
   await showNavLog(page);
   const panel = page.getByRole('region', { name: 'NavLog', exact: true });
   await expect(panel.getByRole('cell', { name: 'Unmeasured segment', exact: true })).toBeVisible();
-  await expect(panel.getByRole('columnheader', { name: 'Known NM', exact: true })).toBeVisible();
+  await expect(panel.getByRole('columnheader', { name: 'Known (Time/NM/G)', exact: true })).toBeVisible();
   await page.locator('.map-canvas').click({ position: { x: 850, y: 500 } });
   await expect(panel).toBeVisible();
   const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
   await input.fill('KNUQ');
   await input.press('Enter');
   await expect(panel.getByRole('rowheader', { name: 'KNUQ', exact: true })).toBeVisible();
-  await expect(panel.getByRole('status')).toContainText('3 fixes');
+  await expect(panel.locator('.route-navlog-row')).toHaveCount(3);
   const bezel = page.getByRole('button', { name: 'Hide NavLog', exact: true });
   await bezel.click();
   await expect(panel).toBeHidden();
-  await expect(page.locator('.route-navlog-bezel')).toBeHidden();
+  await expect(tab).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Route actions', exact: true })).toBeFocused();
-  await expect(page.getByRole('button', { name: 'Show NavLog', exact: true })).toHaveCount(0);
+  await expect(tab).toHaveAttribute('aria-expanded', 'false');
   expect((await bar.boundingBox())!.height).toBe(before.height);
   const hiddenRows = await page.locator('.route-navlog tbody').textContent();
   await input.fill('KSJC'); await input.press('Enter');
   expect(await page.locator('.route-navlog tbody').textContent(),
     'closed rows stay frozen through route edits').toBe(hiddenRows);
   await showNavLog(page);
-  await expect(panel.getByRole('status')).toContainText('4 fixes');
+  await expect(panel.locator('.route-navlog-row')).toHaveCount(4);
   await expect(page.getByLabel('NavLog rows', { exact: true })).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
-  await expect(page.locator('.route-navlog-bezel')).toBeHidden();
+  await expect(tab).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Route actions', exact: true })).toBeFocused();
   await showNavLog(page);
   await page.screenshot({ path: info.outputPath('navlog-desktop.png') });
   await page.getByRole('button', { name: 'Route actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Hide NavLog', exact: true }).click();
   await expect(panel).toBeHidden();
-  await expect(page.locator('.route-navlog-bezel')).toBeHidden();
+  await expect(tab).toBeInViewport({ ratio: 1 });
   await expect(page.getByRole('button', { name: 'Route actions', exact: true })).toBeFocused();
 });
 
-test('NavLog scrolls beneath sticky headings, retains its bezel, and fits narrow and short viewports', async ({ page }, info) => {
+test('NavLog fits narrow and short viewports, keeps sticky headings, and leaves phone warnings readable', async ({ page }, info) => {
   await longRoute(page);
   await showNavLog(page);
   const scroll = page.getByLabel('NavLog rows', { exact: true });
@@ -89,12 +96,33 @@ test('NavLog scrolls beneath sticky headings, retains its bezel, and fits narrow
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(size.height);
     const geometry = await scroll.evaluate(element => ({ client: element.clientWidth, scroll: element.scrollWidth,
       top: element.getBoundingClientRect().top, heading: element.querySelector('thead th')!.getBoundingClientRect().top }));
-    expect(geometry.scroll).toBe(geometry.client);
+    if (size.width === 1280) expect(geometry.scroll).toBe(geometry.client);
+    else {
+      expect(geometry.scroll).toBeGreaterThan(geometry.client);
+      await scroll.evaluate(element => { element.scrollLeft = element.scrollWidth; });
+      await expect(page.getByRole('columnheader', { name: 'Total (Time/NM/G)', exact: true })).toBeInViewport();
+    }
     expect(Math.abs(geometry.heading - geometry.top)).toBeLessThan(1);
     await page.screenshot({ path: info.outputPath(`navlog-${size.width}x${size.height}.png`) });
   }
+  await page.setViewportSize({ width: 320, height: 568 });
+  const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
+  await input.fill('UNKNOWN'); await input.press('Enter');
+  await page.locator('.route-summary summary').click();
+  const warning = page.locator('.route-issues li').first();
+  await expect(warning).toContainText('UNKNOWN');
+  await expect(warning).toBeInViewport({ ratio: 1 });
+  expect(await warning.evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return [box.left + 1, (box.left + box.right) / 2, box.right - 1].every(x =>
+      [box.top + 1, (box.top + box.bottom) / 2, box.bottom - 1].every(y =>
+        element.contains(document.elementFromPoint(x, y))));
+  }), 'the warning remains above NavLog at its edges and center').toBe(true);
+  await warning.click();
+  await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
+  await page.locator('.route-summary summary').click();
   await page.getByRole('button', { name: 'Hide NavLog', exact: true }).click();
-  await expect(page.locator('.route-navlog-bezel')).toBeHidden();
+  await expect(page.getByRole('button', { name: 'Show NavLog', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
 test('empty routes remain useful and reduced motion still opens and closes cleanly', async ({ page }) => {
@@ -109,35 +137,40 @@ test('empty routes remain useful and reduced motion still opens and closes clean
   await input.fill('KSFO KSJC');
   await input.press('Enter');
   await expect(page.getByRole('region', { name: 'NavLog', exact: true }).getByRole('rowheader')).toHaveCount(2);
-  await expect(page.getByRole('region', { name: 'NavLog', exact: true }).getByRole('cell').filter({ hasText: /^\d{3}°M \/ \d{3}°T$/ })).toHaveCount(1);
+  await expect(page.locator('.navlog-course-cell').filter({ hasText: /^\d{3}°M \/ \d{3}°T$/ })).toHaveCount(1);
+  await expect(page.locator('.navlog-course-cell').last()).toHaveAttribute('title', /^True course \d{3}°T/);
   await page.getByRole('button', { name: 'Hide NavLog', exact: true }).click();
   await expect(page.getByRole('table', { name: 'Route navigation log' })).toBeHidden();
-});
-
-test('route warnings remain readable above the open NavLog on a phone', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/test/browser/routes.html');
-  await showNavLog(page);
-  await page.locator('.route-summary summary').click();
-  await page.locator('.route-issues li').first().click();
-  await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
 });
 
 test.describe('touch NavLog', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test('the bezel stays reachable with a full touch target', async ({ page }, info) => {
     await longRoute(page);
-    await page.getByRole('button', { name: 'Route actions', exact: true }).tap();
-    await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).tap();
-    const bezel = page.getByRole('button', { name: 'Hide NavLog', exact: true });
-    await expect(bezel).toHaveCSS('height', '44px');
-    await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
-    await page.screenshot({ path: info.outputPath('navlog-touch.png') });
-    await bezel.tap();
-    await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeHidden();
-    await expect(page.locator('.route-navlog-bezel')).toBeHidden();
-    await page.getByRole('button', { name: 'Route actions', exact: true }).tap();
-    await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).tap();
-    await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
+    const panel = page.getByRole('region', { name: 'NavLog', exact: true });
+    const tab = page.getByRole('button', { name: 'Show NavLog', exact: true });
+    for (const size of [{ width: 320, height: 568 }, { width: 390, height: 844 }, { width: 568, height: 320 }]) {
+      await page.setViewportSize(size);
+      await expect(panel).toBeHidden();
+      await expect(tab).toBeInViewport({ ratio: 1 });
+      await expect(tab).toHaveCSS('width', '64px');
+      await expect(tab).toHaveCSS('height', '44px');
+      await expect(tab).toHaveAttribute('aria-expanded', 'false');
+      await expect.poll(() => tab.evaluate(element => Math.abs(element.getBoundingClientRect().top
+        - element.closest('.route-navlog')!.getBoundingClientRect().top))).toBeLessThan(1);
+      await page.screenshot({ path: info.outputPath(`navlog-stowed-touch-${size.width}.png`) });
+      await tab.tap();
+      await expect(panel).toBeVisible();
+      const bezel = page.getByRole('button', { name: 'Hide NavLog', exact: true });
+      await expect(bezel).toHaveCSS('height', '44px');
+      await expect(bezel).toBeInViewport({ ratio: 1 });
+      await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
+      await bezel.tap();
+      await expect(panel).toBeHidden();
+      await expect(tab).toBeFocused();
+      await tab.tap();
+      await expect(panel).toBeVisible();
+      await bezel.tap();
+    }
   });
 });

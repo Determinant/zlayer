@@ -7,7 +7,7 @@ export type AirportStationState = { snapshot?: AirportStations; loading: boolean
 const empty: AirportStationState = { loading: false };
 
 /** Independent reference discovery must never hold up FAA data or map startup.
- * One catalog serves map/search/routes; observation demand remains viewport-driven. */
+ * One catalog serves map/search/routes and nearby weather; reports have separate demand. */
 export function useAirportStations(enabled: boolean) {
   const [state, setState] = useState<AirportStationState>(empty);
   const retryDemand = useRef<(() => void) | undefined>(undefined);

@@ -29,8 +29,6 @@ test('gateway cache hits retain source age while local attempts throttle repeate
   assert.equal(calls, 1);
   assert.equal(client.get('KSFO')?.checkedAt, checkedAt);
   assert.equal(client.get('KSFO')?.attemptedAt, now);
-  await client.refreshNearby([-122, 37], signal());
-  assert.equal(client.nearbyStatus([-122, 37])?.checkedAt, checkedAt);
 });
 
 test('legacy NWS sensor caches cannot hide an older coded METAR; existing AWC caches survive', async () => {
@@ -54,14 +52,14 @@ test('legacy NWS sensor caches cannot hide an older coded METAR; existing AWC ca
   assert.deepEqual(restored.get('KOAK')?.report, awc);
 });
 
-for (const nearby of [false, true]) test(`${nearby ? 'nearby' : 'station'} refresh replaces a future METAR and recovers after clock rollback`, async () => {
+test('station refresh replaces a future METAR and recovers after clock rollback', async () => {
   const current = report('KSFO'), future = report('KSFO', '2026-09-16T17:00:00Z');
   let now = Date.parse('2026-09-15T18:00:00Z'), calls = 0;
   let records = [future, current];
   const storage = { getItem: () => JSON.stringify({ type: 'FeatureCollection', features: [future] }), setItem() {} };
   const client = new MetarClient(endpoint, { storage, now: () => now,
     fetch: async () => { calls++; return response(...records); } });
-  const refresh = () => nearby ? client.refreshNearby([-122, 37], signal()) : client.refresh(['KSFO'], signal());
+  const refresh = () => client.refresh(['KSFO'], signal());
   await refresh();
   assert.equal(client.get('KSFO')?.report?.properties.obsTime, current.properties.obsTime);
   assert.equal(client.get('KSFO')?.missing, false, 'valid current data replaces the bad saved timestamp');

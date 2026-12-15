@@ -1,7 +1,7 @@
 import type { Point } from '../../core/geo/route-corridor';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { MAX_GLIDE_ALTITUDE, type GlidePreferences } from './preferences';
-import type { GlideStatus } from './types';
+import type { GlideStatus, GlideFlightAltitude } from './types';
 import type { LandingStatus, LandingSite } from './landing-data';
 import { formatDate } from '../../core/format/time';
 import './styles.css';
@@ -38,7 +38,8 @@ export function landingFlagText(flags: number): string[] {
     [256, 'Constrained fit or ground clearance'], [512, 'Reduced point-obstacle setback'], [1024, 'Opening corroborated despite conflicting cover classifications'],
   ] as const).filter(([bit]) => flags & bit).map(([, label]) => label);
 }
-export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLandingsEnabled, glideRatio, glideAltitude, status, change, retry, landingStatus = { state: 'idle' }, retryLandings, point = null, site = null, clearPoint, reveal, visible = true }: GlidePreferences & {
+export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLandingsEnabled, glideRatio, glideAltitude, flightAltitude = null, status, change, retry, landingStatus = { state: 'idle' }, retryLandings, point = null, site = null, clearPoint, reveal, visible = true }: GlidePreferences & {
+  flightAltitude?: GlideFlightAltitude;
   point?: Point | null; site?: LandingSite | null; clearPoint?(): void; reveal?(open: boolean): void; visible?: boolean;
   landingStatus?: LandingStatus; retryLandings?(): void;
   status: GlideStatus; change(patch: Partial<GlidePreferences>): void; retry(): void;
@@ -73,7 +74,7 @@ export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLanding
           : status.point === 'zoom' ? 'Zoom in to calculate point range'
           : status.point === 'outside' ? 'Point is outside the visible map'
           : status.point === 'partial' ? 'Terrain incomplete at selected point'
-          : status.point === 'ready' ? site ? `${(status.pointRouteNm ?? 0).toFixed(1)} NM of route inside arrival range` : 'Using the planning altitude below' : status.state === 'error' ? 'Point range unavailable' : 'Checking terrain…'}</p>
+          : status.point === 'ready' ? site ? `${(status.pointRouteNm ?? 0).toFixed(1)} NM of route inside arrival range` : 'Using the manual altitude below' : status.state === 'error' ? 'Point range unavailable' : 'Checking terrain…'}</p>
         {site && <><output>{site.tier === 2 ? 'Preferred' : 'Last resort'} · {site.lengthFt.toLocaleString()} × {site.widthFt.toLocaleString()} ft fit</output>
           <p className="ui-meta glide-note">Fit elevation up to {Math.round(site.elevationM / .3048).toLocaleString()} ft MSL.</p>
           {site.alongGradePercent !== undefined && site.crossGradePercent !== undefined && <p className="ui-meta glide-note">Approx. overall grade: {Math.abs(site.alongGradePercent).toFixed(1)}% along · {Math.abs(site.crossGradePercent).toFixed(1)}% across the measured fit.</p>}
@@ -97,19 +98,26 @@ export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLanding
         <p className="ui-meta glide-note">8:1 is a conservative starting point.</p>
       </div>
       <div className="glide-group">
-        <div className="glide-row glide-altitude"><label htmlFor={`${id}-altitude`}>Glide start altitude</label>
+        <div className="glide-row glide-altitude"><label htmlFor={`${id}-altitude`}>Manual point altitude</label>
           <output htmlFor={`${id}-altitude`}>{glideAltitude.toLocaleString('en-US')} ft MSL</output></div>
         <input ref={altitudeControl} id={`${id}-altitude`} className="glide-slider" type="range" min="0" max={MAX_GLIDE_ALTITUDE} step="100"
           value={glideAltitude} aria-valuetext={`${glideAltitude.toLocaleString('en-US')} feet MSL`}
           onChange={event => change({ glideAltitude: Number(event.currentTarget.value) })} />
         <div className="glide-limits"><span>0 ft</span><span>18,000 ft</span></div>
-        <p className="ui-meta glide-note">Planning altitude for all glide ranges.</p>
-        {glideEnabled && <p className="ui-meta glide-note" aria-live="polite" aria-label="Ownship glide status">{status.ownship === 'ready' ? 'Ownship ring · live position, planning altitude'
+        <p className="ui-meta glide-note">For “Show glide range” and selected landing areas.</p>
+        {glideEnabled && <p className="ui-meta glide-note" aria-live="polite" aria-label="Flight glide altitude">{flightAltitude
+          ? flightAltitude.source === 'gps' ? `GPS altitude · ${Math.round(flightAltitude.feet).toLocaleString('en-US')} ft MSL`
+            : `Route profile · ${Math.round(flightAltitude.minimumFt).toLocaleString('en-US')}${flightAltitude.minimumFt === flightAltitude.maximumFt ? '' : `–${Math.round(flightAltitude.maximumFt).toLocaleString('en-US')}`} ft MSL`
+          : 'No flight altitude · select a point to plan manually'}</p>}
+        {glideEnabled && <p className="ui-meta glide-note" aria-live="polite" aria-label="Ownship glide status">{status.ownship === 'ready' ? 'Ownship ring · live position'
           : status.ownship === 'partial' ? 'Ownship ring · terrain incomplete'
           : status.ownship === 'loading' ? 'Ownship ring · checking terrain…'
           : status.ownship === 'zoom' ? 'Zoom in to calculate ownship range'
-          : status.ownship === 'outside' ? 'Ownship is outside the visible map' : 'Ownship ring needs a fresh GPS position'}</p>}
-        <p className="ui-meta glide-note" role="status" aria-label="Glide coverage status">{glideEnabled ? glideSummary(status, glideAirportsEnabled) : 'Glide coverage is off'}</p>
+          : status.ownship === 'outside' ? 'Ownship is outside the visible map'
+          : status.ownship === 'altitude' ? 'Ownship ring needs GPS height or a solved profile at this position'
+          : 'Ownship ring needs a fresh GPS position'}</p>}
+        <p className="ui-meta glide-note" role="status" aria-label="Glide coverage status">{!glideEnabled ? 'Glide coverage is off'
+          : glideAirportsEnabled && status.route && !flightAltitude ? 'Airport coverage needs a calculated route profile or GPS altitude' : glideSummary(status, glideAirportsEnabled)}</p>
         {glideEnabled && (['error', 'partial'].includes(status.state) || status.ownship === 'partial' || status.point === 'partial') && <button className="ui-button ui-button--compact" type="button" onClick={retry}>Retry glide coverage</button>}
         {glideLandingsEnabled && <>
           <p className="ui-meta glide-note" role="status" aria-label="Landing areas status">{glideEnabled ? landingSummary(landingStatus) : 'Glide coverage is off'}</p>
@@ -139,7 +147,7 @@ export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLanding
     </section>
     <details className="ui-disclosure glide-section"><summary>Planning assumptions</summary>
       <p>Use your aircraft’s POH glide ratio and a planning margin. The 8:1 default is a conservative starting point for light singles.</p>
-      <p>Still air and straight paths. Airport and selected-area coverage reserve 500 ft on arrival; all ranges use 200 ft terrain clearance. Ownship and selected-point ranges use the planning altitude, not GPS altitude. Terrain gaps cut coverage back. Outlines include a 0.1 NM inset and conservative smoothing.</p>
+      <p>Still air and straight paths. Airport and selected-area coverage reserve 500 ft on arrival; all ranges use 200 ft terrain clearance. Without usable GPS height, coverage follows the calculated NavLog profile at the nearest route position. Overlapping passes use the lower altitude; unresolved sections have no coverage. Manual points use the slider. Terrain gaps cut coverage back. Outlines include a 0.1 NM inset.</p>
       <p>Airport coverage stays within 20 NM of your route and includes private and unpaved land runways. Check runway length, condition, permission and NOTAMs. Wind, turns, obstacles and landing maneuvers are not modeled.</p>
       {glideLandingsEnabled && <>
         <p><strong>Off-field areas.</strong> Screened candidates, not verified landing sites. Boundaries are approximate; visually inspect the ground and approach.</p>

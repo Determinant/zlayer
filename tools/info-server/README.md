@@ -12,6 +12,9 @@ native fields; HTTP only reads published catalogs and saved files. A new catalog
 becomes visible after every file is saved. The preceding complete generation stays
 available during preparation and for at least six minutes after replacement.
 Winds retain 37 pressure levels; the PWA interpolates selected MSL/flight levels.
+Regional wind blocks group four neighboring levels for route sampling; the
+[regional delivery contract](../../src/layers/weather-awc/grids/README.md#regional-wind-delivery)
+defines their shared source identity, indexed storage and compatibility.
 Weather uses one bounded disk cache, without a database or separate publishing
 process. Optional FAA NMS collection has separate durable state and admission.
 
@@ -176,6 +179,13 @@ validated index updates. An index containing an older revision than published,
 unresolved or privately saved detail is rejected as a whole: it cannot establish
 withdrawals or advance the snapshot's check time. This guard survives restart;
 the retained snapshot reports `refresh-failed` until a valid round succeeds.
+An otherwise valid detail with conflicting XML and NOTAM-text validity retains
+both as `issues[].validityConflict`, without asserting either activation window.
+Fresh conflicts alone set `tfrs.sourceConflictOnly`: health reports partial
+coverage and a warning, and the artifact probe independently validates the
+evidence. Unknown/missing detail, stale evidence, and collection or storage
+failures still block readiness. Retries and restart admission use the existing
+budget; no per-notice waiver or extra FAA request is introduced.
 See the [TFR chart contract](../../src/layers/notams/README.md#persistent-tfr-chart)
 for the wire and PWA review behavior.
 
@@ -276,7 +286,7 @@ corrections neither stall requests nor shorten a source-requested backoff.
 | --- | --- | --- |
 | `/api/weather/metars.geojson?ids=…` or `?bbox=…` | Original AWC METAR GeoJSON | 30 seconds |
 | `/api/weather/tafs.json?ids=…` or `?bbox=…` | Original AWC TAF JSON | 60 seconds |
-| `/api/weather/airport-stations.json` | International ICAO METAR/TAF reference from AWC's daily station cache | Six hours, shared across queries and restarts |
+| `/api/weather/airport-stations.json` | AWC daily station reference: international map entries plus US METAR/TAF service references | Six hours, shared across queries and restarts |
 | `/api/weather/advisories/gairmet-v3.json` | Complete normalized G-AIRMET package, including independent cycle overlap | One-minute bulk checks; retained for at most ten minutes from source publication, with original time and visible refresh errors |
 | `/api/weather/advisories/gairmet.json` | Legacy single-cycle projection; omitted overlapping members are explicit issues | Same acquisition and original timestamps |
 | `/api/weather/advisories/{sigmet,cwa}.json` | Normalized advisories | 60 seconds |
@@ -288,13 +298,18 @@ corrections neither stall requests nor shorten a source-requested backoff.
 | `/api/weather/progs/global-pressure.json` and `/api/weather/progs/global-pressure/<sha256>.json` | Complete GFS 0–72h global pressure catalog and immutable 4 hPa contours | Five-minute source checks; selected-frame PWA loading |
 | `/api/weather/progs/coverage.json` and `/api/weather/progs/coverage/<sha256>.png` | Independent NDFD weather-image catalog with explicit unpublished stops, and authenticated AWC PNGs | Source checks every five minutes; 30-second failure retry; immutable images retained within the shared budget |
 | `/api/weather/grids/{clouds,icing,winds}.json` | Latest complete prepared generation | Up to 24 hours; original source times retained |
-| `/api/weather/grids/<product>/<run>-<lead>-<level>-<identity>.zwp.gz` | Immutable native numeric grid; wind levels use `p<pressure-hPa>` | Protected while referenced; released files expire at one hour within the shared byte budget |
+| `/api/weather/grids/<product>/<run>-<lead>-<level>-<identity>.zwp.gz` | Immutable native numeric grid; wind levels use `p<pressure-hPa>` or `agl10` | Protected while referenced; released files expire at one hour within the shared byte budget |
 | `/api/weather/grids/winds/<run>-terrain-<identity>.zwt.gz` | Same-run model terrain for PWA masking | Protected while referenced; released files expire at one hour within the shared byte budget |
+| `/api/weather/grids/winds/<run>-<lead>-<level>-<identity>.zwb/<tile>.gz` | Regional terrain, surface anchor or four-pressure-level block read from a prepared indexed archive | Same generation protection and one-hour released-file retention as native planes |
 
 The airport-station route admits no query parameters or ranges. It bounds upstream
 gzip and normalized JSON to 2 MiB each, decompressed input to 8 MiB and source records
-to 20,000. It retains source publication/check times and a source hash, excludes US
-and non-reporting stations, and exposes invalid-coordinate identifiers separately.
+to 20,000. It retains source publication/check times and a source hash, excludes
+non-reporting stations, and exposes invalid-coordinate identifiers separately.
+`stations` preserves the international map list; `usStations` supplies domestic
+service references for nearby weather. The transformed cache identity changes
+when this projection changes, so older international-only responses cannot mask
+the US extension after a server update.
 Cold concurrent reads share one acquisition; failed refreshes do not replace the
 saved response. This optional reference is demand-driven and does not gate weather
 readiness or start a background warmer. The
@@ -316,7 +331,7 @@ and preserves freezing contours and original XML fields. Last-Modified caps the
 source-check time; stale/future/undated publications, older retained-source times
 and per-issuer cycle regressions fail visibly. The captured source comparison and XML
 representation rules live in the [AWC guide](../../src/layers/weather-awc/README.md#acquisition-freshness-and-persistence).
-METAR/TAF batching, nearby queries and report interpretation remain in their plugin.
+METAR/TAF batching, nearby reference selection and report interpretation remain in their plugin.
 Station requests allow up to 100 IDs or one bounding box. Unknown hosts, paths,
 parameters and multipart ranges fail locally. Only METAR/TAF 204 responses become
 empty report results. Advisory GeoJSON requires a successful document, including
@@ -343,7 +358,10 @@ area and TAF requests retain their original query path and semantics.
 
 The server discovers the newest complete horizon within six preceding hourly
 cycles. Clouds/winds cover F00–F18; IFI covers F001–F018 at all 60 native altitudes.
-Wind catalogs contain 37 native pressure levels per hour. These support all 71 PWA
+Wind catalogs contain 37 native pressure levels and one 10 m wind anchor per hour.
+The anchor selects UGRD/VGRD from the same pressure-file index and derives its MSL
+height from the shared model terrain; it acquires no additional temperature field.
+All anchors are prepared before the new catalog is published. Pressure levels support all 71 PWA
 altitude/flight-level selections without producing 71 derived grids on the server.
 Each candidate must supply every required index, selected field and same-cycle
 terrain before it is accepted. For HRRR, publication gaps or invalid indexes try
@@ -371,7 +389,8 @@ object contains 419,917,396 bytes. The mirror indexes also differ in unselected
 parameter spellings, so borrowing an index or ETag across providers is forbidden.
 Health reports the committed `sourceMirrors` and in-progress `candidateRunTime`.
 An index is limited to 512 KiB, a GRIB range to 8 MiB, and a prepared
-artifact to 16 MiB. Exact HTTP 206 range/length and GRIB envelope checks precede
+plane artifact to 16 MiB. Regional wind archives are bounded to 128 MiB; each
+served compressed block and its decoded body to 2 MiB. Exact HTTP 206 range/length and GRIB envelope checks precede
 model/field/level/geometry validation. A source-index change cannot satisfy an older artifact identity.
 Discovery also reads the model object's HEAD metadata with intermediary
 revalidation. Strong ETags pin HRRR; IFI currently supplies Last-Modified and
@@ -454,12 +473,24 @@ into the existing little-endian artifact; nonrepresentable bands keep Float32.
 Temporary compact bands add at most 12.7 MiB for a CONUS wind slice. These bounds
 replace repeated arithmetic and validation without increasing worker admission.
 No selected-altitude slices or full vertical cubes are produced here.
+After native preparation, wind jobs group up to four already prepared pressure
+planes into 128-cell regional blocks. They reuse the same worker pool and acquire
+no NOAA records. One indexed file per group/hour stores precompressed regional
+members, with a separate same-run terrain archive and hourly surface-anchor
+archives. HTTP streams a member by authenticated offset/length/checksum; it never
+decodes or assembles a wind response. Both full planes and regional archives must
+be saved before a `windBlocks: 1` catalog is published or restored.
 The [grid guide](../../src/layers/weather-awc/grids/README.md#browser-source-and-cache-contract)
 describes numeric formats and validation.
 
-The default **8 GiB / 5,000-entry** cache covers prepared artifacts and disposable
-source responses together. The byte default was raised from 4 GiB after concurrent
-forecast replacement and radar retention filled it. Defaults are not a capacity
+The default **16 GiB / 5,000-entry** cache covers prepared artifacts and disposable
+source responses together. The former 8 GiB default replaced 4 GiB after concurrent
+forecast replacement and radar retention filled it. Regional wind views add roughly
+another copy of wind payloads; the 16 GiB default gives published and replacement
+generations room alongside other products. Indexed groups add 210 files per full
+surface-capable wind generation, rather than 21,840 separate regional cache entries.
+Explicit smaller deployment overrides remain unchanged and must be reassessed
+before enabling the new server. Defaults are not a capacity
 qualification: the entry limit can evict useful files even with byte headroom.
 Size deployments with `WEATHER_CACHE_MIB` (8–1,048,576 MiB) and
 `WEATHER_CACHE_ENTRIES` (1–1,000,000); both limits apply independently. Provision
@@ -472,7 +503,11 @@ Published, preceding and building generations are protected;
 raw inputs and older runs are evicted first. A replacement that cannot fit fails
 without deleting the published generation. Files are atomic and checksummed;
 serialized publication reserves space before writing. Completed catalogs carry
-`X-Weather-Catalog: complete-native-v1`. Startup authenticates their listed files
+`X-Weather-Catalog: complete-native-v2`; compatible v1 publications remain readable
+and restorable. The version change makes an older backend reject the expanded
+publication on rollback and rediscover a generation it can serve, rather than
+advertise regional files its cache restore removes. Installed PWAs do not interpret
+this server marker. Startup authenticates their listed files
 before accepting them; malformed cache metadata and incomplete catalogs are discarded and rebuilt in the
 background. A cold installation has no ready catalog until initial preparation
 finishes. It must be prepared before production cutover.
@@ -626,6 +661,10 @@ proxy or tunnel before cutover, and through public HTTPS after activation:
 - Require a fresh, complete PIREP source snapshot. Per-entry quality flags and
   interpretation failures belong to the PWA and do not make source delivery
   incomplete; acquisition, envelope and freshness failures still fail readiness.
+- Require a fresh TFR index and validated detail. Documented, freshly acquired
+  XML/text validity conflicts may remain as explicit warnings and partial
+  coverage; all other detail failures and stale conflict evidence block. The
+  probe checks the delivered snapshot rather than trusting health qualification.
 - Read `/api/weather/airport-stations.json` through the same origin used by the
   PWA. Require a valid, nonempty station catalog with a source check within six
   hours and publication no more than one minute in the future. This deployment probe exercises the
@@ -710,6 +749,11 @@ generations share the process allowance; the default is not a measured capacity
 guarantee. Size any deployment override from `MemoryCurrent`, `MemoryPeak` and
 the cgroup's `memory.events` across forecast replacement, radar backfill and a
 NOTAM full sync after rollout; a short local replay is not a production soak test.
+The isolated `replay-info-capacity` workload includes native conversion followed
+by regional pressure/terrain archive preparation, concurrent with radar and NOTAM
+work. It accepts pre-upgrade pressure-only captures and records regional identities
+and completion counts. This bounded overlap check does not measure a complete
+forecast generation's preparation deadline or retained disk footprint.
 
 For a compatible update, validate restoration using the reusable `server.js` entry
 with independent copies of weather and NOTAM state, `startUpdates: false`, and a
@@ -743,10 +787,12 @@ Add
 the app's TLS server block, run `sudo nginx -t`, and reload nginx. Keep the service
 on loopback. The matching PWA uses `/api/weather/`; direct `/weather/` proxy locations
 are retired. The server and app have no raw-proxy fallback.
-The native-pressure update requires its matching PWA: the pre-native PWA
+The earlier native-pressure API migration requires its matching PWA: the pre-native PWA
 requests server-interpolated wind altitude URLs, which this source no longer serves.
 Do not deploy this backend alone under that PWA. Coordinate the frontend/backend
 cutover and tell existing tabs to accept **Update now** for the changed wind API.
+Regional wind delivery is compatible with already deployed native-pressure PWAs;
+see the [current rollout order](../../docs/development/deployment.md#weather-rollout).
 Deploying this service does not publish the frontend or implementation source.
 Keep server implementation revisions private; do not push them to public repositories.
 The API and status page do not advertise source downloads. `INFO_SOURCE_URL` is
@@ -761,7 +807,7 @@ Process environment (systemd optionally reads `/etc/zlayer-info.env`):
 | `INFO_HOST` | `127.0.0.1` |
 | `INFO_PORT` | `8787` |
 | `WEATHER_CACHE_DIR` | `.cache/weather`; systemd uses `/var/lib/zlayer-weather` |
-| `WEATHER_CACHE_MIB` | `8192` (8–1,048,576 MiB), combined source and processed-response payload budget |
+| `WEATHER_CACHE_MIB` | `16384` (8–1,048,576 MiB), combined source and processed-response payload budget |
 | `WEATHER_CACHE_ENTRIES` | `5000` (1–1,000,000), combined source and processed-response entry limit |
 | `INFO_USER_AGENT` | `ZLayer-info-server/0.1`; operator contact may be appended |
 | `INFO_CORS_ORIGIN` | Unset for same-origin delivery; optionally one exact HTTP(S) origin |
@@ -780,7 +826,7 @@ docker run -d --name zlayer-info --restart unless-stopped --stop-timeout=350 --m
 ```
 
 Use systemd or Docker with persistent storage and prepare data before serving the
-first forecast catalog. Allow disk space for the 8 GiB weather payload budget,
+first forecast catalog. Allow disk space for the 16 GiB weather payload budget,
 cache metadata, temporary writes and separate durable NOTAM state. An explicit
 `WEATHER_CACHE_MIB` or `WEATHER_CACHE_ENTRIES` overrides its respective default;
 restart the server after changing either setting.

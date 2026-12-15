@@ -623,7 +623,7 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Primary and ICAO locations | Exact set membership, independent of list order | No invented aliases; primary omission remains a difference; optional ICAO omission/complementary-scope rules need their own evidence |
 | Effective interval | Equivalent supported UTC spellings through nanoseconds, consistent with derived timestamps | Unknown dates cannot establish equivalence; changed instants, fixed/estimated/permanent semantics remain constrained |
 | Translation lexical form | Whitespace and observed literal outer `<pre>` | Preserve punctuation, case, unknown markup and literal entity spelling at baseline |
-| Surface designator spacing | A witnessed compact letter/number identifier after `TXL`/`TWY` can match its split spelling at a bounded surface-clause slot | Active DOMESTIC NOTAMN, complete bound local notices, every supplied rendering accounted for; no distance, list, runway, gate or arbitrary word joining |
+| Surface designator spacing | A witnessed compact letter/number identifier after `TXL`/`TWY` can match its split spelling at a bounded surface-clause slot; closure lists may differ in spaces after commas | Active DOMESTIC NOTAMN, complete bound local notices, every supplied rendering accounted for; no distance, runway, gate or arbitrary word joining; list identifiers, order and separators remain exact |
 | XML references | One lexical layer of the five XML entities and valid non-whitespace numeric references; one extra AIXM-body layer only through the complete bound ICAO witness above | No recursive decoding, control-reference tokenization, nested-translation normalization or standalone body guessing |
 | UTF-8 body read as Latin-1 | `icao-utf8-latin1`: one uniform byte-encoding difference from an actual retained primary body and matching complete ICAO notice | Printable Latin-1 witness; active, bound single-part NOTAMN envelopes agree under the existing schedule and qualification rules. Retained evidence can bind sparse observations and missing structured hours. Every supplied body and translation constrains the proof. |
 | ICAO field spacing | Attached or spaced values at the expected Q/A/B/C/D/E/F/G state | No global marker replacement inside E prose; reordered/duplicate fields fail |
@@ -883,11 +883,24 @@ APRON/TWY bodies. It admits one/two letters plus one/two digits without a leadin
 zero, only before `CLSD`, `BTN` or a spelled-out cardinal direction followed by
 `OF`. Each joined slot needs an actually supplied compact spelling. Every other
 token remains significant. Units, dimensions, comma/hyphen lists, runway/gate
-identifiers, unknown boundaries and arbitrary word spacing are outside this rule.
+identifiers, unknown boundaries and arbitrary word spacing cannot authorize joining
+an identifier's letter and number.
 [FAA use-of-terms guidance](https://www.faa.gov/air_traffic/publications/atpubs/notam_html/chap3_section_3.html)
 defines taxiway letter/number designators, cardinal-direction segments, measurement
 units and list separators. It establishes those grammar boundaries; the captured
 NMS pair qualifies this comparison rule, not a general permission to edit NOTAMs.
+
+The [December 15 IND capture](../../../test/fixtures/notams-ind-list-spacing-2026-12-15.json)
+adds the same complete closure with `TWY C2, C7, C8, C9 CLSD` and
+`TWY C2,C7,C8,C9 CLSD`. FAA's taxiway-identification rule uses commas between
+designators. Comparison admits optional spaces after those commas only in a
+2–32-item `TWY`/`TXL` list immediately followed by `CLSD`, within an APRON/TWY
+body. Designators have one/two letters and an optional 1–99 suffix. List order,
+every identifier, commas and surrounding qualifiers remain exact. This does not
+join split identifiers inside lists, expand ranges, infer missing separators or
+normalize punctuation elsewhere. At least one supplied rendering has the spaced
+list and one has the compact list. The existing complete-native and ICAO checks
+below also constrain this case; raw originals remain unchanged.
 
 The `surface-designator-spacing` proof requires active DOMESTIC NOTAMN observations
 with complete native notices bound to each record's identity and validity. Native

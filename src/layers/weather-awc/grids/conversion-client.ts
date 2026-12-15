@@ -1,7 +1,6 @@
 import { pluginFileKey, readDerivedArtifact, type PluginFileResult } from '../../../core/storage/plugin-file-cache';
 import { transfer, type Remote } from 'comlink';
-import { WorkerClient } from '../../../core/data/worker-client';
-import { ResourceError } from '../../../core/data/errors';
+import type { WorkerClient } from '../../../core/data/worker-client';
 import { transferFile } from '../../../core/storage/file-transfer';
 import { FORECAST_CACHE_BYTES, pluginStorage } from '../storage';
 import { gridKey, type DecodedGrid } from './format';
@@ -12,40 +11,13 @@ import { acquireForecast, interpolateWind, loadForecast } from './loading';
 import { windSeed } from './wind-levels';
 import type { GridBand } from './packed';
 import { weatherTiming } from './performance';
-import { downloadPrepared, loadWindInput, MAX_ARTIFACT_BYTES, preparedSource } from './prepared-client';
+import { downloadPrepared, loadWindPressure, loadWindTerrain, MAX_ARTIFACT_BYTES, preparedSource } from './prepared-client';
 import { convertedReference, forecastRetention } from './retention';
+import { createWorker, inWorker } from './worker-client';
 
 const converted = pluginStorage.files('converted-grids', {
   maxEntries: 64, maxBytes: FORECAST_CACHE_BYTES, maxFileBytes: MAX_ARTIFACT_BYTES, maxUnusedMs: 48 * 3600000,
 });
-let sharedWorker: WorkerClient<GridConversionWorker> | undefined;
-let idleTimer: ReturnType<typeof setTimeout> | undefined;
-let busy = false;
-function createWorker() {
-  try { return new WorkerClient<GridConversionWorker>(new Worker(new URL('./conversion.worker.ts', import.meta.url), { type: 'module' }), 'Weather worker unavailable'); }
-  catch (cause) { throw new ResourceError('worker', 'Weather worker unavailable', { cause }); }
-}
-export function releaseConversionWorker() {
-  clearTimeout(idleTimer); idleTimer = undefined;
-  if (!busy) { sharedWorker?.dispose(); sharedWorker = undefined; }
-}
-function inWorker<T>(signal: AbortSignal, work: (worker: WorkerClient<GridConversionWorker>) => Promise<T>): Promise<T> {
-  return loadForecast(signal, async () => {
-    signal.throwIfAborted();
-    if (busy) throw new Error('Forecast worker admission is not serialized');
-    clearTimeout(idleTimer); idleTimer = undefined;
-    if (!sharedWorker || sharedWorker.retired) sharedWorker = createWorker();
-    const worker = sharedWorker; busy = true;
-    const cancel = () => worker.dispose(); signal.addEventListener('abort', cancel, { once: true });
-    try { return await work(worker); }
-    catch (error) { worker.dispose(); throw error; }
-    finally {
-      signal.removeEventListener('abort', cancel);
-      try { if (!worker.retired) await worker.call(remote => remote.reset()); }
-      finally { busy = false; idleTimer = setTimeout(releaseConversionWorker, 30_000); }
-    }
-  });
-}
 type ConvertedSelection = Exclude<ForecastSelection, { kind: 'archive' }>;
 export async function hasConvertedGrid(baseUrl: string, { manifest, frame }: ConvertedSelection, signal: AbortSignal): Promise<boolean> {
   return converted.has({ ...convertedReference(baseUrl, manifest, frame), signal,
@@ -97,18 +69,16 @@ export async function loadConvertedGrid(baseUrl: string, selection: ConvertedSel
       signal.addEventListener('abort', cancel, { once: true });
       try {
         const terrain = wind.kind === 'native-wind'
-          ? await loadWindInput(baseUrl, wind.manifest, wind.frame.levels[0]!, true, signal, online,
-            bytes => step<Float32Array<ArrayBuffer>>(remote => remote.decodeTerrain(bytes, manifest.grid))) : undefined;
-        await step(remote => remote.startWind(geometry, wind.frame.windAltitude, terrain ? transfer(terrain, [terrain.buffer]) : undefined));
+          ? await loadWindTerrain(baseUrl, wind.manifest, wind.frame.levels[0]!, signal, online) : undefined;
+        await step(remote => remote.startWind(geometry, wind.frame.windAltitude, terrain));
         let low = windSeed(wind.frame.levels, wind.frame.windAltitude), high = low, index = low;
         for (;;) {
           signal.throwIfAborted();
           let needed: { below: boolean; above: boolean };
           if (wind.kind === 'native-wind') {
             const level = wind.frame.levels[index]!;
-            const packed = await loadWindInput(baseUrl, wind.manifest, level, false, signal, online,
-              bytes => step<{ buffer: ArrayBuffer; bands: GridBand[] }>(remote => remote.decodePacked(bytes, geometry)));
-            needed = await step(remote => remote.windLevel(level.pressureHpa!, transfer(packed.bands, [packed.buffer])));
+            const packed = await loadWindPressure(baseUrl, wind.manifest, level, signal, online);
+            needed = await step(remote => remote.windLevel(level.pressureHpa!, packed.bands));
           } else {
             const level = wind.frame.levels[index]!;
             // Compatibility for archived, already converted pressure-level feeds.

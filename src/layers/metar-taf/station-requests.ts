@@ -1,13 +1,13 @@
 import { normalizeIdentifier } from '@zlayer/domain';
 
-export const METAR_STATIONS_PER_REQUEST = 100;
+const STATIONS_PER_REQUEST = 100;
 
 export function stationIdBatches(
   stationIds: readonly string[],
-  batchSize = METAR_STATIONS_PER_REQUEST,
+  batchSize = STATIONS_PER_REQUEST,
 ): string[][] {
   if (!Number.isInteger(batchSize) || batchSize <= 0) {
-    throw new Error('METAR batch size must be a positive integer');
+    throw new Error('Weather station batch size must be a positive integer');
   }
   const normalizedIds = [...new Set(stationIds
     .map(normalizeIdentifier)

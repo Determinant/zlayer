@@ -25,7 +25,8 @@ are a separate implemented overlay on the same timeline.
 NOAA HRRR CONUS `wrfprsfNN.grib2` provides hourly frames F000–F018, from an hourly
 model run on its native 3 km grid. Discovery checks all offered fields/levels in
 each index before accepting a run. The source pressure levels are 1000–100 hPa,
-in 25 hPa steps. The **Wind altitude** slider selects 500–17,500 ft MSL in 500-ft
+in 25 hPa steps. Route sampling also uses the same files' instantaneous UGRD/VGRD
+at 10 m above ground, with one surface anchor per forecast hour. The **Wind altitude** slider selects 500–17,500 ft MSL in 500-ft
 steps, then FL180–FL530 in 1,000-ft pressure-altitude steps. Its readout, tick labels
 and accessible values distinguish MSL from flight levels. The default is
 **5,000 ft MSL**; barbs initially remain off. Wind altitude stays independent of
@@ -72,7 +73,7 @@ The [source inventory](https://www.nco.ncep.noaa.gov/pmb/products/hrrr/hrrr.t00z
 and [HRRR description](https://emc.ncep.noaa.gov/emc/pages/numerical_forecast_systems/hrrr.php)
 describe these source products.
 
-Each converted source-level bundle contains, in order:
+Each converted pressure-level bundle contains, in order:
 
 | Field | Source | Converted meaning |
 | --- | --- | --- |
@@ -80,6 +81,15 @@ Each converted source-level bundle contains, in order:
 | `windEast` | UGRD, category 2 / parameter 2 / surface 100 | True eastward component, rounded to 0.1 kt |
 | `windNorth` | VGRD, category 2 / parameter 3 / surface 100 | True northward component, rounded to 0.1 kt |
 | `temperature` | TMP, category 0 / parameter 0 / surface 100 | Temperature, rounded to 0.1°C |
+
+Surface frames carry `heightAglM: 10` instead of `pressureHpa`. Their two wind
+records use surface 103 with an explicitly validated 10 m height; run, lead,
+geometry and vector rotation follow the same checks as pressure winds. The
+prepared `agl10` artifact reuses the four-band format: MSL height is same-run
+model terrain plus 10 m, rounded to 10 ft; U/V retain 0.1 kt quantization;
+temperature is missing because no temperature at that height was acquired.
+Catalogs require all 19 surface hours when any are present. Retained pressure-only
+catalogs remain usable, with their original near-ground coverage limits.
 
 GRIB validation checks the pressure value in Pa, in addition to run, lead,
 parameter, surface, geometry and supported packing. Height is converted first.
@@ -203,7 +213,11 @@ Archived-feed overrides retain their checksum-validated pressure inputs and mask
 
 One admitted wind job owns its worker throughout interpolation and disposes it on
 completion, cancellation or failure. Each numeric operation borrows core's shared
-CPU slot; network/storage waits leave scalar acquisition and decoding available.
+CPU slot. Individual native inputs use the two shared acquisition slots and the
+shared decoder worker, independently of the map interpolation slot. Map and route
+consumers share the same borrowed packed bands or terrain array; consumers must
+not mutate or transfer those shared buffers. The map copies inputs into its own
+interpolation worker. Network/storage waits leave CPU admission available.
 At the current output size, two boundary levels, an output and a temporary incoming
 level can overlap at about 101.6 MiB, plus terrain, compact/compressed input and
 worker scratch. Completed slices retain compact bands when exactly representable,
@@ -225,3 +239,103 @@ combined displays, pressure-input reuse, selected-altitude offline reopening,
 shared progress and camera movement without forecast acquisition. The existence
 of these cases is not a passing result. Physical-device memory, readability over
 VFR/IFR charts, touch/keyboard behavior and WebGL recovery remain release checks.
+
+## Route sampling
+
+The public `routeWindContext` snapshot supplies selected time and a source/retry
+revision. `sampleRouteWinds` accepts at most 8,192 position/MSL-altitude/time points
+and returns matching earth-relative U/V vectors or explicit missing samples,
+plus run/check freshness. All route altitudes, including 18,000 ft, remain MSL;
+the map's flight-level selector is not involved. Cancellation combines caller
+and provider lifetime. Routes owns [flight integration](../../routes/winds.md).
+
+`route-wind-client.ts` reuses native pressure/model-terrain files and core transfer,
+cache and CPU admission. `GridClient` owns one live catalog record per product,
+including in-flight checks, five-minute freshness and thirty-second failure
+backoff. Routes has no separate catalog cache or weather downloader. Explicit
+AWC Retry and the route bridge's `retryRouteWinds` invalidate the shared freshness
+window, including failed-check backoff. Cancelling one consumer
+preserves a check needed by another; the last cancellation aborts acquisition.
+With AWC unloaded, the optional bridge revokes queries and Routes shows no wind
+data. With only the toolbox or overlays off, route demand uses the same files.
+
+The route client retains bilinear sampling geometry and deduplicates the surrounding
+grid cells shared by route stations. It keeps up to 4 MiB / 128 compact pressure/terrain
+arrays for these cells, keyed by immutable source identity. Altitude and ETA iterations
+reuse these columns. Core's shared-request lifecycle coalesces cold extraction for
+identical geometry; cancelling one consumer preserves work needed by another.
+Native inputs use AWC's shared acquisition, decoding and persistence. Saved map
+planes remain reusable. Catalogs advertising regional blocks supply adjacent
+levels together, retaining their requested columns in this same LRU; the
+[regional delivery contract](README.md#regional-wind-delivery) owns grouping,
+format, cache limits and the distinction between the two delivery views.
+Neither cold nor warm route queries wait for a complete map interpolation.
+Aborted or superseded geometry cannot populate its replacement.
+Successful catalog persistence is remembered per immutable catalog, avoiding repeated
+serialization during solver iterations. Freshness uses the same offline and
+clock-rollback rules as the toolbox.
+
+A failed input read rejects the calculation so Routes can offer **Retry winds**.
+It is not interpreted as a missing pressure level or outside geographic coverage;
+only validated missing values drive the vertical search and null samples.
+
+Inflation and validation run in the shared worker; route extraction reads only the
+requested cells from compact regional or full-plane bands and retains those columns. No full-CONUS
+altitude slice is generated per route altitude. The map's decoded neighborhood and
+selected altitude are not changed. Archive feeds use their existing validated grid loader.
+
+`route-wind-sampling.ts` owns spatial weights and altitude/time interpolation.
+Each source cell resolves altitude and time before horizontal interpolation, so
+sloping pressure surfaces are sampled at the requested MSL altitude. The height
+search shares `windSeed()` with map preparation, seeding near ISA pressure but
+bracketing on actual HGT. It loads only needed levels and skips unavailable records
+to find valid enclosing HGT/U/V. Inverted heights are rejected; exact valid levels
+remain usable. Native model terrain masks at/below-ground cells, and missing
+terrain leaves that cell unavailable.
+
+When pressure levels cannot bracket a low-altitude query, route sampling lazily
+loads that hour's 10 m anchor and interpolates U/V between it and the lowest valid
+upper pressure level. Within the anchor's shallow 10 m layer it holds the surface
+vector constant, still respecting the actual model-terrain mask. This bounded
+near-surface estimate does not extend upward without an upper bracket. Cruise
+queries that already have a pressure bracket never load the surface artifact.
+The source columns share the existing admission, file cache and compact LRU;
+there is no additional route fetcher or weather store. The map altitude-slice
+interpolator continues to use pressure levels.
+
+Height-interpolated U/V interpolate linearly between the surrounding available
+forecast hours, including catalog gaps and missing HGT/U/V at an existing hour.
+Missing records trigger an outward search for the nearest valid enclosing times,
+bounded by the catalog horizon. Unbracketed heights, terrain masks and inverted
+height columns stop that search. Each hour evaluates only stations whose ETAs need
+it, plus explicit missing-record searches; a departure climb does not load its
+low levels at every later cruise hour. The two surrounding hours load concurrently,
+and failure cancels the other input. An exact hour starts one search. A batch keeps
+at most 4 MiB of source columns for interpolation and revisited hours, sharing the
+same arrays with the retained route cache; it never retains a full vertical cube.
+Cell-center bilinear weights then
+blend these complete vectors, renormalizing over usable neighbors when some cells
+are masked or unbracketed. All missing neighbors return an explicit missing sample.
+There is no height/time extrapolation or angular interpolation of wind directions.
+Old forecasts and uncovered points remain visibly distinct from calm
+wind. Browser checks older than ten minutes remain unverified under AWC's
+existing freshness thresholds; sharing a record does not renew its timestamp.
+
+Before regional delivery, a read-only production check on 2026-12-14 received the
+catalog in 0.62 s and one full-domain 700 hPa file (3.03 MB) in 1.90 s, with first
+bytes after 0.27 s and 0.66 s. These individual requests did not establish route
+latency; they exposed the cost of transferring whole planes for a narrow route.
+
+A local comparison on 2026-12-14 used authenticated production prepared files from
+the 2026-12-15 01Z run, F01, at 800/775/750/725 hPa. Preparing 128-cell blocks with
+`prepareWindBlocks` took 1.65 s. The two blocks intersected by a straight
+Oakland–Mammoth corridor totalled 237,905 bytes, versus 12,699,271 bytes for the four
+planes (98.1% fewer bytes). All 524,288 regional field values compared exactly with
+the original decoded planes. In that Node run, regional inflation/validation took
+13.7 ms versus 229 ms for the planes. The complete regional archive was 12,030,736
+bytes, in addition to the retained planes; the combined measurement process peaked
+at 256 MiB RSS. This is one pressure group and corridor, not a full flight,
+end-to-end browser latency, full-generation preparation or deployment capacity
+qualification. Map requests continue using their existing planes. Compact column
+reuse makes later altitude/ETA iterations independent of transfers while their
+inputs remain cached.

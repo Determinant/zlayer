@@ -10,7 +10,7 @@ import { createNotamAreaReferences } from './area-references';
 import { bindMapLayer } from '../../core/map/contribution';
 import { createTfrClient } from './tfr-client';
 import { createTfrDetails, createTfrStatus } from './tfr-ui';
-import { selectedTfrAreas, type TfrAreaSelection } from './tfr-selection';
+import { createTfrDisplayStore, selectedTfrAreas, type TfrAreaSelection } from './tfr-selection';
 
 export function createNotamsPlugin() {
   const input = createLayerInput<NavigationData>();
@@ -21,6 +21,7 @@ export function createNotamsPlugin() {
   });
   const client = createNotamsClient();
   const tfrs = createTfrClient();
+  const tfrDisplay = createTfrDisplayStore(tfrs.state);
   const selection = createLayerStore<readonly TfrAreaSelection[]>([]);
   const clearSelection = () => selection.publish([]);
   let inspectAt: ((point: { x: number; y: number }) => TfrAreaSelection[]) | undefined;
@@ -40,7 +41,8 @@ export function createNotamsPlugin() {
         return [{ id: 'notams:inspect-tfr', label: 'Inspect TFRs', select: scope.command(() => {
           if (inspectAt && selectedTfrAreas(tfrs.state.getSnapshot(), selected).length) selection.publish(selected);
         }) }];
-      }), state: scope.store(client.state), charted: scope.store(previews.charted), chartedTfrs: scope.store(previews.chartedTfrs), retain: scope.command((query, online) => scope.add(client.retain(query, online))),
+      }), state: scope.store(client.state), charted: scope.store(previews.charted), chartedTfrs: scope.store(previews.chartedTfrs),
+        tfrs: scope.store(tfrDisplay), retain: scope.command((query, online) => scope.add(client.retain(query, online))),
         previewChart: scope.command(() => {
           const preview = previews.open();
           return { update: scope.command(preview.update), highlight: scope.command(preview.highlight), release: scope.add(preview.release) };

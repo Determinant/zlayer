@@ -58,6 +58,7 @@ test('navaid details compose exactly Info/NOTAM tabs and remain usable without t
     properties: { kind: 'navaid', ident: 'TST', type: 'VOR/DME', country: 'US', name: 'Test station' } };
   const api: NotamsApi = { state: createLayerStore({ queries: {}, now: NOTAM_NOW }), charted: createLayerStore<readonly string[]>([]),
     chartedTfrs: createLayerStore([]),
+    tfrs: createLayerStore({ areas: [], checkedAt: undefined, loading: false, error: undefined, stale: false, reviewCount: 0 }),
     retain() { assert.fail('The Info tab must not demand NOTAMs'); }, retry() {}, contextActions: () => [],
     previewChart() { assert.fail('The Info tab must not preview NOTAMs'); } };
   const props: ComponentProps<typeof FeatureDetailsPanel> = {

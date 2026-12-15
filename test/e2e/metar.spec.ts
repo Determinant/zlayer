@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { selectNavigationResult as selectAirport } from './navigation-search';
+import { mockWeatherStations, reportStations } from './weather-station-fixture';
+
+test.beforeEach(async ({ context }) => { await mockWeatherStations(context); });
 import { countWatches, mockGps, sendFix } from './ownship-fixture';
 
 const now = Date.parse('2026-09-17T18:00:00Z');
@@ -113,7 +116,7 @@ test('raw METAR, exact decoded values and category recover from the reverted NWS
   expect(nwsRequests).toEqual([]);
 });
 
-test('missing METARs default to nearest current report, switch without fetching, and retain choices offline', async ({ page, context }, testInfo) => {
+test('missing METARs default to nearest reference report, switch without fetching, and retain choices offline', async ({ page, context }, testInfo) => {
   await page.clock.install({ time: now });
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -127,7 +130,7 @@ test('missing METARs default to nearest current report, switch without fetching,
   let offline = false, failed = false, searches = 0;
   await context.route('**/api/weather/metars.geojson?*', route => {
     if (offline) return route.abort('internetdisconnected');
-    if (!new URL(route.request().url()).searchParams.has('bbox')) return route.fulfill({ json: collection([]) });
+    if (!(new URL(route.request().url()).searchParams.get('ids') ?? '').includes('KLAX')) return route.fulfill({ json: collection([]) });
     searches++;
     return failed ? route.fulfill({ status: 400 }) : route.fulfill({ json: collection([
       ...nearby, report('KOLD', -118.45, 34.021, now - 3 * 3600_000), report('KSBA', -119.84, 34.43),
@@ -139,7 +142,7 @@ test('missing METARs default to nearest current report, switch without fetching,
   const selector = metar.getByRole('combobox', { name: 'METAR station' });
   await expect(selector).toHaveValue('KLAX');
   await expect(selector.locator('option')).toHaveText([
-    /KLAX · .* NM SE/, /KBUR · .* NM N/, /KTOA · .* NM SE/, /KOLD · .* · Stale/,
+    /KLAX · .* NM SE/, /KBUR · .* NM N/, /KTOA · .* NM SE/,
   ]);
   await expect(metar).toContainText(/Observation for KLAX · .* NM SE of KSMO/);
   await expect(metar).toContainText('METAR KLAX 171800Z');
@@ -185,6 +188,7 @@ test('missing METARs default to nearest current report, switch without fetching,
 });
 
 test('METAR wind retains true direction when magnetic data is unavailable and recovers on reconnect', async ({ page, context }) => {
+  await mockWeatherStations(context, [...reportStations, { id: 'KSMO', coordinates: [-118.45, 34.02] }]);
   await page.clock.install({ time: now });
   let unavailable = true;
   await context.route('**/nav/magnetic-model.json*', route => unavailable
@@ -202,7 +206,7 @@ test('METAR wind retains true direction when magnetic data is unavailable and re
   await expect(metar).toContainText('269°M/280°T 10 kt');
 });
 
-test('airports without ICAO identifiers distinguish failed, offline and empty nearby searches', async ({ page, context }) => {
+test('airports without ICAO identifiers distinguish failed, offline and missing nearby METARs', async ({ page, context }) => {
   await page.clock.install({ time: now });
   await context.route('**/nav/airports.geojson*', async route => {
     const response = await route.fetch();
@@ -212,25 +216,26 @@ test('airports without ICAO identifiers distinguish failed, offline and empty ne
   });
   let failed = true;
   await context.route('**/api/weather/metars.geojson?*', route => route.fulfill(
-    new URL(route.request().url()).searchParams.has('bbox') && failed ? { status: 400 } : { json: collection([]) }));
+    (new URL(route.request().url()).searchParams.get('ids') ?? '').includes('KLAX') && failed ? { status: 400 } : { json: collection([]) }));
   await page.goto('/');
   await selectAirport(page, 'KSMO');
   const metar = page.getByRole('region', { name: 'METAR', exact: true });
-  await expect(metar).toContainText('Nearby METAR unavailable · Refresh failed');
+  await expect(metar).toContainText('METAR unavailable for KLAX · Refresh failed');
   await context.setOffline(true);
-  await expect(metar).toContainText('No saved nearby METAR within 50 NM · Offline');
+  await expect(metar).toContainText('No saved METAR for KLAX · Offline');
   failed = false;
   await context.setOffline(false);
   await page.clock.runFor(61_000);
-  await expect(metar).toContainText('No nearby METAR within 50 NM.');
+  await expect(metar).toContainText('No METAR available for KLAX.');
 });
 
 test('own METAR stays selected when stale, with nearby reports available for manual selection', async ({ page, context }) => {
+  await mockWeatherStations(context, [...reportStations, { id: 'KSMO', coordinates: [-118.45, 34.02] }]);
   await page.clock.install({ time: now });
   let searches = 0;
   await context.route('**/api/weather/metars.geojson?*', route => {
     const params = new URL(route.request().url()).searchParams;
-    if (params.has('bbox')) { searches++; return route.fulfill({ json: collection(nearby) }); }
+    if ((params.get('ids') ?? '').includes('KLAX')) { searches++; return route.fulfill({ json: collection([...nearby, report('KSMO', -118.45, 34.02, now - 3 * 3600_000)]) }); }
     return route.fulfill({ json: collection((params.get('ids') ?? '').split(',').flatMap(id => id === 'KSBA'
       ? [report('KSBA', -119.84, 34.43)] : id === 'KSMO' ? [report('KSMO', -118.45, 34.02, now - 3 * 3600_000)] : [])) });
   });
@@ -255,13 +260,14 @@ test('own METAR stays selected when stale, with nearby reports available for man
 });
 
 test('a five-hour-old local METAR defaults ahead of current nearby reports and survives offline reload', async ({ page, context }) => {
+  await mockWeatherStations(context, [...reportStations, { id: 'KSMO', coordinates: [-118.45, 34.02] }]);
   await page.clock.install({ time: now });
   let offline = false;
   await context.route('**/api/weather/metars.geojson?*', route => {
     if (offline) return route.abort('internetdisconnected');
     const params = new URL(route.request().url()).searchParams;
-    return route.fulfill({ json: collection(params.has('bbox')
-      ? [report('KLAX', -118.40, 33.94)]
+    return route.fulfill({ json: collection((params.get('ids') ?? '').includes('KLAX')
+      ? [report('KLAX', -118.40, 33.94), report('KSMO', -118.45, 34.02, now - 5 * 3600_000)]
       : (params.get('ids') ?? '').split(',').includes('KSMO')
         ? [report('KSMO', -118.45, 34.02, now - 5 * 3600_000)] : []) });
   });
@@ -269,7 +275,7 @@ test('a five-hour-old local METAR defaults ahead of current nearby reports and s
   await selectAirport(page, 'KSMO');
   const metar = page.getByRole('region', { name: 'METAR', exact: true });
   const selector = metar.getByRole('combobox', { name: 'METAR station' });
-  await expect(selector.locator('option')).toHaveText([/KSMO · 0.0 NM.*Stale/, /KLAX/]);
+  await expect(selector.locator('option')).toHaveText([/KSMO · 0.0 NM.*Stale/, /KLAX/, /KBUR/, /KTOA/]);
   await expect(selector).toHaveValue('KSMO');
   await expect(metar).toContainText('METAR KSMO 171800Z');
   await expect(metar).toContainText('Stale');
@@ -284,15 +290,15 @@ test('a five-hour-old local METAR defaults ahead of current nearby reports and s
   await expect(metar).toContainText('METAR KLAX 171800Z');
   await page.reload();
   await expect(selector).toHaveValue('KSMO');
-  await expect(selector.locator('option')).toHaveCount(2);
+  await expect(selector.locator('option')).toHaveCount(4);
   await expect(metar).toContainText('Cached report');
   await expect(metar).toContainText('METAR KSMO 171800Z');
 });
 
-test('offline default follows observation age, while manual choices remain selected', async ({ page, context }) => {
+test('offline default stays fixed as observations age, while manual choices remain selected', async ({ page, context }) => {
   await page.clock.install({ time: now });
   await context.route('**/api/weather/metars.geojson?*', route => route.fulfill({ json: collection(
-    new URL(route.request().url()).searchParams.has('bbox')
+    (new URL(route.request().url()).searchParams.get('ids') ?? '').includes('KLAX')
       ? [nearby[0]!, report('KLAX', -118.40, 33.94, now - 2 * 3600_000 + 120_000)] : []) }));
   await page.goto('/');
   await selectAirport(page, 'KSMO');
@@ -300,8 +306,8 @@ test('offline default follows observation age, while manual choices remain selec
   await expect(selector).toHaveValue('KLAX');
   await context.setOffline(true);
   await page.clock.runFor(150_000);
-  await expect(selector).toHaveValue('KBUR');
-  await expect(selector.locator('option')).toHaveText([/KBUR/, /KLAX.*Stale/]);
+  await expect(selector).toHaveValue('KLAX');
+  await expect(selector.locator('option')).toHaveText([/KLAX.*Stale/, /KBUR/, /KTOA/]);
   await selector.selectOption('KLAX');
   await page.clock.runFor(30_000);
   await expect(selector).toHaveValue('KLAX');
@@ -313,7 +319,7 @@ test('changing airports during discovery cannot replace the new airport report',
   const pending = new Promise<void>(resolve => { release = resolve; });
   await context.route('**/api/weather/metars.geojson?*', async route => {
     const params = new URL(route.request().url()).searchParams;
-    if (params.has('bbox')) {
+    if ((params.get('ids') ?? '').includes('KLAX')) {
       searching = true; await pending;
       await route.fulfill({ json: collection(nearby) });
     } else await route.fulfill({ json: collection((params.get('ids') ?? '').split(',').includes('KSBA')

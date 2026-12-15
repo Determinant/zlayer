@@ -98,6 +98,11 @@ defines conditional reads using HRRR ETags or IFI modification time/length,
 including the limitations of IFI's timestamp-based validator.
 Older saved catalogs without object versions remain readable with their original
 artifact identities; new discovery always supplies versions.
+`native-catalog.ts` keeps the published and browser-saved wind `frames` list at
+703 pressure descriptors. The optional `surfaceFrames` extension carries all 19
+10 m anchors; new readers validate it and normalize both lists into one internal
+manifest. Older PWAs ignore the extension and keep their existing pressure URLs
+and cache identities. Previously saved combined manifests also remain readable.
 Current qualified HRRR/IFI outputs retain their GDAL reference hashes after the
 longitude-bound and central-meridian fixes described in the [geometry guide](../geometry.md).
 The converter identity and file formats remain unchanged for those outputs;
@@ -139,6 +144,51 @@ idle. A separately admitted wind job owns its worker until completion/cancellati
 its input waits leave scalar acquisition available. Worker numeric calls share one
 CPU slot. Completed inflation releases its reader without awaiting cancellation of
 an already closed stream, avoiding a WebKit stall.
+
+### Regional wind delivery
+
+Native wind catalogs with `windBlocks: 1` also publish 128×128-cell regional
+blocks. Adjacent pressure levels form groups of four, independently for each
+forecast hour. The 10 m anchor has its own group; terrain is shared once per run.
+The block values are copied from the existing prepared planes, preserving the
+grid resolution, all four fields and sentinel meanings. The server does not
+compute route-specific winds or selected-altitude slices.
+
+`wind-blocks.ts` owns grouping, identity and regional decoding. A group identity
+includes its format version, block size and every contributing plane's full
+source identity. Block size and grouping are fixed by capability version 1;
+changing either requires a new capability version. The server stores each group as one indexed archive at
+`winds/<run>-<lead>-<level>-<identity>.zwb`, avoiding one disk entry per region.
+`<archive>/<tile>.gz` serves a precompressed member, with its own SHA-256 and
+`X-Weather-Artifact: <identity>/<tile>`. Requests neither acquire upstream fields
+nor compress/interpolate data. Archive preparation shares the existing two-worker
+pool and finishes before catalog publication; restoration authenticates both
+delivery views. Older catalogs without the capability use the original planes.
+The new PWA is required to request regional blocks. Keeping full-plane artifacts
+and the pressure-only `frames` view supports installed PWAs, but cannot reduce
+their requests to a route corridor they do not transmit.
+
+An archive starts with `ZAWCBLK1`, uint16 column/row counts and a uint32 entry
+count. Each 40-byte entry contains uint32 offset/length and a 32-byte SHA-256.
+Offsets are relative to the archive. Each gzip member contains `ZAWCCOL1`, uint16
+width/height/level-count/terrain-flag, then a uint32 byte length per level and its
+four-byte-aligned `ZAWCPACK` bytes. Terrain members contain one array of little-endian
+Float32 metres, retaining NaN for missing coverage. All integers are little-endian.
+Archives are bounded to 128 MiB; compressed and decoded regional members to 2 MiB.
+The decoder checks geometry, count, exact lengths and numeric bounds.
+
+AWC owns regional requests through the same core file acquisition, worker admission
+and plugin storage budget as map inputs. The regional namespace has ceilings of
+128 files / 32 MiB; the aggregate AWC budget still applies. Route sampling reuses
+saved map planes where available, otherwise it acquires only the intersected
+regions and retains all four levels' requested columns in its existing 4 MiB LRU.
+Concurrent identical regional reads share acquisition and cancellation. A later
+national map request still needs its full planes: these are two materialized views,
+not interchangeable file-cache entries. The map's transfer path is unchanged.
+
+The [winds guide](winds.md#route-sampling) owns interpolation and measured delivery
+evidence; the [server guide](../../../../tools/info-server/README.md#source-and-cache-contract)
+owns generation retention and deployment capacity.
 
 ## Published contract
 

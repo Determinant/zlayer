@@ -1,15 +1,13 @@
 import { pluginStorage } from '../storage';
-import type { MetarFeature, MetarFeatureCollection, PointGeometry } from '@zlayer/contracts';
+import type { MetarFeature, MetarFeatureCollection } from '@zlayer/contracts';
 import { isMetarFeatureCollection } from '@zlayer/contracts';
 import { normalizeIdentifier, metarStationId as reportStationId, metarObservationTime as observationTime } from '@zlayer/domain';
 
-import { stationIdBatches } from './requests';
-import { NEARBY_STATION_RADIUS_NM, nearbyStationBoxes, nearbyStations, stationDistance } from '../nearby-stations';
+import { stationIdBatches } from '../station-requests';
 
 import { withAbort } from '../../../core/data/abort';
 import { createTaskLimiter } from '../../../core/data/task-limiter';
 import { readJsonResponse, weatherCheckedAt } from '../../../core/data/request-json';
-import { SharedWeatherRequests } from '../shared-request';
 import { CacheSaveRetry, METAR_CACHE_WEIGHT, ReportBudget, reportWeight, savedReports } from '../cache-budget';
 
 export { observationTime, reportStationId };
@@ -17,9 +15,7 @@ export { observationTime, reportStationId };
 export const METAR_REFRESH_MS = 60_000;
 const cacheSlot = pluginStorage.slot('metars', 'zlayers.metars.v1');
 const MAX_CACHED_STATIONS = 5_000;
-const MAX_CACHED_AREAS = 200;
 type StationRequest = { controller: AbortController; users: number; done: Promise<void> };
-type NearbyCheck = { checkedAt?: number; attemptedAt?: number; error?: string };
 
 export type CachedMetar = {
   report?: MetarFeature;
@@ -48,13 +44,11 @@ export class MetarClient {
   readonly #reports = new Map<string, MetarFeature>();
   readonly #pending = new Map<string, StationRequest>();
   readonly #run = createTaskLimiter(2);
-  readonly #nearbyRequests = new SharedWeatherRequests(this.#run);
   #metars: MetarFeatureCollection | undefined;
   #snapshot: MetarSnapshot | undefined;
   #dirty = false;
   readonly #budget = new ReportBudget(METAR_CACHE_WEIGHT);
   readonly #saveRetry = new CacheSaveRetry();
-  readonly #areas = new Map<string, NearbyCheck>();
   readonly #listeners = new Set<() => void>();
   readonly #endpoint: URL;
   readonly #options: ClientOptions;
@@ -93,58 +87,6 @@ export class MetarClient {
     this.#listeners.add(listener);
     return () => { this.#listeners.delete(listener); };
   };
-
-  nearby(point: PointGeometry['coordinates'], excludeStationId?: string) {
-    return nearbyStations(point, this.snapshot().metars.features, this.#now())
-      .filter(station => station.stationId !== excludeStationId);
-  }
-
-  nearbyStatus(point: PointGeometry['coordinates']): NearbyCheck | undefined {
-    return this.#areas.get(nearbyStationBoxes(point).join(';'));
-  }
-
-  async refreshNearby(point: PointGeometry['coordinates'], signal: AbortSignal): Promise<void> {
-    return this.#nearbyRequests.run(nearbyStationBoxes(point).join(';'), signal,
-      sharedSignal => this.#refreshNearby(point, sharedSignal));
-  }
-
-  async #refreshNearby(point: PointGeometry['coordinates'], signal: AbortSignal): Promise<void> {
-    const boxes = nearbyStationBoxes(point);
-    if (!boxes.length) return;
-    signal.throwIfAborted();
-    const key = boxes.join(';');
-    const previous = this.#areas.get(key);
-    const age = previous?.attemptedAt === undefined ? undefined : this.#now() - previous.attemptedAt;
-    if (age !== undefined && age >= 0 && age < METAR_REFRESH_MS) return;
-    try {
-      const reports = new Map<string, MetarFeature>();
-      let checkedAt = this.#now();
-      for (const bbox of boxes) {
-        const { collection, checkedAt: sourceCheckedAt } = await this.#request({ bbox }, signal);
-        checkedAt = Math.min(checkedAt, sourceCheckedAt);
-        for (const report of collection.features) {
-          const id = reportStationId(report);
-          const distance = stationDistance(point, report);
-          if (!id || !/^[A-Z0-9]{4}$/.test(id) || !Number.isFinite(distance) || distance > NEARBY_STATION_RADIUS_NM) continue;
-          reports.set(id, preferredReport(reports.get(id), report, this.#now())!);
-        }
-      }
-      signal.throwIfAborted();
-      const ids = new Set([...reports.keys(), ...[...this.#stations.entries()]
-        .filter(([, entry]) => entry.report && stationDistance(point, entry.report) <= NEARBY_STATION_RADIUS_NM)
-        .map(([id]) => id)]);
-      this.#accept([...ids].map(id => [id, reports.get(id)]), checkedAt);
-      this.#areas.delete(key);
-      this.#areas.set(key, { checkedAt, attemptedAt: this.#now() });
-    } catch (error) {
-      signal.throwIfAborted();
-      this.#areas.set(key, { ...previous, attemptedAt: this.#now(),
-        error: error instanceof Error ? error.message : 'Unable to load nearby METARs' });
-    }
-    while (this.#areas.size > MAX_CACHED_AREAS) this.#areas.delete(this.#areas.keys().next().value!);
-    this.#publish();
-    this.#persist();
-  }
 
   async refresh(
     stationIds: readonly string[],
@@ -205,7 +147,7 @@ export class MetarClient {
     this.#publish();
   }
 
-  async #request(query: { ids: string } | { bbox: string }, signal: AbortSignal): Promise<{ collection: MetarFeatureCollection; checkedAt: number }> {
+  async #request(query: { ids: string }, signal: AbortSignal): Promise<{ collection: MetarFeatureCollection; checkedAt: number }> {
     const url = new URL(this.#endpoint);
     url.searchParams.delete('ids');
     url.searchParams.delete('bbox');

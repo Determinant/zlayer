@@ -17,6 +17,8 @@ import { createServerWorker, workerModule } from './worker-job';
 import { sourceBlocks, sourceRecordKey } from './source-records';
 import { selectNativeFrame } from '../../src/layers/weather-awc/grids/selection';
 import type { ModelMirror } from '../../src/layers/weather-awc/grids/source-version';
+import { windBlockKey, windBlockPath, type WindBlockGroup } from '../../src/layers/weather-awc/grids/wind-blocks';
+import { encodeNativeCatalog } from '../../src/layers/weather-awc/grids/native-catalog';
 
 export function forecastResource(manifest: NativeManifest, frame: NativeFrame): Resource {
   const identity = digest(Buffer.from(gridKey(manifest, frame)));
@@ -24,6 +26,9 @@ export function forecastResource(manifest: NativeManifest, frame: NativeFrame): 
 }
 export function terrainResource(manifest: NativeManifest, frame: NativeFrame): Resource {
   return resourceFor(`/api/weather/grids/${terrainPath(manifest, digest(Buffer.from(terrainKey(manifest, frame))))}`);
+}
+export function windBlockResource(manifest: NativeManifest, group: WindBlockGroup): Resource {
+  return resourceFor(`/api/weather/grids/${windBlockPath(manifest, group, digest(Buffer.from(windBlockKey(manifest, group))))}`);
 }
 
 /** Background preparation owns these workers. HTTP readers never queue conversions. */
@@ -86,7 +91,7 @@ export function createProcessing(cache: WeatherCache, shutdown: AbortSignal, now
       const sources = new Map<string, Buffer>();
       try {
         // Terrain is retained by each worker and read only when its run changes.
-        const records = job.terrainOnly ? [job.frame.records.terrain]
+        const records = job.kind === 'wind-blocks' ? [] : job.terrainOnly ? [job.frame.records.terrain]
           : Object.entries(job.frame.records).filter(([field]) => field !== 'terrain').map(([, record]) => record);
         await Promise.all(records.map(async record => {
           if (record) {
@@ -107,7 +112,16 @@ export function createProcessing(cache: WeatherCache, shutdown: AbortSignal, now
           const aborted = () => fail(work.reason);
           const exited = () => fail(new Error('Forecast worker stopped'));
           const message = (value: ConversionResponse) => {
-            if (value.type === 'read') {
+            if (value.type === 'prepared' && job.kind === 'wind-blocks') {
+              const frame = job.group.frames[value.index];
+              if (!frame) { fail(new Error('Invalid prepared input index')); return; }
+              void cache.read(job.group.terrain ? terrainResource(manifest, frame) : forecastResource(manifest, frame)).then(payload => {
+                if (finished) return;
+                if (!payload) { fail(new Error('Wind block input is not prepared')); return; }
+                const body = Uint8Array.from(payload.body).buffer;
+                current.postMessage({ type: 'read', id: value.id, body } satisfies ConversionRequest, [body]);
+              }, error => fail(error instanceof Error ? error : new Error(String(error))));
+            } else if (value.type === 'read') {
               const key = sourceRecordKey(value.record), prepared = sources.get(key);
               sources.delete(key);
               void (prepared ? Promise.resolve(prepared) : readRecord(value.record, work)).then(payload => {
@@ -121,7 +135,8 @@ export function createProcessing(cache: WeatherCache, shutdown: AbortSignal, now
                 void rejectRecord(value.error.record, value.error.message).then(fail, fail);
               } else fail(workerError(value.error));
             }
-            else { cleanup(); resolve(value.value); }
+            else if (value.type === 'done') { cleanup(); resolve(value.value); }
+            else fail(new Error('Unexpected forecast worker response'));
           };
           current.on('message', message); current.once('error', fail); current.once('messageerror', fail); current.once('exit', exited);
           work.addEventListener('abort', aborted, { once: true });
@@ -184,7 +199,7 @@ export function createProcessing(cache: WeatherCache, shutdown: AbortSignal, now
   async function catalog(product: AwcGridProduct): Promise<Payload> {
     const manifest = await discover(read, product, shutdown, now(), undefined, (run, provider, reason) =>
       log?.(`Forecast source rejected (${product}, ${new Date(run).toISOString()}, ${provider}): ${reason}`));
-    return json(manifest, manifest.checkedAt);
+    return json(encodeNativeCatalog(product === 'winds' ? { ...manifest, windBlocks: 1 } : manifest), manifest.checkedAt);
   }
   async function forecast(manifest: NativeManifest, frame: NativeFrame, terrainOnly = false): Promise<Payload> {
     // The worker receives one validated selection, not the full catalog.
@@ -194,5 +209,10 @@ export function createProcessing(cache: WeatherCache, shutdown: AbortSignal, now
     return { body, sha256: digest(body), checkedAt: manifest.checkedAt, status: 200,
       headers: { 'content-type': 'application/octet-stream', 'x-weather-artifact': digest(Buffer.from(terrainOnly ? terrainKey(manifest, frame) : gridKey(manifest, frame))) } };
   }
-  return { load, catalog, forecast, concurrency: slots.length, close: async () => { await Promise.all(slots.map(stop)); } };
+  async function windBlocks(manifest: NativeManifest, group: WindBlockGroup): Promise<Payload> {
+    const body = Buffer.from(await convert({ kind: 'wind-blocks', manifest: { ...manifest, frames: [] }, group }, shutdown, manifest));
+    return { body, sha256: digest(body), checkedAt: manifest.checkedAt, status: 200,
+      headers: { 'content-type': 'application/octet-stream', 'x-weather-artifact': digest(Buffer.from(windBlockKey(manifest, group))) } };
+  }
+  return { load, catalog, forecast, windBlocks, concurrency: slots.length, close: async () => { await Promise.all(slots.map(stop)); } };
 }

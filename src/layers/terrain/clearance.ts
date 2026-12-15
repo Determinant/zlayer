@@ -9,9 +9,9 @@ export const CLEARANCE_COLORS = {
   above: '#ed443e', close: '#ff9826', near: '#ffd42a', below: '#83bd71', far: '#00000000',
 } as const;
 
-export function clearanceColor(clearance: number): string {
+export function clearanceColor(clearance: number, far: string = CLEARANCE_COLORS.far): string {
   return clearance <= 0 ? CLEARANCE_COLORS.above : clearance < 500 ? CLEARANCE_COLORS.close
-    : clearance < 1000 ? CLEARANCE_COLORS.near : clearance < CLEARANCE_CUTOFF ? CLEARANCE_COLORS.below : CLEARANCE_COLORS.far;
+    : clearance < 1000 ? CLEARANCE_COLORS.near : clearance < CLEARANCE_CUTOFF ? CLEARANCE_COLORS.below : far;
 }
 
 export function displayElevation(elevation: number, peak: boolean): number {

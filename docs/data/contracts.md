@@ -32,6 +32,7 @@ recommendations. A malformed optional history resource does not disable FAA data
 - [WPC surface snapshots](#wpc-surface-snapshots)
 - [NOTAM airport snapshots](#notam-airport-snapshots)
 - [TFR chart snapshots](#tfr-chart-snapshots)
+- [Profile airspace](#profile-airspace)
 - [Route](#route)
 - [Workspace persistence](#workspace-persistence)
 - [Procedure](#procedure)
@@ -211,14 +212,17 @@ reference identity and offline guards validate the nested document.
 
 `AirportStations` schema 1 identifies AWC's daily station cache URL, SHA-256 of its
 uncompressed source, publication time and successful check time. The bounded
-catalog contains at most 15,000 unique four-letter ICAO METAR/TAF stations outside
-the US, their names, country/state, source coordinates, optional elevation in
-meters and service flags. Up to 200 eligible identifiers lacking valid coordinates
+catalog contains at most 15,000 unique four-letter ICAO METAR/TAF stations, their
+names, country/state, source coordinates, optional elevation in meters and service
+flags. `stations` retains the international map list; optional `usStations` adds
+US references for weather selection without changing older readers' map input.
+The server publishes both lists; saved older catalogs remain readable and refresh
+to acquire the US extension. Up to 200 eligible identifiers lacking valid coordinates
 remain in `unlocated`; they cannot become map points. The server rejects duplicate
 identities and malformed envelopes, limits compressed/normalized bodies to 2 MiB
 and decompressed input to 8 MiB, and shares a six-hour disk cache across viewers.
 
-The PWA projects these into airport features with `awc-station:<ICAO>` identities,
+The PWA projects the international list into airport features with `awc-station:<ICAO>` identities,
 `referenceSource: 'awc-station'`, a source URL/hash `dataSourceKey`, and publication
 date `dataRevision`. They retain their source attribution outside FAA editions.
 FAA features win exact ICAO matches; station references never fill missing FAA
@@ -256,21 +260,22 @@ Catalog, navigation, airway, and METAR documents are runtime-validated before en
 state. A matching report without enough ceiling/visibility information remains
 available for details and renders with category `N/A`; it is not discarded.
 
-METAR station choices default to the airport's own saved observation even when
-stale, retaining visible observation time, age and cached status. Nearby METARs
-rank current reports before stale reports, then by distance, and supply the
-default only when no usable local observation exists. TAF station choices rank
-current forecasts before expired forecasts, then by distance, treating the
-airport's own report as zero distance. A manual selection survives refreshes.
-NIL observations and NIL/cancelled forecasts are excluded from station choices.
+METAR/TAF station choices come from geographic station references, independently
+of weather availability, filtered separately by METAR/TAF service flags. Each list
+includes at most five stations within 50 NM, including the boundary, sorted by
+distance then station ID. An eligible local station has zero distance and counts
+toward the limit. Initial selection is the nearest station; missing, stale,
+expired, NIL or cancelled reports never change membership or priority. A manual
+selection survives refreshes. A missing report remains unavailable for that
+station rather than substituting a farther airport's report.
 
-Default METAR acquisition uses AWC through the shared info server for map,
-card and nearby queries, requesting the latest observation per station rather
+Default METAR acquisition uses AWC through the shared info server for map and
+card station batches, requesting the latest observation per station rather
 than two hours of history. The two-hour map-color age limit still applies.
 The server reuses latest-report station checks across overlapping ID lists.
 `X-Weather-Checked-At` preserves the oldest contributing upstream check time
-on cache hits; attempt time and observation time remain separate. Station batches,
-nearby area queries and card refreshes retain the original AWC semantics. Older
+on cache hits; attempt time and observation time remain separate. Station batches
+and card refreshes retain the original AWC semantics. Older
 reports cannot replace newer usable observations. Saved reports from the retired
 direct adapters retain `source: NOAA` or `source: NWS` for honest offline labels;
 legacy raw-less NWS sensor records are discarded on restore. See the
@@ -288,7 +293,8 @@ categories. Missing or mismatched forecast data is shown without a category colo
 The forecast cache retains the latest issuance/amendment for each selected station;
 failed refreshes do not update the last successful check or erase a saved forecast.
 The gateway forwards AWC TAF JSON without joining or reconstructing bulletins.
-Nearby TAF discovery retains AWC area-query coverage.
+Nearby TAF choices use the shared station reference and request explicit station IDs
+in a batch. Membership does not depend on the returned forecasts.
 
 ## AWC advisories
 
@@ -416,6 +422,13 @@ identity, checksum and numeric bounds before rendering or saving through core. S
 Winds retain pressure-coordinate source catalogs and derive selected MSL/flight-level
 slices with a separate converter/altitude identity; the [winds guide](../../src/layers/weather-awc/grids/winds.md#source-and-levels)
 describes interpolation and saved-preference migration.
+Native catalogs may advertise `windBlocks: 1` for precomputed regional groups of
+neighboring pressure levels. The [regional delivery contract](../../src/layers/weather-awc/grids/README.md#regional-wind-delivery)
+defines their format and complete-publication requirements; catalogs without that
+capability continue using full planes.
+Wind catalogs preserve the original pressure-only `frames` list and publish
+10 m anchors in an optional `surfaceFrames` extension. New readers validate and
+normalize the extension; installed readers can keep using the pressure view.
 The older preconverted format below remains for archived feeds and fixtures.
 
 `AwcGridManifest` version 1 separately validates HRRR cloud/freezing/winds and IFI icing
@@ -590,6 +603,14 @@ its last successful XML acquisition. Index checks do not renew detail age.
 `detailCheckedAt` is optional for legacy schema-1 snapshots; missing age remains
 unknown, and an issue without known retained detail age uses null. A periodic
 detail recheck can fail even when the index modification time is unchanged.
+An otherwise valid detail whose structured UTC validity disagrees with its final
+NOTAM-text validity footer carries optional `issues[].validityConflict`: XML
+`startsAt`/`endsAt`, the exact `rawValidity` footer, complete chosen source `text`,
+and its own acquisition `checkedAt`. These are disputed evidence, not activation
+windows. Evidence belongs to the issue's index revision; an index update or
+restart cannot renew its age or attach it to a different revision. The contract
+checks bounded evidence, a matching text footer and an actual disagreement.
+Unknown or malformed details without that proof remain ordinary failures.
 Detail freshness expires independently after 15 minutes; overdue or unknown age
 qualifies the HTTP snapshot and PWA timing claims until successful acquisition.
 Acquisition plans deadlines across the queued workload, next admission interval,
@@ -620,6 +641,17 @@ less than 180 degrees wide. The
 [TFR chart contract](../../src/layers/notams/README.md#persistent-tfr-chart) owns
 source semantics, bounds, recurrence, freshness and plugin lifetime.
 
+## Profile airspace
+
+`packages/contracts/src/airspace.ts` defines the publisher's independently
+versioned `ZLayerAirspaceManifest` and `ZLayerAirspace` documents. Routes reads
+complete Class B/C/D and SUA datasets from the configured chart feed and checks
+compressed file identities before accepting their source metadata or geometry.
+The [airspace guide](../../src/layers/routes/airspace.md#source-and-lifecycle)
+owns schema limits, source-time meaning, altitude references and offline reuse.
+This product is independent of the selected NASR edition and does not establish
+current airspace activation.
+
 ## Route
 
 ```json
@@ -641,6 +673,10 @@ records. The former `zlayer-route-draft-v1` slot and version 1 text/index pins m
 coordinates, legs and distances are derived from the active routing references,
 not persisted as truth. A missing pinned feature is an error, not a substitute point.
 See [routes](../../src/layers/routes/README.md) for entry ownership, compatibility and editing rules.
+An optional validated `profile` retains cruise targets, occurrence-specific
+crossing constraints, directed leg overrides and an aircraft performance snapshot.
+Its fields and edit semantics are owned by the
+[altitude-planning guide](../../src/layers/routes/profile.md#persistence-and-identity).
 
 ## Workspace persistence
 

@@ -322,6 +322,21 @@ and automatic cycle migration remain outside the current contract; see
 
 ## Weather rollout
 
+Regional wind delivery can deploy server first: installed PWAs retain their
+703-frame pressure catalog and full-plane URLs. The new PWA reads the separate
+surface-anchor extension and uses regional blocks when advertised. An older server
+also remains usable by the new PWA through pressure-only fallback. No forced reload
+or cache reset is required for native-pressure clients. Restore the existing complete
+publication while the new server prepares regional views, verify the new capability,
+then publish the PWA to enable regional requests. Before cutover,
+warm a complete generation and run `check-info-api` through both loopback and public
+HTTPS; it authenticates and decodes a regional block when the catalog advertises
+the capability. Check generation duration and peak memory with concurrent products,
+and retain published/replacement data within the configured weather disk budget.
+On backend rollback, a v1 server rejects v2 publication markers and rediscovers its
+own compatible generation; allow that warm-up before restoring traffic. See the
+[regional format and compatibility contract](../../src/layers/weather-awc/grids/README.md#regional-wind-delivery).
+
 The [Caddy configuration](../../tools/hosting/Caddyfile) forwards both API prefixes
 to the same-host backend. Validate the selected reverse proxy and run the
 [server readiness checks](../../tools/info-server/README.md#deployment-readiness)
@@ -342,8 +357,9 @@ include /etc/nginx/snippets/zlayer-info.conf;
 ```
 
 The current app calls `/api/weather/` and `/api/notams/`; obsolete direct `/weather/` proxies
-can be removed when installing this matching frontend/backend release. Existing
-tabs must accept the app update to use the native-pressure wind API. The API prefix
+can be removed when installing this matching frontend/backend release. Tabs from
+before the native-pressure API migration need an app update; already deployed
+native-pressure clients remain compatible with regional wind delivery. The API prefix
 preserves queries and identity headers with no nginx cache or response buffering;
 nginx handles TLS while the server validates and prepares weather. The backend
 restarts automatically under systemd. Its service file and rollback procedure are

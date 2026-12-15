@@ -1,0 +1,160 @@
+[
+  {
+    "id": "KHAF",
+    "icaoId": "KHAF",
+    "iataId": "HAF",
+    "faaId": "HAF",
+    "wmoId": null,
+    "site": "Half Moon Bay Arpt",
+    "lat": 37.51359,
+    "lon": -122.49959,
+    "elev": 11,
+    "state": "CA",
+    "country": "US",
+    "priority": 5,
+    "siteType": [
+      "METAR",
+      "TAF"
+    ]
+  },
+  {
+    "id": "KHWD",
+    "icaoId": "KHWD",
+    "iataId": "HWD",
+    "faaId": "HWD",
+    "wmoId": "72585",
+    "site": "Hayward Exec",
+    "lat": 37.65886,
+    "lon": -122.12116,
+    "elev": 9,
+    "state": "CA",
+    "country": "US",
+    "priority": 6,
+    "siteType": [
+      "METAR"
+    ]
+  },
+  {
+    "id": "KLVK",
+    "icaoId": "KLVK",
+    "iataId": "LVK",
+    "faaId": "LVK",
+    "wmoId": null,
+    "site": "Livermore Muni",
+    "lat": 37.69309,
+    "lon": -121.81489,
+    "elev": 120,
+    "state": "CA",
+    "country": "US",
+    "priority": 5,
+    "siteType": [
+      "METAR",
+      "TAF"
+    ]
+  },
+  {
+    "id": "KNUQ",
+    "icaoId": "KNUQ",
+    "iataId": "NUQ",
+    "faaId": "NUQ",
+    "wmoId": "74509",
+    "site": "Moffett Fed Airfld",
+    "lat": 37.4059,
+    "lon": -122.04906,
+    "elev": 9,
+    "state": "CA",
+    "country": "US",
+    "priority": 6,
+    "siteType": [
+      "METAR"
+    ]
+  },
+  {
+    "id": "KOAK",
+    "icaoId": "KOAK",
+    "iataId": "OAK",
+    "faaId": "OAK",
+    "wmoId": "72493",
+    "site": "Oakland Intl",
+    "lat": 37.71779,
+    "lon": -122.23299,
+    "elev": 3,
+    "state": "CA",
+    "country": "US",
+    "priority": 5,
+    "siteType": [
+      "METAR",
+      "TAF"
+    ]
+  },
+  {
+    "id": "KPAO",
+    "icaoId": "KPAO",
+    "iataId": "PAO",
+    "faaId": "PAO",
+    "wmoId": null,
+    "site": "Palo Alto Arpt",
+    "lat": 37.458,
+    "lon": -122.112,
+    "elev": 2,
+    "state": "CA",
+    "country": "US",
+    "priority": 5,
+    "siteType": [
+      "METAR"
+    ]
+  },
+  {
+    "id": "KSFO",
+    "icaoId": "KSFO",
+    "iataId": "SFO",
+    "faaId": "SFO",
+    "wmoId": "72494",
+    "site": "San Francisco Intl",
+    "lat": 37.61961,
+    "lon": -122.36561,
+    "elev": 2,
+    "state": "CA",
+    "country": "US",
+    "priority": 1,
+    "siteType": [
+      "METAR",
+      "TAF"
+    ]
+  },
+  {
+    "id": "KSJC",
+    "icaoId": "KSJC",
+    "iataId": "SJC",
+    "faaId": "SJC",
+    "wmoId": null,
+    "site": "San Jose Intl Arpt",
+    "lat": 37.35938,
+    "lon": -121.92444,
+    "elev": 13,
+    "state": "CA",
+    "country": "US",
+    "priority": 4,
+    "siteType": [
+      "METAR",
+      "TAF"
+    ]
+  },
+  {
+    "id": "KSQL",
+    "icaoId": "KSQL",
+    "iataId": "SQL",
+    "faaId": "SQL",
+    "wmoId": null,
+    "site": "San Carlos Arpt",
+    "lat": 37.51192,
+    "lon": -122.24829,
+    "elev": 1,
+    "state": "CA",
+    "country": "US",
+    "priority": 6,
+    "siteType": [
+      "METAR"
+    ]
+  }
+]

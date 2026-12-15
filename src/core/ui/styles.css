@@ -29,6 +29,11 @@
 
 * { box-sizing: border-box; }
 
+/* Pointer focus must not expose browser-default rings on SVGs, canvases or
+ * scroll regions. Keyboard focus uses the theme; feature cues can override it. */
+:where(:focus) { outline: none; }
+:where(:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+
 button,
 input,
 select,

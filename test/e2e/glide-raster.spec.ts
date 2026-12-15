@@ -109,7 +109,7 @@ test('more than 24 detail blocks finish on the map, remain inspectable and reloa
   });
   const focus = async () => {
     await page.waitForFunction(() => !!window.glideAudit);
-    await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.map.jumpTo({ center: [-119.745, 36.74], zoom: 11 }); window.glideAudit.ownship([-119.81, 36.74]); });
+    await page.evaluate(() => { window.glideAudit.route(null); window.glideAudit.map.jumpTo({ center: [-119.745, 36.74], zoom: 11 }); window.glideAudit.ownship([-119.81, 36.74], 'tracking', 1800); });
   };
   await page.goto('/test/browser/glide.html'); await focus();
   await page.getByRole('switch', { name: 'Show glide coverage' }).click();
@@ -128,6 +128,29 @@ test('more than 24 detail blocks finish on the map, remain inspectable and reloa
   expect((await samples()).every(([hole, solid]) => hole === 0 && solid! > 0)).toBe(true);
   expect(reads).toBe(26);
   expect([...readOrder.slice(0, 2)].sort((a, b) => a - b), 'the map publishes the calculation origin, independent of the panned camera').toEqual([2, 15]);
+  await page.evaluate(() => {
+    const map = window.glideAudit.map, id = 'glide-landing-detail-image';
+    const source = map.getSource<ImageSource>(id)!, update = source.updateImage.bind(source);
+    const observed = map as unknown as { setLayoutProperty(layer: string, property: string, value: unknown, options?: { validate?: boolean }): unknown };
+    const layout = observed.setLayoutProperty.bind(map);
+    document.documentElement.dataset.imageUpdates = '0'; document.documentElement.dataset.imageBlanks = '0';
+    source.updateImage = (...args: Parameters<typeof source.updateImage>) => {
+      document.documentElement.dataset.imageUpdates = String(Number(document.documentElement.dataset.imageUpdates) + 1);
+      return update(...args);
+    };
+    observed.setLayoutProperty = (...args: Parameters<typeof layout>) => {
+      if (args[0] === id && args[1] === 'visibility' && args[2] === 'none') document.documentElement.dataset.imageBlanks = String(Number(document.documentElement.dataset.imageBlanks) + 1);
+      return layout(...args);
+    };
+  });
+  for (let i = 1; i <= 3; i++) {
+    const before = await page.evaluate(() => Number(document.documentElement.dataset.imageUpdates));
+    await page.evaluate(i => window.glideAudit.ownship([-119.81 + i * .0004, 36.74], 'tracking', 1800 - i * 10), i);
+    await expect.poll(() => page.evaluate(() => Number(document.documentElement.dataset.imageUpdates))).toBeGreaterThan(before);
+    await expect(page.locator('html')).toHaveAttribute('data-image-blanks', '0');
+    expect((await samples()).every(([hole, solid]) => hole === 0 && solid! > 0)).toBe(true);
+    expect(reads).toBe(26);
+  }
   await page.screenshot({ path: testInfo.outputPath('complete-dense-glide-range.png') });
   await page.evaluate(() => window.glideAudit.map.jumpTo({ zoom: 6 }));
   await expect(status).toHaveText('Zoom in to load more landing areas');

@@ -11,6 +11,7 @@ async function openMap(page: Page) {
   const route = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
   await route.fill('KSBA KSMO');
   await route.press('Enter');
+  await expect(page.getByRole('button', { name: 'Show NavLog', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show terrain toolbox', exact: true }))
     .toHaveAttribute('aria-expanded', 'false');
 }
@@ -39,9 +40,10 @@ test.describe('touch map overlays', () => {
       }))).toBe(true);
       for (const name of panelNames) {
         const handle = page.getByRole('button', { name: `Show ${name}`, exact: true });
-        const box = (await handle.boundingBox())!;
-        expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
-        expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+        await expect.poll(async () => {
+          const box = (await handle.boundingBox())!;
+          return Math.min(Math.round(box.width), Math.round(box.height));
+        }).toBeGreaterThanOrEqual(44);
         await insideMap(page, handle);
         await handle.tap();
         const expanded = page.locator('.map-edge-tool.is-open');
@@ -67,7 +69,7 @@ test.describe('touch map overlays', () => {
         }
         if (name === 'terrain toolbox') {
           await page.getByRole('tab', { name: 'Clearance', exact: true }).tap();
-          const altitude = page.getByRole('spinbutton', { name: 'Selected altitude' });
+          const altitude = page.getByRole('spinbutton', { name: 'Cruise altitude', exact: true });
           await altitude.scrollIntoViewIfNeeded();
           await altitude.tap();
           await altitude.fill('6500');
@@ -89,14 +91,15 @@ test.describe('touch map overlays', () => {
       await expect(contents).toHaveCount(panelNames.length);
       expect(await countWatches(page)).toBe(1);
       await page.getByRole('button', { name: 'Show terrain toolbox', exact: true }).tap();
-      await expect(page.getByRole('spinbutton', { name: 'Selected altitude' })).toHaveValue('6500');
+      await expect(page.getByRole('spinbutton', { name: 'Cruise altitude', exact: true })).toHaveValue('6500');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     });
   }
 });
 
-test('hover does not change panel state; tabs alone toggle panels', async ({ page }) => {
+test('tabs ignore hover, switch panels, and return keyboard focus on Escape', async ({ page }) => {
   await openMap(page);
+  await page.clock.install();
   const chart = page.locator('[data-edge-tab="charts"] .map-edge-handle');
   const gps = page.locator('[data-edge-tab="gps"] .map-edge-handle');
   await chart.hover();
@@ -106,7 +109,7 @@ test('hover does not change panel state; tabs alone toggle panels', async ({ pag
   await page.mouse.move(700, 400);
   await page.mouse.click(700, 400);
   await gps.hover();
-  await page.waitForTimeout(550); // Exceed both the preview and auto-hide delays.
+  await page.clock.fastForward(600); // Hover and map interaction must not schedule a later toggle.
   await expect(chart).toHaveAttribute('aria-expanded', 'true');
   await expect(gps).toHaveAttribute('aria-expanded', 'false');
   await gps.click();
@@ -114,16 +117,7 @@ test('hover does not change panel state; tabs alone toggle panels', async ({ pag
   await expect(gps).toHaveAttribute('aria-expanded', 'true');
   await gps.click();
   await expect(gps).toHaveAttribute('aria-expanded', 'false');
-});
-
-test('tab toggles persist through pointer movement, and Escape returns to the handle', async ({ page }) => {
-  await openMap(page);
-  const chart = page.locator('[data-edge-tab="charts"] .map-edge-handle');
-  await chart.hover();
-  await expect(chart).toHaveAttribute('aria-expanded', 'false');
   await chart.click();
-  await page.mouse.move(700, 400);
-  await expect(chart).toHaveAttribute('aria-expanded', 'true');
   const terrain = page.locator('[data-edge-tab="terrain"] .map-edge-handle');
   await terrain.focus();
   await page.keyboard.press('Enter');
@@ -136,7 +130,7 @@ test('tab toggles persist through pointer movement, and Escape returns to the ha
   await page.keyboard.press('Tab');
   await expect(page.getByRole('tab', { name: 'Elevation', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  const altitude = page.getByRole('spinbutton', { name: 'Selected altitude' });
+  const altitude = page.getByRole('spinbutton', { name: 'Cruise altitude', exact: true });
   await altitude.fill('7200');
   await page.mouse.move(100, 700);
   await page.mouse.move(700, 400);

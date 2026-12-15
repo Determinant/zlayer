@@ -48,7 +48,7 @@ export type RouteDeparture = Extract<RouteTerminal, { kind: 'departure' }>;
 export type RouteArrival = Extract<RouteTerminal, { kind: 'arrival' }>;
 /** Source and kind establish capabilities. Persistence adapts legacy shapes once. */
 export type TerminalSelection = RouteApproach | RouteTerminal;
-export type RouteDraft = { readonly entries: readonly RouteEntry[] };
+export type RouteDraft = { readonly entries: readonly RouteEntry[]; readonly profile?: import('./route-profile.js').RouteProfileIntent };
 export type RouteEditTarget =
   | { kind: 'waypoint'; entryId: string }
   | { kind: 'leg'; afterEntryId: string };
@@ -106,6 +106,7 @@ export type RouteIssue = AirwayRouteIssue | ProcedureRouteIssue | TecRouteIssue 
   message: string;
 };
 export type RoutePlan = {
+  profile?: import('./route-profile.js').RouteProfileIntent;
   revision: number;
   entries: readonly RouteEntry[];
   tokens: string[];
@@ -119,7 +120,7 @@ export type RoutePlan = {
   unresolved: string[];
   distanceNm: number;
   approachExtensions?: PointGeometry['coordinates'][][];
-  /** Connect known points across unresolved paths for map and terrain coverage only. */
+  /** Connect known points across unresolved paths for display and planning estimates, never measured route distance. */
   planningConnections?: { from: RouteWaypoint; to: RouteWaypoint;
     /** Continue from a known maneuver's open end instead of bypassing it. */
     start?: PointGeometry['coordinates'] }[];
@@ -127,6 +128,7 @@ export type RoutePlan = {
   approachDepictions?: ApproachDepiction[];
   /** Source-preserving terminal geometry, including schematic spans and open gaps. */
   terminalPaths?: { kind: 'departure' | 'arrival' | 'approach'; owner: RouteOwner;
+    airport: RouteWaypoint; waypoints: RouteWaypoint[];
     points: import('./approach-path.js').ApproachPreview['points'];
     spans: import('./approach-path.js').ApproachSpan[]; issues: import('./approach-path.js').ApproachPathIssue[];
     policy: import('./approach-path.js').ApproachPreview['policy'] }[];

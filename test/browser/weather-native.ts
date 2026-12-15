@@ -7,10 +7,12 @@ import { nativeSourceUrl, nativeManifest } from '../../src/layers/weather-awc/gr
 import { pluginFileKey } from '../../src/core/storage/plugin-file-cache';
 import { compressGrid } from '../../src/layers/weather-awc/grids/packed';
 import { pluginStorage } from '../../src/layers/weather-awc/storage';
+import { createRouteWindClient } from '../../src/layers/weather-awc/grids/route-wind-client';
 const client = new GridClient(new URL('/api/weather/grids/', location.href).href, true);
+const routeWinds = createRouteWindClient(client);
 async function loadFrame(product: AwcGridProduct, online: boolean, select: (manifest: ForecastManifest) => ForecastFrame | undefined) {
   const signal = new AbortController().signal;
-  const manifest = online ? await client.refresh(product, signal) : client.restore(product).manifest;
+  const { manifest } = await client.catalog(product, signal, online);
   if (!manifest) throw new Error('No saved forecast metadata');
   const frame = select(manifest);
   if (!frame) throw new Error('No matching forecast frame');
@@ -20,6 +22,9 @@ async function loadFrame(product: AwcGridProduct, online: boolean, select: (mani
   return { values: manifest.fields.map(field => gridValue(data, field, cell)), frames: manifest.frames.length };
 }
 const api = {
+  routeWinds(altitudes: number[], time = Date.now()) {
+    return routeWinds(altitudes.map(altitudeFt => ({ coordinate: [-100, 38], altitudeFt, time })), new AbortController().signal);
+  },
   async timeline(product: AwcGridProduct, altitude: number, online: boolean) {
     const signal = new AbortController().signal;
     const manifest = online ? await client.refresh(product, signal) : client.restore(product).manifest;

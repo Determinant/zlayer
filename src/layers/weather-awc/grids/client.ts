@@ -1,10 +1,13 @@
 import { isAwcGridManifest, isRecord, type AwcGridProduct } from '@zlayer/contracts';
 import { requestJson } from '../../../core/data/request-json';
+import { withAbort } from '../../../core/data/abort';
 import { FORECAST_CACHE_BYTES, pluginStorage } from '../storage';
 import { decodeGrid, gridKey, type DecodedGrid } from './format';
-import { HRRR_DOWNLOAD_ROOT, isNativeManifest, type ForecastManifest, type ForecastFrame } from './native-source';
-import { hasConvertedGrid, loadConvertedGrid, releaseConversionWorker, retainedConvertedGrids } from './conversion-client';
+import { HRRR_DOWNLOAD_ROOT, nativeManifest, type ForecastManifest, type ForecastFrame } from './native-source';
+import { isNativeCatalog, encodeNativeCatalog, decodeNativeCatalog } from './native-catalog';
+import { hasConvertedGrid, loadConvertedGrid, retainedConvertedGrids } from './conversion-client';
 import { loadForecast } from './loading';
+import { releaseConversionWorker } from './worker-client';
 import { weatherTiming } from './performance';
 import { forecastRetention } from './retention';
 import { selectForecast } from './selection';
@@ -14,8 +17,11 @@ const frames = pluginStorage.files('grids', {
   maxUnusedMs: 48 * 3600000, legacyCache: 'zlayers-awc-grids-v1',
 });
 export type GridProductState = { manifest?: ForecastManifest; checkedAt?: number; error?: string; storageError?: string; loading: boolean };
+type CatalogTask = { controller: AbortController; users: number; result: Promise<GridProductState> };
+type Catalog = { state: GridProductState; updatedAt?: number; task?: CatalogTask };
 
 export class GridClient {
+  private readonly catalogs = new Map<AwcGridProduct, Catalog>();
   private readonly memory = new Map<string, DecodedGrid>();
   private readonly targets = new Map<AwcGridProduct, { key: string; bytes: number }[]>();
   // Receipt objects distinguish a newer save from the same boolean value read
@@ -103,25 +109,72 @@ export class GridClient {
     return this.saved(await this.load(manifest, frame, signal, online));
   }
   constructor(readonly baseUrl: string, readonly native = false) {}
+  /** One lazy catalog check serves overlays and route queries. Cancellation only
+   * stops the network when its last consumer leaves; failures back off together. */
+  async catalog(product: AwcGridProduct, signal: AbortSignal, online = true): Promise<GridProductState> {
+    signal.throwIfAborted();
+    let catalog = this.catalogs.get(product);
+    if (!catalog) { catalog = { state: this.restore(product) }; this.catalogs.set(product, catalog); }
+    if (!online) return catalog.state;
+    const age = Date.now() - (catalog.updatedAt ?? -Infinity);
+    if (!catalog.task && age >= 0 && age < (catalog.state.error ? 30_000 : 5 * 60_000)) return catalog.state;
+    if (!catalog.task) {
+      const record = catalog, controller = new AbortController();
+      const task: CatalogTask = { controller, users: 0, result: Promise.resolve().then(async () => {
+        controller.signal.throwIfAborted();
+        try {
+          const manifest = await this.refresh(product, controller.signal);
+          controller.signal.throwIfAborted();
+          record.state = { manifest, checkedAt: Date.now(), loading: false };
+        } catch (error) {
+          controller.signal.throwIfAborted();
+          record.state = { ...record.state, error: error instanceof Error ? error.message : 'Forecast refresh failed' };
+        }
+        record.updatedAt = Date.now();
+        return record.state;
+      }).finally(() => { if (record.task === task) delete record.task; }) };
+      catalog.task = task;
+    }
+    const task = catalog.task;
+    task.users++;
+    let active = true;
+    const release = () => {
+      if (!active) return;
+      active = false;
+      if (--task.users === 0) {
+        if (catalog.task === task) delete catalog.task;
+        task.controller.abort();
+      }
+    };
+    signal.addEventListener('abort', release, { once: true });
+    try { return await withAbort(task.result, signal); }
+    finally { signal.removeEventListener('abort', release); release(); }
+  }
+  retryCatalog(product: AwcGridProduct): void {
+    const catalog = this.catalogs.get(product);
+    if (catalog) delete catalog.updatedAt;
+  }
   restore(product: AwcGridProduct): GridProductState {
     try {
       const saved: unknown = JSON.parse(pluginStorage.slot(`grid-${product}`).read() ?? 'null');
-      const valid: (value: unknown) => value is ForecastManifest = this.native ? isNativeManifest : isAwcGridManifest;
+      const valid: (value: unknown) => value is ForecastManifest = this.native ? isNativeCatalog : isAwcGridManifest;
       if (isRecord(saved) && (saved.endpoint === this.baseUrl || this.native && ['/weather/awc/grids/', '/weather/noaa/'].some(path => saved.endpoint === new URL(path, this.baseUrl).href)) && (!this.native || saved.hrrrSource === HRRR_DOWNLOAD_ROOT) && valid(saved.manifest) &&
-        saved.manifest.product === product && saved.manifest.publishedAt <= Date.now() + 60_000) return { manifest: saved.manifest, loading: false };
+        saved.manifest.product === product && saved.manifest.publishedAt <= Date.now() + 60_000) return {
+          manifest: this.native && nativeManifest(saved.manifest) ? decodeNativeCatalog(saved.manifest) : saved.manifest, loading: false };
     } catch { /* Optional cache. */ }
     return { loading: false };
   }
   remember(manifest: ForecastManifest): boolean {
     try {
-      pluginStorage.slot(`grid-${manifest.product}`).write(JSON.stringify({ endpoint: this.baseUrl,
-        ...(this.native ? { hrrrSource: HRRR_DOWNLOAD_ROOT } : {}), manifest }));
+      const slot = pluginStorage.slot(`grid-${manifest.product}`), value = JSON.stringify({ endpoint: this.baseUrl,
+        ...(this.native ? { hrrrSource: HRRR_DOWNLOAD_ROOT } : {}), manifest: nativeManifest(manifest) ? encodeNativeCatalog(manifest) : manifest });
+      if (slot.read() !== value) slot.write(value);
       return true;
     } catch { return false; }
   }
   /** Read live metadata; the controller saves it after a matching file receipt. */
   async refresh(product: AwcGridProduct, signal: AbortSignal): Promise<ForecastManifest> {
-    const manifest = this.native ? await requestJson(new URL(`${product}.json`, this.baseUrl).href, isNativeManifest, 'Weather forecast', { signal })
+    const manifest = this.native ? decodeNativeCatalog(await requestJson(new URL(`${product}.json`, this.baseUrl).href, isNativeCatalog, 'Weather forecast', { signal }))
       : await requestJson(new URL(`${product}.json`, this.baseUrl).href, isAwcGridManifest, 'Weather forecast', { signal });
     if (manifest.product !== product || manifest.publishedAt > Date.now() + 60_000) throw new Error('Forecast product or source clock mismatch');
     signal.throwIfAborted();

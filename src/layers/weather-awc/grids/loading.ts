@@ -5,6 +5,7 @@ import { createTaskLimiter } from '../../../core/data/task-limiter';
 // Controllers own foreground priority/cancellation; core owns both admissions.
 export const loadForecast = createTaskLimiter(1);
 export const acquireForecast = createTaskLimiter(2);
-// A wind interpolation keeps its boundary levels while inputs transfer. Give it
-// separate admission so a network wait cannot occupy scalar acquisition slots.
+// A map wind interpolation keeps its boundary levels while inputs transfer.
+// Its state has separate admission; individual inputs share acquireForecast
+// with routes and scalar forecasts instead of occupying this slot for a route.
 export const interpolateWind = createTaskLimiter(1);

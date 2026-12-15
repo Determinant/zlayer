@@ -12,6 +12,8 @@ export type AirportStation = {
 export type AirportStations = {
   schemaVersion: 1; source: typeof AIRPORT_STATIONS_SOURCE; sourceHash: string;
   publishedAt: number; checkedAt: number; stations: AirportStation[];
+  /** US service references for weather selection; older readers keep the international map list. */
+  usStations?: AirportStation[];
   /** Reporting stations without usable coordinates cannot become map points. */
   unlocated: string[];
 };
@@ -20,13 +22,16 @@ const instant = (v: unknown): v is number => typeof v === 'number' && Number.isS
 export function isAirportStations(v: unknown): v is AirportStations {
   if (!isRecord(v) || v.schemaVersion !== 1 || v.source !== AIRPORT_STATIONS_SOURCE || !isSha256(v.sourceHash) ||
     !instant(v.publishedAt) || !instant(v.checkedAt) || v.publishedAt > v.checkedAt + 60_000 ||
-    !Array.isArray(v.stations) || v.stations.length > AIRPORT_STATIONS_MAX_COUNT ||
+    !Array.isArray(v.stations) ||
+    v.usStations !== undefined && !Array.isArray(v.usStations) ||
     !Array.isArray(v.unlocated) || v.unlocated.length > 200 || !v.unlocated.every(id)) return false;
   const seen = new Set<string>(v.unlocated);
   if (seen.size !== v.unlocated.length) return false;
-  return v.stations.every(s => {
+  const usStations = v.usStations as unknown[] | undefined;
+  if (v.stations.length + (usStations?.length ?? 0) > AIRPORT_STATIONS_MAX_COUNT) return false;
+  const validStation = (s: unknown, us: boolean) => {
     if (!isRecord(s) || !id(s.id) || seen.has(s.id) || typeof s.name !== 'string' || !s.name.trim() || s.name.length > 200 ||
-      typeof s.country !== 'string' || !/^[A-Z]{2}$/.test(s.country) || s.country === 'US' ||
+      typeof s.country !== 'string' || !/^[A-Z]{2}$/.test(s.country) || (s.country === 'US') !== us ||
       s.state !== undefined && (typeof s.state !== 'string' || s.state.length > 40) ||
       !Array.isArray(s.coordinates) || s.coordinates.length !== 2 ||
       !s.coordinates.every(n => typeof n === 'number' && Number.isFinite(n)) ||
@@ -34,5 +39,6 @@ export function isAirportStations(v: unknown): v is AirportStations {
       s.elevationM !== undefined && (typeof s.elevationM !== 'number' || !Number.isFinite(s.elevationM) || s.elevationM < -500 || s.elevationM > 9000) ||
       typeof s.metar !== 'boolean' || typeof s.taf !== 'boolean' || !s.metar && !s.taf) return false;
     seen.add(s.id); return true;
-  });
+  };
+  return v.stations.every(s => validStation(s, false)) && (usStations?.every(s => validStation(s, true)) ?? true);
 }

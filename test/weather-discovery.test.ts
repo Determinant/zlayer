@@ -10,6 +10,7 @@ import { WeatherCache } from '../tools/info-server/cache';
 import { createProcessing } from '../tools/info-server/processing';
 import { digest, type Payload } from '../tools/info-server/upstream';
 import { isNativeManifest, modelPath } from '../src/layers/weather-awc/grids/native-source';
+import { isNativeCatalog, encodeNativeCatalog, decodeNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
 import { nativeForecastFiles } from './fixtures/awc-native.mjs';
 import { selectForecast } from '../src/layers/weather-awc/grids/selection';
 import { preparedSource } from '../src/layers/weather-awc/grids/prepared-client';
@@ -51,6 +52,7 @@ test('discovery checks the entire horizon, fields and terrain before choosing a 
     { product: 'clouds', broken: modelPath('clouds', latest, 5), change: body => body.replaceAll('d=2026092221', 'd=2026092220') },
     { product: 'clouds', broken: modelPath('clouds', latest, 5), change: () => { throw new InvalidForecastIndexError('Incomplete index'); } },
     { product: 'winds', broken: modelPath('clouds', latest, 0), change: () => { throw new HttpError(404, 'Missing terrain'); } },
+    { product: 'winds', broken: modelPath('winds', latest, 5), change: body => body.replace(':UGRD:10 m above ground:', ':UNKNOWN:10 m above ground:') },
     { product: 'icing', broken: modelPath('clouds', latest, 0), change: body => body.replace(':HGT:surface:', ':UNKNOWN:surface:') },
   ];
   for (const scenario of cases) {
@@ -207,9 +209,9 @@ test('the captured 15Z wind index rejects the truncated Google object and qualif
   };
   await assert.rejects(discover(read, 'winds', signal, checkedAt, { runTime: run, lead: truncated.lead }), /index exceeds its model object/);
   const recovered = await discover(read, 'winds', signal, checkedAt, { runTime: run, lead: truncated.lead, mirror: 'noaa-hrrr-s3' });
-  assert.equal(recovered.frames.length, 37);
+  assert.equal(recovered.frames.length, 38);
   assert.ok(recovered.frames.every(frame => Object.values(frame.records).every(record => record.version?.mirror === 'noaa-hrrr-s3')));
-  assert.ok(recovered.frames.every(frame => frame.records.windHeight!.indexHash === truncated.mirrorIndexSha256));
+  assert.ok(recovered.frames.every(frame => frame.records.windEast!.indexHash === truncated.mirrorIndexSha256));
 });
 
 test('catalog assembly refreshes an index that would expire while the remaining horizon loads', async t => {
@@ -249,7 +251,39 @@ test('native catalogs require complete source horizons', async () => {
     assert.equal(isNativeManifest(invalid), false, 'present object versions cannot bypass validation');
     assert.equal(isNativeManifest({ ...manifest, frames: manifest.frames.slice(1) }), false);
     assert.equal(isNativeManifest({ ...manifest, partial: true, frames: manifest.frames.filter(frame => frame.validTime === manifest.runTime + hour) }), false);
+    if (product === 'winds') {
+      const pressureOnly = { ...manifest, frames: manifest.frames.filter(frame => frame.pressureHpa !== undefined) };
+      assert.ok(isNativeManifest(pressureOnly), 'retained pressure-only catalogs remain usable');
+      assert.equal(manifest.frames.filter(frame => frame.heightAglM === 10).length, 19);
+      const surface = manifest.frames.find(frame => frame.heightAglM === 10)!;
+      for (const invalid of [{ ...surface, heightAglM: 20 }, { ...surface, pressureHpa: 1000 },
+        { ...surface, records: { terrain: surface.records.terrain, windEast: surface.records.windEast } }]) {
+        assert.equal(isNativeManifest({ ...manifest, frames: manifest.frames.map(frame => frame === surface ? invalid : frame) }), false);
+      }
+    }
   }
+});
+
+test('wind catalog extensions preserve the installed pressure-only contract and validate the complete surface horizon', async () => {
+  const { read } = source();
+  const manifest = { ...await discover(read, 'winds', signal, now), windBlocks: 1 as const };
+  const catalog = JSON.parse(JSON.stringify(encodeNativeCatalog(manifest)));
+  assert.equal(catalog.frames.length, 703);
+  assert.deepEqual(catalog.frames, manifest.frames.filter(frame => frame.pressureHpa !== undefined), 'old clients receive the exact original pressure descriptors');
+  assert.ok(isNativeCatalog(catalog)); assert.ok(isNativeManifest(catalog), 'the pressure-only view remains independently valid');
+  const normalized = decodeNativeCatalog(catalog);
+  assert.equal(normalized.frames.length, 722);
+  assert.deepEqual(normalized.frames.filter(frame => frame.heightAglM === 10), manifest.frames.filter(frame => frame.heightAglM === 10));
+  assert.deepEqual(encodeNativeCatalog(normalized), catalog, 'network and browser storage use the same backwards-compatible representation');
+  assert.ok(catalog.surfaceFrames);
+  for (const surfaceFrames of [[], catalog.surfaceFrames.slice(1), [...catalog.surfaceFrames.slice(1), catalog.surfaceFrames[1]],
+    catalog.surfaceFrames.map((frame: object, i: number) => i ? frame : { ...frame, heightAglM: 20 }), null]) {
+    assert.equal(isNativeCatalog({ ...catalog, surfaceFrames }), false);
+  }
+  assert.equal(isNativeCatalog({ ...catalog, frames: normalized.frames }), false, 'mixed layouts cannot duplicate anchors');
+  assert.ok(isNativeCatalog(manifest), 'previously saved combined manifests still load');
+  const { surfaceFrames: _surface, windBlocks: _blocks, ...legacy } = catalog;
+  assert.ok(isNativeCatalog(legacy)); assert.equal(decodeNativeCatalog(legacy).frames.length, 703);
 });
 
 test('forecast selections reject mixed families and browser/server artifact paths stay identical', async () => {
@@ -262,6 +296,9 @@ test('forecast selections reject mixed families and browser/server artifact path
     assert.equal(new URL(browser.url).pathname, forecastResource(manifest, frame).key);
     assert.equal(JSON.stringify(frame), before, 'selection tags never enter serialized source/cache identity');
     assert.throws(() => selectForecast(manifest, { ...frame, records: {} }), /Incomplete/);
+    if (frame.heightAglM === 10) assert.throws(() => selectForecast(manifest, {
+      validTime: frame.validTime, altitudeFtMsl: 5000, windAltitude: 5000, levels: [frame], sources: frame.sources,
+    }), /Mismatched wind interpolation source/, 'a surface anchor is not a pressure level for map slices');
     const archived: AwcGridFrame = { validTime: frame.validTime, altitudeFtMsl: frame.altitudeFtMsl,
       path: 'old.gz', bytes: 1, decodedBytes: 1, sha256: 'a'.repeat(64), sources: frame.sources };
     assert.throws(() => selectForecast(manifest, archived), /Mismatched/);

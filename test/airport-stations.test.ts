@@ -7,19 +7,31 @@ import { gzipSync } from 'node:zlib';
 import { AIRPORT_STATIONS_REFRESH_MS, AIRPORT_STATIONS_SOURCE, isAirportStations, isGeoPointFeature } from '@zlayer/contracts';
 import { searchNavigation } from '@zlayer/domain';
 import source from './fixtures/airport-stations.json';
+import bayAreaSource from './fixtures/nearby-weather-stations-2026-12-15.json';
 import { readAirportStations } from '../tools/info-server/airport-stations';
 import { createInfoServer } from '../tools/info-server/server';
 import { AirportStationClient, stationAirports, withStationAirports } from '../src/layers/navigation/airport-stations';
 import { hasAirportPlates } from '../src/layers/plates/data';
+import { nearbyStations } from '../src/layers/metar-taf/nearby-stations';
 
 const now = Date.parse('2026-11-25T01:00:00Z'), published = Date.parse('2026-11-25T00:15:06Z');
 const raw = (value: unknown = source) => gzipSync(JSON.stringify(value));
 const snapshot = () => readAirportStations(raw(), published, now);
 
-test('captured AWC stations preserve international identity and source coordinates, excluding US and unlocated stations', async () => {
+test('captured KPAO service references select separate fixed METAR/TAF lists without any weather reports', async () => {
+  const catalog = await readAirportStations(raw(bayAreaSource), now, now);
+  const stations = [...catalog.stations, ...catalog.usStations!];
+  assert.deepEqual(nearbyStations([-122.115, 37.461], stations, 'METAR', 'KPAO').map(s => s.stationId),
+    ['KPAO', 'KNUQ', 'KSQL', 'KSJC', 'KHWD']);
+  assert.deepEqual(nearbyStations([-122.115, 37.461], stations, 'TAF', 'KPAO').map(s => s.stationId),
+    ['KSJC', 'KSFO', 'KOAK', 'KHAF', 'KLVK']);
+});
+
+test('captured AWC stations preserve international map references and US report references, excluding unlocated stations', async () => {
   const value = await snapshot();
   assert.ok(isAirportStations(value));
   assert.deepEqual(value.stations.map(s => s.id), ['CYVR', 'EGLL', 'EHAM', 'ZSPD', 'ZUUU']);
+  assert.deepEqual(value.usStations?.map(s => s.id), ['KSFO']);
   assert.deepEqual(value.unlocated, ['HERT', 'MMGA']);
   const chengdu = value.stations.find(s => s.id === 'ZUUU')!;
   assert.deepEqual(chengdu.coordinates, [103.95, 30.576]);
@@ -34,15 +46,20 @@ test('captured AWC stations preserve international identity and source coordinat
   for (const mutate of [
     (v: typeof value) => { v.stations[0]!.coordinates[1] = -99.99; },
     (v: typeof value) => { v.stations[0]!.country = 'US'; },
+    (v: typeof value) => { v.usStations![0]!.country = 'CA'; },
+    (v: typeof value) => { v.usStations!.push(v.usStations![0]!); },
     (v: typeof value) => { v.stations.push(v.stations[0]!); },
     (v: typeof value) => { v.unlocated.push(v.stations[0]!.id); },
     (v: typeof value) => { v.publishedAt = v.checkedAt + 60_001; },
     (v: typeof value) => { v.stations[0]!.metar = v.stations[0]!.taf = false; },
   ]) { const bad = structuredClone(value); mutate(bad); assert.equal(isAirportStations(bad), false); }
+  const legacy = { ...value }; delete legacy.usStations;
+  assert.ok(isAirportStations(legacy), 'saved international-only catalogs remain readable');
 });
 
 test('global map/search references retain FAA matches and cannot claim FAA editions or facilities', async () => {
   const catalog = await snapshot(), stations = stationAirports(catalog);
+  assert.equal(stations.features.some(f => f.properties.icaoId === 'KSFO'), false, 'US weather references do not replace FAA map features');
   assert.ok(stations.features.every(isGeoPointFeature));
   const cyvr = stations.features.find(f => f.properties.icaoId === 'CYVR')!;
   const faa = { ...cyvr, id: 'airport:FAA:CYVR', properties: { kind: 'airport', icaoId: 'CYVR', dataSourceKey: 'faa-cycle', towered: true } };
@@ -65,6 +82,16 @@ test('global map/search references retain FAA matches and cannot claim FAA editi
   assert.equal(result.properties.elevationFt, 1621);
   assert.equal(hasAirportPlates(result), false); assert.equal(hasAirportPlates(faa), true);
   assert.equal(searchNavigation([combined], 'Chengdu')[0]!.feature, result);
+});
+
+test('a fresh legacy international catalog refreshes to obtain US weather references', async t => {
+  const complete = await snapshot(), legacy = { ...complete }; delete legacy.usStations;
+  let saved = JSON.stringify(legacy), reads = 0;
+  const client = new AirportStationClient({ key: 'test', read: () => saved, write: value => { saved = value; } }, '/stations', () => now);
+  t.mock.method(globalThis, 'fetch', async () => { reads++; return Response.json(complete); });
+  assert.equal(client.restore()?.usStations, undefined);
+  assert.deepEqual((await client.refresh(new AbortController().signal)).usStations, complete.usStations);
+  assert.equal(reads, 1);
 });
 
 test('station gateway coalesces acquisition, reuses its six-hour cache across restart, and recovers without replacing good data on failure', async t => {

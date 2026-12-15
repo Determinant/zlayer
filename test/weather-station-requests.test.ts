@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { stationIdBatches } from '../src/layers/metar-taf/metar/requests.js';
+import { stationIdBatches } from '../src/layers/metar-taf/station-requests.js';
 
-test('normalizes, deduplicates, and batches every requested METAR station', () => {
+test('normalizes, deduplicates, and batches every requested weather station', () => {
   const stationIds = [' khwd ', 'KSFO', 'khwd', '', ...Array.from(
     { length: 203 },
     (_, index) => `K${index.toString().padStart(3, '0')}`,

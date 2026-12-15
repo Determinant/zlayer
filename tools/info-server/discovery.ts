@@ -1,5 +1,5 @@
 import { AWC_GRID_FIELDS, type AwcGridProduct } from '@zlayer/contracts';
-import { modelPath, parseGribIndex, HRRR_FIELDS, WIND_FIELDS, WIND_PRESSURES, SOURCE_ROOT, OUTPUT_GRID,
+import { modelPath, parseGribIndex, HRRR_FIELDS, WIND_FIELDS, WIND_PRESSURES, SURFACE_WIND_FIELDS, SOURCE_ROOT, OUTPUT_GRID,
   type SourceRecord, type NativeFrame, type NativeManifest } from '../../src/layers/weather-awc/grids/native-source';
 import { digest, type Payload } from './upstream';
 import { HttpError, InvalidForecastIndexError } from './weather-resources';
@@ -117,6 +117,10 @@ async function discoverRun(read: ReadSource, product: AwcGridProduct, signal: Ab
           }
           frames.push({ validTime: runTime + lead * 3600000, altitudeFtMsl: null, records, sources: [SOURCE_ROOT + index.path] });
         } else if (product === 'winds') {
+          const surface: NativeFrame['records'] = { terrain: terrain! };
+          for (const field of SURFACE_WIND_FIELDS) surface[field] = select(index, WIND_FIELDS[field].parameterName, '10 m above ground');
+          frames.push({ validTime: runTime + lead * 3600000, altitudeFtMsl: null, heightAglM: 10, records: surface,
+            sources: [SOURCE_ROOT + index.path, SOURCE_ROOT + terrainIndex!.path] });
           for (const pressureHpa of WIND_PRESSURES) {
             const records: NativeFrame['records'] = { terrain: terrain! };
             for (const field of AWC_GRID_FIELDS.winds) records[field] = select(index, WIND_FIELDS[field].parameterName, `${pressureHpa} mb`);

@@ -3,7 +3,9 @@ import { nmPerWorldUnit, type Point } from '../../core/geo/route-corridor';
 import { insideViewport, viewportRayDistance, type GlideViewport } from './coverage';
 import { ARRIVAL_RESERVE_FT, TERRAIN_CLEARANCE_FT, FEET_PER_NM } from './airports';
 import type { Polygon } from 'polygon-clipping';
-import { glideBoundary, simplifyGlidePath } from './outline';
+import { glideBoundary, simplifyGlidePath, GLIDE_INSET_NM } from './outline';
+import { contours } from 'd3-contour';
+import type { RouteAltitudeIndex } from './route-altitude';
 export const GLIDE_SECTORS = 360;
 const TAU = Math.PI * 2;
 export type GlideProfile = { center: Point; step: number; bins: number; heights: Float32Array; caps: Float64Array;
@@ -105,4 +107,55 @@ export function profileFootprint(profile: GlideProfile, altitude: number, ratio:
   });
   const ring = simplifyGlidePath(glideBoundary(center, radii, minScale), maxScale, GLIDE_SECTORS / 4);
   return { polygon: [ring], incomplete, radii, unknown };
+}
+
+/** Reverse reachability has an altitude-independent terrain requirement:
+ * H(d) >= U(d)/ratio + max(field + reserve, terrain(s) + clearance - U(s)/ratio).
+ * U bounds each polar interval's physical distance. Evaluate EVERY cell: a low
+ * route section can fail while a farther, higher section can reach the airport. */
+export function profileRouteFootprint(profile: GlideProfile, ratio: number, fieldElevation: number, route: RouteAltitudeIndex): {
+  polygons: Polygon[]; incomplete: boolean;
+} {
+  if (route.maximumFt === null || route.maximumFt <= fieldElevation + ARRIVAL_RESERVE_FT) return { polygons: [], incomplete: false };
+  const { center, step, bins, heights, distances, caps } = profile;
+  const required = new Float64Array(GLIDE_SECTORS * bins).fill(Infinity);
+  for (let sector = 0; sector < GLIDE_SECTORS; sector++) {
+    let floor = fieldElevation + ARRIVAL_RESERVE_FT;
+    for (let bin = 0; bin < bins && (bin + 1) * step <= caps[sector]!; bin++) {
+      const height = heights[sector * bins + bin]!;
+      if (!Number.isFinite(height)) break;
+      const offset = sector * (bins + 1) + bin;
+      floor = Math.max(floor, height + TERRAIN_CLEARANCE_FT - distances[offset]! / ratio);
+      required[sector * bins + bin] = floor + distances[offset + 1]! / ratio;
+    }
+  }
+  const half = Math.ceil(Math.max(...caps) / step), size = 2 * half;
+  if (!size) return { polygons: [], incomplete: false };
+  const left = center[0] - half * step, top = center[1] - half * step;
+  const values = Array<number>(size * size).fill(0);
+  // Prove the whole rendered cell, plus the same 0.1 NM horizontal inset used
+  // by constant-altitude coverage. Conservative contours preserve holes/islands.
+  const radius = step / Math.SQRT2 + GLIDE_INSET_NM * FEET_PER_NM / profile.minScale;
+  let incomplete = false;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const point: Point = [left + (x + .5) * step, top + (y + .5) * step];
+    const dx = point[0] - center[0], dy = point[1] - center[1], distance = Math.hypot(dx, dy), far = distance + radius;
+    if (far * profile.minScale / ratio + fieldElevation + ARRIVAL_RESERVE_FT > route.maximumFt) continue;
+    const bin = Math.ceil(far / step) - 1;
+    if (bin >= bins) continue;
+    const altitude = route.altitudeAt(point, radius);
+    if (altitude === null || altitude < far * profile.minScale / ratio + fieldElevation + ARRIVAL_RESERVE_FT) continue;
+    const bearing = Math.atan2(dy, dx), spread = distance > radius ? Math.asin(radius / distance) : Math.PI;
+    const first = Math.floor((bearing - spread) / TAU * GLIDE_SECTORS), last = Math.floor((bearing + spread) / TAU * GLIDE_SECTORS);
+    let needed = -Infinity;
+    for (let s = first; s <= last; s++) {
+      const sector = (s % GLIDE_SECTORS + GLIDE_SECTORS) % GLIDE_SECTORS;
+      needed = Math.max(needed, required[sector * bins + bin]!);
+    }
+    if (!Number.isFinite(needed)) incomplete = true;
+    else if (altitude >= needed) values[y * size + x] = 1;
+  }
+  const polygons = contours().size([size, size]).smooth(false).contour(values, .5).coordinates
+    .map(polygon => polygon.map(ring => ring.map(([x, y]) => [left + x! * step, top + y! * step] as Point)));
+  return { polygons, incomplete };
 }

@@ -26,9 +26,11 @@ async function inside(control: Locator, bounds: { left: number; top: number; rig
 }
 
 for (const [width, height] of [
-  [320, 568], [393, 852], [852, 393], [568, 320], [393, 400], [561, 700], [640, 700], [641, 700],
-  [412, 915], [832, 906], [906, 832], [744, 1133], [1133, 744],
-  [820, 1180], [1180, 820], [1024, 1366], [1440, 900],
+  [320, 568], [568, 320], // Smallest portrait and short landscape.
+  [370, 400], [371, 400], // Narrow route labels.
+  [600, 399], [600, 400], [601, 399], // Phone width and stacked-editor height.
+  [640, 700], [641, 700], // Detail-panel placement.
+  [880, 700], [881, 700], [1440, 900], // Compact shell and wide desktop.
 ] as const) {
   test(`search, cards and layer controls remain usable at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });

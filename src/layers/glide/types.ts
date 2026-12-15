@@ -1,14 +1,16 @@
 import type { GeoPointFeature, TerrainSource } from '@zlayer/contracts';
 import type { Point, Segment } from '../../core/geo/route-corridor';
 import type { GlideViewport } from './coverage';
+import type { RouteAltitudeSegment } from './route-altitude';
 
 export type GlideAirport = { id: string; coordinate: Point; elevationFt: number; feature: GeoPointFeature };
+export type GlideFlightAltitude = { source: 'gps'; feet: number } | { source: 'route'; minimumFt: number; maximumFt: number } | null;
 type GlideRangeStatus = 'loading' | 'ready' | 'outside' | 'partial' | 'zoom';
 export type GlideStatus = {
   state: 'idle' | 'loading' | 'ready' | 'partial' | 'error' | 'zoom';
   point?: GlideRangeStatus | undefined;
   pointRouteNm?: number | undefined;
-  ownship?: GlideRangeStatus | 'unavailable';
+  ownship?: GlideRangeStatus | 'unavailable' | 'altitude';
   route?: boolean;
   airports?: number;
 };
@@ -43,7 +45,13 @@ export type GlideRequest = {
   discover?: boolean;
   airports: GlideAirport[];
   airportsEnabled?: boolean;
-  altitude: number;
+  /** GPS MSL height, or the route profile's maximum for airport discovery/work bounds. */
+  altitude: number | null;
+  /** Present only in route mode; altitude above is solely the work/discovery bound. */
+  routeProfile?: readonly RouteAltitudeSegment[] | null;
+  ownshipAltitude: number | null;
+  /** Independent MSL altitude for the manually selected point/site. */
+  pointAltitude: number;
   ratio: number;
   viewport: GlideViewport;
   segments: Segment[];

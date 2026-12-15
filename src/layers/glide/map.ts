@@ -10,13 +10,20 @@ import { routingCatalog, type CatalogReadSource } from '../../workspace/read-con
 import { regionalNavigationLayers, fetchNavigationResult, navigationRequestKey } from '../navigation/api';
 import { terrainSources, terrainSourceKey, DEFAULT_ELEVATION_URL, TERRAIN_ATTRIBUTION } from '../terrain/data';
 import { visibleGlideAirports } from './airports';
-import { insideViewport, localRouteSegments, unwrapPoint, viewportBounds, type GlideViewport } from './coverage';
+import { insideViewport, localRouteSegments, nearbyGlideOrigin, GLIDE_RETAIN_METERS, unwrapPoint, viewportBounds, type GlideViewport } from './coverage';
 import { project, type Point, type Segment } from '../../core/geo/route-corridor';
 import { distanceMeters } from '../../core/gps/position';
 import { createRangeAnimation } from './range-animation';
+import type { RouteAltitudeSegment } from './route-altitude';
 import { emptyLines, emptyAreas, type GlideStatus, type GlideWorker, type GlideResponse, type GlideRange, type GlideAreas } from './types';
 
-export type GlideMapInput = { enabled?: boolean; airportsEnabled?: boolean; ratio?: number; altitude?: number; catalog?: CatalogReadSource; retry: number; segments?: Segment[]; ownship?: Point | null; point?: Point | null; pointElevationFt?: number };
+export type GlideMapInput = {
+  enabled?: boolean; airportsEnabled?: boolean; ratio?: number;
+  altitude?: number | null; altitudeSource?: 'gps' | 'route' | null; pointAltitude?: number;
+  ownshipAltitude?: number | null; routeProfile?: readonly RouteAltitudeSegment[] | null;
+  catalog?: CatalogReadSource; retry: number; segments?: Segment[];
+  ownship?: Point | null; point?: Point | null; pointElevationFt?: number;
+};
 const AREA = 'glide-areas', AIRPORTS = 'glide-airports', OWN = 'glide-ownship', OWN_AREA = 'glide-ownship-area';
 const POINT = 'glide-point-range', POINT_AREA = 'glide-point-area', PIN = 'glide-point';
 const RANGE_SOURCES = { ownship: [OWN, OWN_AREA], point: [POINT, POINT_AREA] } as const;
@@ -24,7 +31,7 @@ type RangeName = keyof typeof RANGE_SOURCES;
 const samePoint = (a: Point | null | undefined, b: Point | null | undefined) => a?.[0] === b?.[0] && a?.[1] === b?.[1];
 // Keep the terrain origin stable through GPS drift, well below a planning cell.
 const ORIGIN_DEADBAND_METERS = 25;
-const RETAIN_RANGE_METERS = 185.2; // 0.1 NM, only while a nearby replacement loads
+const ALTITUDE_DEADBAND_FT = 25;
 function rangeStatus(current: Point | null | undefined, requested: Point | null, visible: boolean, result: GlideRange | null | undefined): GlideStatus['point'] {
   if (!current) return undefined;
   if (!samePoint(current, requested)) return 'loading';
@@ -42,11 +49,12 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
   let timer: ReturnType<typeof setTimeout> | undefined, stopInventory: (() => void) | undefined;
   let airportData: { key: string; collection: FeatureCollectionResponse; partial: boolean } | undefined;
   let lastStatus: GlideStatus = { state: 'idle' };
-  let rangeInputKey = '', airportInputKey = '', routeInputKey = '';
+  let rangeInputKey = '', airportInputKey = '', routeInputKey = '', profileInputKey = '';
   let publishedPlanKey: string | undefined, acceptedPlanKey: string | undefined, planSubmission = 0;
+  let publishedPlanAltitude: number | undefined;
   // Recovery is a property of acquired data, not the transient loading/zoom UI.
   let recoveryNeeded = false;
-  const publishedRanges = new Map<RangeName, { key: string; origin: Point }>();
+  const publishedRanges = new Map<RangeName, { key: string; origin: Point; altitude: number; incomplete: boolean }>();
   const rangeAreas = new Map<RangeName, GlideAreas>();
   const publishRanges = () => onRanges({ type: 'FeatureCollection', features: [...rangeAreas.values()].flatMap(area => area.features) });
   let pinKey: string | undefined;
@@ -55,9 +63,12 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
     upload?: AbortController | undefined; timer?: ReturnType<typeof setTimeout> | undefined; retried: boolean; failed: boolean };
   const submissions = new Map<string, Source>();
   let ownshipSubmission = 0;
+  let statusKey = '';
   const status = (next: GlideStatus) => {
     lastStatus = next;
-    onStatus([...submissions.values()].some(source => source.failed) && input.enabled ? { ...next, state: 'error' } : next);
+    const visible = [...submissions.values()].some(source => source.failed) && input.enabled ? { ...next, state: 'error' as const } : next;
+    const key = JSON.stringify(visible);
+    if (key !== statusKey) { statusKey = key; onStatus(visible); }
   };
   const visibility = (source: string, visible: boolean) => {
     const value = visible ? 'visible' : 'none';
@@ -124,14 +135,20 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
     const pixel = map.project([point[0] + 360 * Math.round((center.lng - point[0]) / 360), point[1]]);
     return pixel.x >= 0 && pixel.x <= canvas.clientWidth && pixel.y >= 0 && pixel.y <= canvas.clientHeight;
   };
-  const nearbyOwnship = (origin: Point | null | undefined) => !!origin && !!input.ownship
-    && distanceMeters(origin, input.ownship) <= RETAIN_RANGE_METERS && onScreen(input.ownship);
+  const nearbyOwnship = (origin: Point | null | undefined, altitude: number | null | undefined) => !!origin && !!input.ownship
+    && altitude != null && input.ownshipAltitude != null
+    && nearbyGlideOrigin(origin, input.ownship, altitude, input.ownshipAltitude, input.ratio!) && onScreen(input.ownship);
+  const ownshipPending = (): NonNullable<GlideStatus['ownship']> => {
+    const previous = publishedRanges.get('ownship');
+    return previous ? previous.incomplete ? 'partial' : 'ready' : 'loading';
+  };
   const clearRange = (name: RangeName) => {
     if (name === 'ownship') ownshipAnimation.reset();
     publishedRanges.delete(name);
     if (rangeAreas.delete(name)) publishRanges();
     const [line, area] = RANGE_SOURCES[name];
-    void write(line, emptyLines()); void write(area, emptyAreas());
+    if (submissions.get(line)?.data?.features.length) void write(line, emptyLines());
+    if (submissions.get(area)?.data?.features.length) void write(area, emptyAreas());
   };
   const showPin = () => {
     const point = input.enabled ? input.point : null, key = JSON.stringify([point ?? null, input.pointElevationFt]);
@@ -149,14 +166,17 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
   };
   const clearAirports = () => {
     planSubmission++; acceptedPlanKey = publishedPlanKey = undefined;
-    void write(AREA, emptyAreas()); void write(AIRPORTS, { type: 'FeatureCollection', features: [] });
+    publishedPlanAltitude = undefined;
+    if (submissions.get(AREA)?.data?.features.length) void write(AREA, emptyAreas());
+    if (submissions.get(AIRPORTS)?.data?.features.length) void write(AIRPORTS, { type: 'FeatureCollection', features: [] });
   };
   const clear = () => {
     clearAirports(); clearRange('ownship'); clearRange('point'); pinKey = undefined;
     void write(PIN, { type: 'FeatureCollection', features: [] });
   };
-  const publish = (result: GlideResponse, origins: { ownship: Point | null; point: Point | null }) => {
+  const publish = (result: GlideResponse, origins: { ownship: Point | null; point: Point | null; altitude: number | null; ownshipAltitude: number | null; pointAltitude: number }) => {
     for (const name of ['ownship', 'point'] as const) {
+      if (name === 'ownship' ? origins.ownshipAltitude !== input.ownshipAltitude : origins.pointAltitude !== input.pointAltitude) continue;
       const range = result[name], [line, area] = RANGE_SOURCES[name];
       const origin = origins[name];
       if (!range) {
@@ -167,18 +187,21 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
         continue;
       }
       if (!origin || publishedRanges.get(name)?.key === range.key
-        || !(samePoint(origin, input[name]) || name === 'ownship' && nearbyOwnship(origin))) continue;
+        || !(samePoint(origin, input[name]) || name === 'ownship' && nearbyOwnship(origin, origins.ownshipAltitude))) continue;
       if (name === 'ownship') ownshipAnimation.set(range, origin, !document.hidden
         && (!map?.isMoving() || followingGps) && !matchMedia('(prefers-reduced-motion: reduce)').matches);
       else { void write(line, range.line); void write(area, range.area); }
-      publishedRanges.set(name, { key: range.key, origin });
+      const altitude = name === 'ownship' ? origins.ownshipAltitude! : origins.pointAltitude;
+      publishedRanges.set(name, { key: range.key, origin, altitude, incomplete: range.incomplete });
       rangeAreas.set(name, { ...range.area, features: range.area.features.map(feature => ({
-        ...feature, properties: { ...feature.properties, glideOrigin: origin },
+        ...feature, properties: { ...feature.properties, glideOrigin: origin, glideKind: name, glideAltitudeFt: altitude,
+          glideRatio: input.ratio, glideIncomplete: range.incomplete },
       })) }); publishRanges();
     }
-    if (result.plan && result.planKey !== publishedPlanKey) {
+    if (origins.altitude === input.altitude && result.plan && result.planKey !== publishedPlanKey) {
       const version = ++planSubmission;
       acceptedPlanKey = undefined; publishedPlanKey = result.planKey;
+      publishedPlanAltitude = origins.altitude ?? undefined;
       void Promise.all([write(AREA, result.plan.areas),
         write(AIRPORTS, { type: 'FeatureCollection', features: result.plan.airports })]).then(accepted => {
         if (version === planSubmission && accepted.every(Boolean)) acceptedPlanKey = result.planKey;
@@ -210,7 +233,8 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
     if (map.isMoving() && !followingGps) { waitingForCamera = true; return; }
     waitingForCamera = false;
     if (running !== undefined) { queued = true; return; }
-    const id = generation, catalog = input.catalog, ratio = input.ratio!, altitude = input.altitude!;
+    const id = generation, catalog = input.catalog, ratio = input.ratio!, altitude = input.altitude ?? null, pointAltitude = input.pointAltitude!;
+    const ownshipAltitude = input.ownshipAltitude ?? null, routeProfile = input.routeProfile ?? null;
     const job = { id, controller: new AbortController() };
     running = job;
     try {
@@ -221,13 +245,14 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
           point[0] += Math.round(center[0] - point[0]); return point;
         });
       if (!viewport.flat().every(Number.isFinite) || !insideViewport(center, viewport)) { status({ ...lastStatus, state: 'zoom' }); return; }
-      const bounds = viewportBounds(viewport), segments = input.segments ?? [], localSegments = localRouteSegments(segments, viewport);
+      const bounds = viewportBounds(viewport), segments = input.segments ?? [];
+      const localSegments = localRouteSegments(routeProfile ? routeProfile.map(segment => segment.line) : segments, viewport);
       let discover = map.getZoom() >= 7 && bounds[2] - bounds[0] <= 45 && bounds[3] - bounds[1] <= 25;
-      const ownship = input.ownship ?? null, point = input.point ?? null;
+      const ownship = ownshipAltitude === null ? null : input.ownship ?? null, point = input.point ?? null;
       const shipVisible = !!ownship && insideViewport(unwrapPoint(ownship, viewport), viewport);
       const pointVisible = !!point && insideViewport(unwrapPoint(point, viewport), viewport);
       let airports: ReturnType<typeof visibleGlideAirports> = [], airportPartial = false;
-      if (discover && input.airportsEnabled !== false && localSegments.length) {
+      if (discover && altitude !== null && input.airportsEnabled !== false && localSegments.length) {
         const layer = regionalNavigationLayers(catalog).find(layer => layer.id === 'airports');
         if (layer) {
           const key = navigationRequestKey(layer, routingCatalog(catalog).revision, catalog.charts, catalog);
@@ -255,17 +280,23 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
         }
         // Even an overview can reclip known footprints to an edited route. The
         // discovery gate forbids terrain acquisition, not reconciliation.
-        result = await client.call(remote => remote.calculate({ id, discover, airports, airportsEnabled: input.airportsEnabled !== false, altitude, ratio, viewport, segments, ownship, point, ...(input.pointElevationFt === undefined ? {} : { pointElevationFt: input.pointElevationFt }), sources,
+        result = await client.call(remote => remote.calculate({ id, discover, airports, airportsEnabled: input.airportsEnabled !== false, altitude, ownshipAltitude, routeProfile, pointAltitude, ratio, viewport, segments, ownship, point, ...(input.pointElevationFt === undefined ? {} : { pointElevationFt: input.pointElevationFt }), sources,
           sourceKey, airportKey: airportInputKey, ...(acceptedPlanKey === undefined ? {} : { acceptedPlanKey }), base: location.href,
           tileUrl: import.meta.env?.VITE_ZLAYERS_TERRAIN_TILE_URL?.trim() || DEFAULT_ELEVATION_URL }));
         if (id !== generation || !map) return;
-        publish(result, { ownship, point });
+        publish(result, { ownship, point, altitude, ownshipAltitude, pointAltitude });
         recoveryNeeded ||= result.incomplete || !!result.ownship?.incomplete || !!result.point?.incomplete;
       }
-      status({ state: !discover ? 'zoom' : result?.incomplete || airportPartial ? 'partial' : 'ready', airports: result?.airportCount ?? 0, route: !!segments.length,
-        ownship: rangeStatus(input.ownship, ownship, shipVisible, result?.ownship) ?? 'unavailable',
-        point: rangeStatus(input.point, point, pointVisible, result?.point), pointRouteNm: result?.pointRouteNm });
-      if (!samePoint(ownship, input.ownship) || !samePoint(point, input.point)) queued = true;
+      const flightChanged = altitude !== input.altitude;
+      const shipAltitudeChanged = ownshipAltitude !== input.ownshipAltitude;
+      const pointAltitudeChanged = !!input.point && pointAltitude !== input.pointAltitude;
+      const currentShip = input.ownshipAltitude == null ? null : input.ownship;
+      status({ state: flightChanged ? 'loading' : !discover ? 'zoom' : result?.incomplete || airportPartial ? 'partial' : 'ready', airports: flightChanged ? 0 : result?.airportCount ?? 0, route: !!segments.length,
+        ownship: !input.ownship ? 'unavailable' : !currentShip ? 'altitude' : shipAltitudeChanged || !samePoint(currentShip, ownship)
+          ? ownshipPending() : rangeStatus(currentShip, ownship, shipVisible, result?.ownship) ?? 'unavailable',
+        point: pointAltitudeChanged && input.point ? 'loading' : rangeStatus(input.point, point, pointVisible, result?.point),
+        pointRouteNm: pointAltitudeChanged ? undefined : result?.pointRouteNm });
+      if (flightChanged || shipAltitudeChanged || pointAltitudeChanged || !samePoint(ownship, currentShip) || !samePoint(point, input.point)) queued = true;
     } catch {
       if (id === generation && map) { recoveryNeeded = true; status({ ...lastStatus, state: 'error' }); }
     } finally {
@@ -344,8 +375,19 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
       stopInventory = observeOfflineInventory(inventory); clear(); schedule();
     },
     update(next) {
+      next = { ...next, altitude: next.altitude ?? null, ownshipAltitude: next.ownshipAltitude ?? null };
+      const profileKey = JSON.stringify(next.routeProfile ?? null), profileChanged = profileKey !== profileInputKey;
+      if (next.altitudeSource === 'gps' && input.altitudeSource === 'gps' && next.altitude != null && input.altitude != null
+        && Math.abs(next.altitude - input.altitude) < ALTITUDE_DEADBAND_FT) {
+        next.altitude = input.altitude; next.ownshipAltitude = input.ownshipAltitude ?? null;
+      }
       if (next.ownship && input.ownship && distanceMeters(next.ownship, input.ownship) < ORIGIN_DEADBAND_METERS) {
         next = { ...next, ownship: input.ownship };
+        // Route height belongs to the accepted position, too. Small GPS drift
+        // along a slope must not bypass the position deadband through height.
+        if (!profileChanged && next.altitudeSource === 'route' && input.altitudeSource === 'route') {
+          next.ownshipAltitude = input.ownshipAltitude ?? null;
+        }
       }
       let airportKey = airportInputKey;
       if (next.catalog !== input.catalog) {
@@ -354,26 +396,34 @@ export function createGlideLayer(onStatus: (status: GlideStatus) => void, onRang
         airportKey = JSON.stringify(next.catalog ? regionalNavigationLayers(next.catalog).filter(l => l.id === 'airports')
           .map(l => navigationRequestKey(l, routingCatalog(next.catalog!).revision, next.catalog!.charts, next.catalog)) : []);
       }
-      const rangeKey = JSON.stringify([next.ratio, next.altitude, sourceKey]), routeKey = JSON.stringify(next.segments ?? []);
+      const rangeKey = JSON.stringify([next.ratio, sourceKey]), routeKey = JSON.stringify(next.segments ?? []);
       const rangesChanged = rangeKey !== rangeInputKey, airportsChanged = airportKey !== airportInputKey;
       const routeChanged = routeKey !== routeInputKey, enabledChanged = next.enabled !== input.enabled;
       const arrivalChanged = next.pointElevationFt !== input.pointElevationFt;
       const retryChanged = next.retry !== input.retry, airportToggle = next.airportsEnabled !== input.airportsEnabled;
-      const shipChanged = !samePoint(next.ownship, input.ownship), pointChanged = !samePoint(next.point, input.point) || next.pointElevationFt !== input.pointElevationFt;
-      input = next; rangeInputKey = rangeKey; airportInputKey = airportKey; routeInputKey = routeKey;
+      const flightChanged = next.altitude !== input.altitude;
+      const flightSourceChanged = next.altitudeSource !== input.altitudeSource;
+      const retainAirports = next.altitudeSource === 'gps' && !flightSourceChanged && next.altitude != null && publishedPlanAltitude !== undefined
+        && Math.abs(next.altitude - publishedPlanAltitude) * .3048 * next.ratio! <= GLIDE_RETAIN_METERS;
+      const shipAltitudeChanged = next.ownshipAltitude !== input.ownshipAltitude;
+      const shipChanged = !samePoint(next.ownship, input.ownship) || shipAltitudeChanged;
+      const pointChanged = !samePoint(next.point, input.point) || arrivalChanged || !!next.point && next.pointAltitude !== input.pointAltitude;
+      input = next; rangeInputKey = rangeKey; airportInputKey = airportKey; routeInputKey = routeKey; profileInputKey = profileKey;
       if (!input.enabled && !enabledChanged) return;
       if (retryChanged) { recover(); return; }
-      const planningChanged = rangesChanged || airportsChanged || routeChanged || enabledChanged || airportToggle || arrivalChanged;
-      if (!planningChanged && !shipChanged && !pointChanged) return;
+      const planningChanged = rangesChanged || airportsChanged || routeChanged || profileChanged || enabledChanged || airportToggle || arrivalChanged;
+      if (!planningChanged && !flightChanged && !shipChanged && !pointChanged) return;
       if (rangesChanged || enabledChanged) { clear(); status({ state: 'idle' }); }
       else {
-        if (airportsChanged || airportToggle || routeChanged && !next.segments?.length) clearAirports();
-        if (shipChanged && !nearbyOwnship(publishedRanges.get('ownship')?.origin)) clearRange('ownship');
+        if (airportsChanged || airportToggle || flightChanged && !retainAirports || profileChanged || routeChanged && !next.segments?.length) clearAirports();
+        const previous = publishedRanges.get('ownship');
+        if (shipChanged && (profileChanged || flightSourceChanged || !nearbyOwnship(previous?.origin, previous?.altitude))) clearRange('ownship');
         if (pointChanged) clearRange('point');
       }
       if (airportsChanged) airportData = undefined;
-      if (map && input.enabled && (shipChanged || pointChanged)) status({ ...lastStatus,
-        ...(shipChanged ? { ownship: input.ownship ? 'loading' as const : 'unavailable' as const } : {}),
+      if (map && input.enabled && (flightChanged || shipChanged || pointChanged)) status({ ...lastStatus,
+        ...(flightChanged && !retainAirports && input.airportsEnabled !== false && input.segments?.length ? { state: 'loading' as const, airports: 0 } : {}),
+        ...(shipChanged ? { ownship: !input.ownship ? 'unavailable' as const : input.ownshipAltitude == null ? 'altitude' as const : ownshipPending() } : {}),
         ...(pointChanged ? { point: input.point ? 'loading' as const : undefined } : {}) });
       if (planningChanged) schedule();
       else if (map && input.enabled) {

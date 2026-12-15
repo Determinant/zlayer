@@ -16,6 +16,7 @@ export type GpsFix = {
   time: number;
   track: number | null;
   speed: number | null;
+  /** Browser height in meters above the WGS84 ellipsoid, not MSL. */
   altitude: number | null;
   altitudeAccuracy: number | null;
   estimated: boolean;

@@ -480,6 +480,11 @@ restoration remains in `offline.spec.ts`. Route-copy formats use the real clipbo
 in `route-menu.spec.ts` and touch/focus-loss checks in `route-menu-touch.spec.ts`.
 Changing a user-agent string alone does not exercise native touch or another
 browser engine. Preserve platform cases that assert a platform-specific branch.
+Run shared behavior once after exercising each entry or detection path. Choose
+responsive cases around the owning layout breakpoints and constrained dimensions;
+keep safe-area, keyboard, native-touch and real-engine cases when they exercise
+different behavior. For spacing and readability, compare rendered bounds and
+occlusion instead of relying on text presence or saved screenshots alone.
 
 Test names must describe what the assertions prove. Require expected samples
 before iterating over pixels or features, observe listener removal directly when

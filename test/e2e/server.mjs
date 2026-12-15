@@ -9,9 +9,11 @@ import { build } from 'vite';
 import { fixtureFiles } from './fixtures.mjs';
 import { publishChartRollover } from './chart-rollover-fixture.mjs';
 import { terrainPng } from './terrain-fixture.mjs';
+import { createAirspaceFixture } from './airspace-fixture.mjs';
 
 const directory = await mkdtemp(resolve(tmpdir(), 'zlayer-e2e-'));
 const port = Number(process.env.ZLAYER_TEST_PORT ?? 4197);
+const airspace = createAirspaceFixture();
 process.env.VITE_ZLAYERS_CHART_ROOT = '/chart-data';
 process.env.VITE_ZLAYERS_CHART_REVISION = 'latest';
 process.env.VITE_ZLAYERS_AWC_FEED_URL = '';
@@ -101,7 +103,7 @@ async function resetWeather() {
     await weather.warmForecast('clouds', manifest => manifest.frames);
     await weather.warmForecast('icing', manifest => manifest.frames.filter(frame => frame.altitudeFtMsl === 8000));
     await weather.warmForecast('winds', manifest => manifest.frames.filter(frame =>
-      frame.pressureHpa >= 650 || frame.validTime === manifest.runTime + 3600000));
+      frame.heightAglM === 10 || frame.pressureHpa >= 650 || frame.validTime === manifest.runTime + 3600000), true);
     if (!weatherSeeded) {
       // Each reset gets a pristine copy; mutated data cannot leak between tests.
       await weather.warmProgs();
@@ -143,6 +145,7 @@ const server = createServer(async (request, response) => {
   // Station metadata is a small static reference fixture, independent of native weather warmup.
   if (skipWeather && path.startsWith('/api/weather/') && path !== '/api/weather/airport-stations.json') { response.writeHead(503).end(); return; }
   if (disconnected && !path.startsWith('/__test/')) { request.socket.destroy(); return; }
+  if (await airspace.handle(request, response, path)) return;
   if (path === '/__test/airport-station-counts') {
     response.end(JSON.stringify({ catalogs: airportStationReads, metars: airportMetarRequests })); return;
   }
@@ -201,6 +204,7 @@ const server = createServer(async (request, response) => {
   // Mutate the actual origin: browser request routing can bypass service-worker requests.
   if (request.method === 'POST' && path.startsWith('/__test/')) {
     if (path === '/__test/reset') {
+      airspace.reset();
       fixtures.clear(); for (const [key, value] of originalFixtures) fixtures.set(key, value);
       failUpdatedBook = false;
       failNevadaAirports = false;

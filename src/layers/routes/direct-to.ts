@@ -24,7 +24,7 @@ export function directToRoutePoint(draft: RouteDraft, plan: RoutePlan, point: Ro
     const { points, airport, problem } = approachRemainder(plan, point);
     if (problem || !airport) return draft;
     const { approach: _approach, arrival: _arrival, ...entry } = draft.entries[point.source.tokenIndex]!;
-    return { entries: [entryForPoint(routeCoordinateFeature(position)), ...points.map(entryForRoutePoint),
+    return { ...draft, entries: [entryForPoint(routeCoordinateFeature(position)), ...points.map(entryForRoutePoint),
       { ...entry, ...(airport.feature.id ? { pinnedFeatureId: airport.feature.id } : {}) },
       ...draft.entries.slice(point.source.tokenIndex + 1)] };
   }
@@ -39,7 +39,7 @@ export function directToRoutePoint(draft: RouteDraft, plan: RoutePlan, point: Ro
     if (entry.id === point.edit?.entryId && point.feature.id && point.feature.properties.kind !== 'coordinate') return [{ ...entry, pinnedFeatureId: point.feature.id }];
     return [entry];
   });
-  return { entries: [entryForPoint(routeCoordinateFeature(position)), ...entries] };
+  return { ...draft, entries: [entryForPoint(routeCoordinateFeature(position)), ...entries] };
 }
 
 /** A plain waypoint draft cannot represent a published gap or missing child.

@@ -5,9 +5,9 @@ import { join } from 'node:path';
 import { isRecord, isTfrSnapshot, TFR_MAX_BYTES, TFR_REFRESH_MS, type TfrSnapshot, type TfrNotice, type TfrSourceIssue } from '@zlayer/contracts';
 import { atomicStateFile } from '../state-file';
 import { acquireNotamLock } from './lock';
-import { parseTfrDetail, parseTfrIndex } from './tfr-normalize';
+import { parseTfrDetail, parseTfrIndex, TfrValidityError } from './tfr-normalize';
 import { retryAfterAt } from '../retry-after';
-import { tfrDetailFresh } from '../../../src/layers/notams/tfr-time';
+import { tfrDetailFresh, tfrSourceConflictsOnly } from '../../../src/layers/notams/tfr-time';
 import { nextTfrDetail, nextTfrDetailAt, TFR_REQUEST_TIMEOUT_MS, TFR_REQUEST_SPACING_MS } from './tfr-scheduling';
 
 const INDEX = 'https://tfr.faa.gov/tfrapi/getTfrList';
@@ -49,6 +49,7 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       const value: unknown = JSON.parse(saved.data);
       if (!isTfrSnapshot(value) || value.checkedAt > now() + 30_000 ||
         value.notices.some(n => n.detailCheckedAt !== undefined && n.detailCheckedAt > now() + 30_000) ||
+        value.issues?.some(issue => issue.validityConflict && issue.validityConflict.checkedAt > now() + 30_000) ||
         [...value.notices, ...(value.issues ?? [])].some(n => n.modifiedAt > value.checkedAt + 60_000)) throw new Error('TFR cache invalid');
       return value;
     } finally { await handle.close(); }
@@ -62,12 +63,14 @@ export function createTfrService(options: { directory: string; signal: AbortSign
     const previous = new Map(snapshot?.notices.map(notice => [notice.id, notice]));
     const notices: TfrNotice[] = [], issues: TfrSourceIssue[] = [];
     for (const entry of members) {
-      const detail = details.get(entry.id), failure = failures.get(entry.id);
+      const detail = details.get(entry.id), previousFailure = failures.get(entry.id);
+      const failure = previousFailure?.modifiedAt === entry.modifiedAt ? previousFailure : undefined;
       if (!failure && detail?.modifiedAt === entry.modifiedAt) notices.push({ ...detail, ...entry });
       else {
         const retained = previous.get(entry.id);
         if (retained) notices.push(retained);
-        issues.push({ ...entry, reason: failure?.reason ?? 'detail-unavailable', retainedCheckedAt: retained?.detailCheckedAt ?? null });
+        issues.push({ ...entry, reason: failure?.reason ?? 'detail-unavailable', retainedCheckedAt: retained?.detailCheckedAt ?? null,
+          ...(failure?.validityConflict ? { validityConflict: failure.validityConflict } : {}) });
       }
     }
     notices.sort((a, b) => a.id.localeCompare(b.id));
@@ -202,15 +205,18 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       if (!entry) break;
       attempted.add(`${entry.id}:${entry.modifiedAt}`);
       let record: TfrNotice, reason: TfrSourceIssue['reason'] = 'detail-unavailable';
+      let checkedAt: number | undefined;
       try {
         const detail = await download(`https://tfr.faa.gov/download/detail_${entry.id.replace('/', '_')}.xml`, 2 * 1024 * 1024);
+        checkedAt = detail.checkedAt;
         reason = 'detail-invalid'; record = { ...parseTfrDetail(detail.text, entry), detailCheckedAt: detail.checkedAt };
       } catch (cause) {
         // Cancellation, lost ownership and uncertain admission writes still abort
         // publication. A source/detail failure qualifies only this index member.
         held(); if (!budget) throw cause;
         failures.set(entry.id, { ...entry, reason,
-          retainedCheckedAt: snapshot?.notices.find(notice => notice.id === entry.id)?.detailCheckedAt ?? null });
+          retainedCheckedAt: snapshot?.notices.find(notice => notice.id === entry.id)?.detailCheckedAt ?? null,
+          ...(cause instanceof TfrValidityError && checkedAt !== undefined ? { validityConflict: { ...cause.evidence, checkedAt } } : {}) });
         await publish(snapshot!.checkedAt, index, failures);
         continue;
       }
@@ -270,5 +276,6 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       return view.value;
     },
     get status() { return { ready: !!snapshot, checkedAt: snapshot?.checkedAt ?? null, loading: !!pending || !!restoring, error: sourceError() ?? null, unresolvedRecords: snapshot?.issues?.length ?? 0,
+      sourceConflictOnly: !error && !!snapshot && tfrSourceConflictsOnly(snapshot, now()),
       nextAttemptAt: budget ? nextAttempt() : retryAt }; } };
 }

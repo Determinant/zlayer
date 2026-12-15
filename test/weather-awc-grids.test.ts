@@ -398,6 +398,95 @@ test('client isolates endpoint identity, rejects future publications and corrupt
   assert.equal((await client.refresh('clouds', signal())).generation, manifest.generation);
 });
 
+test('forecast catalog checks share work and freshness across route and overlay consumers', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
+  const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
+  const restore = t.mock.method(client, 'restore', () => ({ loading: false }));
+  const pending: { signal: AbortSignal; finish(): void }[] = [];
+  t.mock.method(client, 'refresh', (_product: Parameters<GridClient['refresh']>[0], signal: AbortSignal) => new Promise(resolve => {
+    pending.push({ signal, finish: () => resolve(manifest) });
+  }));
+  assert.equal(restore.mock.callCount(), 0, 'creating the client does not acquire weather');
+  const route = new AbortController(), overlay = new AbortController();
+  const first = client.catalog('winds', route.signal), second = client.catalog('winds', overlay.signal);
+  await flush(); assert.equal(pending.length, 1); assert.equal(restore.mock.callCount(), 1);
+  const cancelled = assert.rejects(second, /abort/i);
+  overlay.abort(); await cancelled;
+  assert.equal(pending[0]!.signal.aborted, false, 'closing the toolbox leaves route demand alive');
+  pending[0]!.finish();
+  const record = await first;
+  assert.equal(record.manifest, manifest); assert.equal(record.checkedAt, WEATHER_NOW);
+  assert.equal(await client.catalog('winds', signal()), record, 'opening the overlay reuses the route check');
+  assert.equal(pending.length, 1);
+  t.mock.timers.tick(300_000);
+  const refresh = client.catalog('winds', signal()); await flush(); assert.equal(pending.length, 2);
+  pending[1]!.finish(); await refresh;
+  client.retryCatalog('winds');
+  const retry = client.catalog('winds', signal()); await flush(); assert.equal(pending.length, 3);
+  pending[2]!.finish(); await retry;
+  t.mock.timers.setTime(WEATHER_NOW - 1);
+  const rollback = client.catalog('winds', signal()); await flush(); assert.equal(pending.length, 4);
+  pending[3]!.finish(); await rollback;
+});
+
+test('enabling the wind overlay reuses a catalog checked for a route while the toolbox was off', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
+  t.mock.method(client, 'restore', () => ({ loading: false }));
+  const refresh = t.mock.method(client, 'refresh', async () => manifest);
+  t.mock.method(client, 'load', async () => { throw new Error('No display frames in this catalog test'); });
+  const controller = createGridController(client, () => {}, ['winds']); t.after(() => controller.detach());
+  const input = { enabled: false, mode: 'temperature' as const, altitude: 6500, time: WEATHER_NOW, online: true, visible: true };
+  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  assert.equal(refresh.mock.callCount(), 0);
+  const route = await client.catalog('winds', signal());
+  controller.configure({ ...input, enabled: true }); t.mock.timers.tick(0); await flush();
+  assert.equal(refresh.mock.callCount(), 1);
+  assert.equal(controller.getSnapshot().products.winds.manifest, route.manifest);
+  assert.equal(controller.getSnapshot().products.winds.checkedAt, route.checkedAt);
+});
+
+test('last catalog consumer aborts acquisition and a replacement rejects obsolete results', async t => {
+  const client = new GridClient('https://app.test/'), old = gridFixture('winds').manifest, fresh = gridFixture('winds', 2).manifest;
+  t.mock.method(client, 'restore', () => ({ loading: false }));
+  const pending: { signal: AbortSignal; finish(manifest: typeof old): void }[] = [];
+  t.mock.method(client, 'refresh', (_product: Parameters<GridClient['refresh']>[0], signal: AbortSignal) => new Promise(resolve => pending.push({ signal, finish: resolve })));
+  const consumer = new AbortController(), first = client.catalog('winds', consumer.signal);
+  await flush();
+  const cancelled = assert.rejects(first, /abort/i);
+  consumer.abort();
+  assert.equal(pending[0]!.signal.aborted, true);
+  const replacement = client.catalog('winds', signal());
+  await flush(); assert.equal(pending.length, 2);
+  pending[1]!.finish(fresh); assert.equal((await replacement).manifest, fresh);
+  pending[0]!.finish(old); await cancelled; await flush();
+  assert.equal((await client.catalog('winds', signal())).manifest, fresh);
+  await assert.rejects(client.catalog('winds', AbortSignal.abort()), /abort/i);
+  assert.equal(pending.length, 2);
+});
+
+test('failed catalog checks back off once, keep saved data unverified and recover on retry', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
+  const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
+  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  let failed = true;
+  const refresh = t.mock.method(client, 'refresh', async () => {
+    if (failed) throw new Error('Source outage');
+    return manifest;
+  });
+  assert.equal((await client.catalog('winds', signal(), false)).checkedAt, undefined);
+  assert.equal(refresh.mock.callCount(), 0, 'offline restored data does not fetch');
+  const first = await client.catalog('winds', signal());
+  assert.equal(first.error, 'Source outage'); assert.equal(first.manifest, manifest); assert.equal(first.checkedAt, undefined);
+  assert.equal(await client.catalog('winds', signal()), first); assert.equal(refresh.mock.callCount(), 1);
+  t.mock.timers.tick(29_999); await client.catalog('winds', signal()); assert.equal(refresh.mock.callCount(), 1);
+  t.mock.timers.tick(1); await client.catalog('winds', signal()); assert.equal(refresh.mock.callCount(), 2);
+  failed = false; client.retryCatalog('winds');
+  const recovered = await client.catalog('winds', signal());
+  assert.equal(recovered.error, undefined); assert.equal(recovered.checkedAt, Date.now());
+  assert.equal(refresh.mock.callCount(), 3);
+});
+
 test('grid demand skips gaps and rejects late old-altitude results, retries offline recovery and detaches cleanly', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('icing').manifest;

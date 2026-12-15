@@ -4,7 +4,9 @@ import stationSource from './airport-stations.json';
 import { GLOBAL_PRESSURE_PROCESSING } from '@zlayer/contracts';
 import { resourceFor } from '../../tools/info-server/weather-resources';
 import { digest } from '../../tools/info-server/upstream';
-import { forecastResource, terrainResource } from '../../tools/info-server/processing';
+import { forecastResource, terrainResource, windBlockResource } from '../../tools/info-server/processing';
+import { windBlockGroups } from '../../src/layers/weather-awc/grids/wind-blocks';
+import { decodeNativeCatalog, encodeNativeCatalog } from '../../src/layers/weather-awc/grids/native-catalog';
 import type { AwcGridProduct } from '@zlayer/contracts';
 import type { NativeFrame, NativeManifest } from '../../src/layers/weather-awc/grids/native-source';
 import { createInfoServer } from '../../tools/info-server/server';
@@ -58,18 +60,26 @@ export async function fixtureWeather(directory: string, options: { onRaw?: (sign
       return new Response(Uint8Array.from(file.subarray(start, end + 1)), { status: range ? 206 : 200,
         headers: { etag, 'Content-Length': String(end - start + 1), ...(range ? { 'Content-Range': `bytes ${start}-${end}/${file.length}` } : {}) } });
     } });
-  async function warmForecast(product: AwcGridProduct, select: (manifest: NativeManifest) => NativeFrame[]) {
+  async function warmForecast(product: AwcGridProduct, select: (manifest: NativeManifest) => NativeFrame[], blocks = false) {
     const catalog = await app.processing.catalog(product);
-    const manifest = JSON.parse(catalog.body.toString()) as NativeManifest;
-    const frames = select(manifest);
+    const manifest = decodeNativeCatalog(JSON.parse(catalog.body.toString()));
+    if (!blocks) delete manifest.windBlocks;
+    const selected = new Set(select(manifest));
+    const groups = blocks ? windBlockGroups(manifest).filter(group => group.terrain || group.frames.some(frame => selected.has(frame))) : [];
+    const frames = [...new Set([...selected, ...groups.flatMap(group => group.frames)])];
     if (product === 'winds' && frames.length && !app.cache.has(terrainResource(manifest, frames[0]!))) await app.cache.put(terrainResource(manifest, frames[0]!),
       await app.processing.forecast(manifest, frames[0]!, true));
     for (const frame of frames) {
       const resource = forecastResource(manifest, frame);
       if (!app.cache.has(resource)) await app.cache.put(resource, await app.processing.forecast(manifest, frame));
     }
+    for (const group of groups) {
+      const resource = windBlockResource(manifest, group);
+      if (!app.cache.has(resource)) await app.cache.put(resource, await app.processing.windBlocks(manifest, group));
+    }
     // Fixtures publish only the selected numeric samples exercised by the caller.
-    await app.cache.put(resourceFor(`/api/weather/grids/${product}.json`), { ...catalog,
+    const body = Buffer.from(JSON.stringify(encodeNativeCatalog(manifest)));
+    await app.cache.put(resourceFor(`/api/weather/grids/${product}.json`), { ...catalog, body, sha256: digest(body),
       headers: { ...catalog.headers, 'x-weather-catalog': PUBLISHED_CATALOG } });
     return manifest;
   }

@@ -17,3 +17,10 @@ The complete captured source contained 9,961 records; 4,961 international
 METAR/TAF stations had usable coordinates. Six eligible records were unlocated:
 HERT, HTJN, MMGA, OERS, VEHO and WAFB. Production refreshes this reference through
 the server; this small fixture is retained for source-adapter regressions.
+
+`nearby-weather-stations-2026-12-15.json` retains nine unmodified Bay Area records
+from the same public AWC station cache, retrieved December 15, 2026. They exercise
+the KPAO five-station selection using geographic references independently of live
+reports. At capture, KNUQ and KPAO advertised METAR service only; KSJC advertised
+METAR and TAF. Service flags describe this source snapshot, not a permanent claim
+about future station service or current report availability.

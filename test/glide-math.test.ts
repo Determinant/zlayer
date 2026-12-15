@@ -132,7 +132,7 @@ test('flat ground at high latitude keeps the expected physical glide distance an
     // reintroduce its distance-scale penalty into a shorter glide.
     for (const [altitude, ratio] of [[18000, 20], [6500, 8]] as const) {
       const bounds: [number, number, number, number] = [-.1, latitude - .1, .1, latitude + .1];
-      const result = await planner.calculate({ id: 1, viewport: boundsViewport(bounds), altitude, ratio, ownship: origin,
+      const result = await planner.calculate({ id: 1, viewport: boundsViewport(bounds), altitude, ownshipAltitude: altitude, pointAltitude: altitude, ratio, ownship: origin,
         airports: [], segments: [], sources: [], sourceKey: 'flat', base: '', tileUrl: '' }, new AbortController().signal);
       assert.equal(result.ownship!.incomplete, false); assert.equal(result.ownship!.line.features.length, 1);
       const ideal = (altitude - 200) * ratio / FEET_PER_NM;

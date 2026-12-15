@@ -7,9 +7,25 @@ adding more data sources. Current capabilities and planned work are listed separ
 
 ## Implemented baseline
 
-- [Glide Planner](../../src/layers/glide/README.md): adjustable ratio and MSL start altitude,
+- [NavLog altitude planning](../../src/layers/routes/profile.md): compact crossing
+  edits, leg cruise targets and minima, saved aircraft performance, no-wind
+  Leg/Total time and fuel, a collapsible flight
+  profile, and optional terrain maxima across an adjustable ±1–8 NM corridor,
+  with hover/tap clearance inspection linked to a map marker.
+  [Forecast winds](../../src/layers/routes/winds.md) adjust heading, GS, altitude
+  reach, time and fuel through the AWC plugin bridge.
+  [FAA B/C/D and SUA cross-sections](../../src/layers/routes/airspace.md) show
+  published boundaries with selectable altitude/schedule details from the
+  versioned chart feed, with authenticated offline reuse of opened data. The
+  optional NOTAM plugin supplies TFR cross-sections using the current clock and
+  published schedules. Regional airspace downloads, tower/SUA activation evaluation
+  and procedure VNAV remain future work.
+
+- [Glide Planner](../../src/layers/glide/README.md): adjustable ratio and manual-point MSL altitude,
   terrain-aware merged airport coverage within 20 NM of the route, and distinct
   ownship and selected-point planning ranges, cached by origin across pan and zoom.
+  Airport and ownship coverage use fresh GPS MSL height when available, otherwise
+  the solved NavLog altitude profile; manual-point planning stays independent.
   Optional off-field coverage reads published numeric route-density tiles and
   original detailed candidates inside calculated ranges. Glide package dependencies
   share verified regional downloads and chart-region edition ownership; legacy feeds
@@ -32,8 +48,9 @@ adding more data sources. Current capabilities and planned work are listed separ
 - Historical filed-route, preferred and TEC recommendations with mapped previews.
 - Airport plates and Chart Supplements in one exact-page PDF.js viewer, with an
   optional georeferenced IAP map overlay that restores independently of the viewer.
-- [METAR/TAF](../../src/layers/metar-taf/README.md): saved local observations remain
-  the default in airport details, with selectable nearby reports. Map category colors
+- [METAR/TAF](../../src/layers/metar-taf/README.md): airport details default to the
+  nearest eligible reference station, with up to five choices within 50 NM for
+  each product. Report availability and freshness never reorder those choices. Map category colors
   expire with observation age, while details retain the original category and age.
   Runway wind components remain available; selected-airport TAF periods show local
   validity times and visible stale/error states.

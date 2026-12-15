@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WeatherCache } from '../tools/info-server/cache';
 import { discover } from '../tools/info-server/discovery';
-import { forecastResource } from '../tools/info-server/processing';
+import { forecastResource, terrainResource, windBlockResource } from '../tools/info-server/processing';
+import { windBlockGroups } from '../src/layers/weather-awc/grids/wind-blocks';
+import { encodeNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
 import { HttpError, InvalidForecastSourceError, resourceFor } from '../tools/info-server/weather-resources';
 import { digest, type Payload } from '../tools/info-server/upstream';
 import { createForecastWarming, PUBLISHED_CATALOG } from '../tools/info-server/warming';
@@ -19,6 +21,55 @@ const discoveredBody = (path: string) => {
   return path.endsWith('.idx') ? raw : Buffer.from(JSON.stringify({ byteLength: raw.length, etag: `"${digest(raw)}"` }));
 };
 
+for (const legacy of [false, true]) test(`wind ${legacy ? 'upgrades retain the pressure-only publication' : 'cold starts remain unavailable'} until regional views finish`, async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'zlayer-wind-publication-')), shutdown = new AbortController();
+  let now = runTime + 3600_000, fail = true, completed = 0;
+  const payload = (body: Buffer): Payload => ({ body, sha256: digest(body), checkedAt: now, status: 200, headers: {} });
+  const manifest = { ...await discover(async path => payload(discoveredBody(path)), 'winds', shutdown.signal, now), windBlocks: 1 as const };
+  const cache = new WeatherCache({ directory, maxBytes: 8 * 1024 * 1024, now: () => now, load: async () => assert.fail('No HTTP acquisition') });
+  await cache.restore();
+  const groups = windBlockGroups(manifest), catalog = resourceFor('/api/weather/grids/winds.json');
+  let previous: Payload | undefined, conversions = 0;
+  if (legacy) {
+    const { windBlocks: _blocks, surfaceFrames: _surface, ...pressureOnly } = encodeNativeCatalog(manifest);
+    pressureOnly.checkedAt = pressureOnly.publishedAt = now - 6 * 60_000;
+    for (const resource of [terrainResource(pressureOnly, pressureOnly.frames[0]!), ...pressureOnly.frames.map(frame => forecastResource(pressureOnly, frame))])
+      await cache.put(resource, payload(Buffer.from('prepared plane')));
+    previous = { ...payload(Buffer.from(JSON.stringify(pressureOnly))), checkedAt: pressureOnly.checkedAt,
+      headers: { 'x-weather-catalog': 'complete-native-v1' } };
+    await cache.put(catalog, previous);
+  }
+  const processing = { concurrency: 2,
+    catalog: async (product: string) => {
+      if (product !== 'winds') throw new HttpError(503, 'Other products unavailable');
+      return payload(Buffer.from(JSON.stringify(encodeNativeCatalog(manifest))));
+    },
+    forecast: async () => { conversions++; return payload(Buffer.from('prepared plane')); },
+    windBlocks: async () => {
+      assert.ok(manifest.frames.every(frame => cache.has(forecastResource(manifest, frame))), 'all input planes finish before regional preparation');
+      if (fail) throw new HttpError(503, 'Regional preparation interrupted');
+      completed++; return payload(Buffer.from('prepared regions'));
+    },
+  };
+  let warming = createForecastWarming(cache, processing, shutdown.signal, { now: () => now });
+  t.after(async () => { shutdown.abort(); await warming.close(); await cache.drain(); await rm(directory, { recursive: true, force: true }); });
+  await warming.restore();
+  assert.equal(warming.status.winds!.ready, legacy);
+  warming.refresh(); await warming.close();
+  const interrupted = await cache.read(catalog);
+  assert.equal(interrupted?.sha256, previous?.sha256, 'a failed regional build must not replace the pressure-only catalog');
+  assert.equal(warming.status.winds!.ready, legacy);
+  fail = false; now += 30_000; warming.refresh(); await warming.close();
+  assert.equal(completed, groups.length); assert.equal(warming.status.winds!.ready, true);
+  assert.equal(conversions, legacy ? 19 : manifest.frames.length + 1, 'upgrades reuse every pressure plane and terrain; retries reuse completed anchors');
+  assert.equal(JSON.parse((await cache.read(catalog))!.body.toString()).windBlocks, 1);
+  await cache.discard(windBlockResource(manifest, groups.at(-1)!));
+  warming = createForecastWarming(cache, processing, shutdown.signal, { now: () => now });
+  await warming.restore();
+  assert.equal(await cache.read(catalog), undefined, 'missing regional bytes invalidate restoration too');
+  assert.ok(manifest.frames.every(frame => cache.has(forecastResource(manifest, frame))), 'usable native inputs remain available for repair');
+});
+
 test('forecast discovery cannot roll back the published run, including after restart', async t => {
   const metrics = new InfoMetrics(); t.after(() => metrics.close());
   const directory = await mkdtemp(join(tmpdir(), 'zlayer-forecast-rollback-')), shutdown = new AbortController();
@@ -27,7 +78,7 @@ test('forecast discovery cannot roll back the published run, including after res
   const template = await discover(async path => payload(discoveredBody(path)), 'clouds', shutdown.signal, now);
   const options = { directory, maxBytes: 1024 * 1024, now: () => now, load: async () => { throw new Error('No acquisition'); } };
   let cache = new WeatherCache(options); await cache.restore();
-  const processing = { concurrency: 2, catalog: async (product: string) => {
+  const processing = { concurrency: 2, windBlocks: async () => assert.fail('Clouds have no regional wind views'), catalog: async (product: string) => {
     if (product !== 'clouds') throw new HttpError(503, 'Other products unavailable');
     discoveries++;
     const manifest = structuredClone(template); manifest.checkedAt = manifest.publishedAt = now;
@@ -50,13 +101,16 @@ test('forecast discovery cannot roll back the published run, including after res
   t.after(async () => { shutdown.abort(); await warming.close(); await cache.drain(); await rm(directory, { recursive: true, force: true }); });
   const resource = resourceFor('/api/weather/grids/clouds.json');
   warming.refresh(); await warming.close();
+  const current = (await cache.read(resource))!;
+  assert.equal(current.headers['x-weather-catalog'], PUBLISHED_CATALOG);
+  await cache.put(resource, { ...current, headers: { ...current.headers, 'x-weather-catalog': 'complete-native-v1' } });
   const published = (await cache.read(resource))!, prepared = conversions;
   assert.equal(warming.status.clouds!.ready, true);
   cache = new WeatherCache(options); await cache.restore();
   warming = createForecastWarming(cache, processing, shutdown.signal, { now: () => now, metrics }); await warming.restore();
   warming.refresh(); await warming.close();
   assert.equal(discoveries, 1, 'restart waits out the remaining source-check interval');
-  assert.equal(conversions, prepared);
+  assert.equal(conversions, prepared, 'a compatible v1 publication restores without re-preparing its artifacts');
   assert.equal(warming.status.clouds!.nextAttemptAt, now + 6 * 60_000);
   older = true;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -91,6 +145,7 @@ for (const invalid of [true, false]) test(`forecast updates ${invalid ? 'redisco
     load: async () => { throw new Error('Forecast reads must not acquire sources'); } });
   await cache.restore();
   const warming = createForecastWarming(cache, {
+    windBlocks: async () => assert.fail('Clouds have no regional wind views'),
     concurrency: 4,
     catalog: async product => {
       if (product !== 'clouds') throw new HttpError(503, 'Other products unavailable');
@@ -140,7 +195,7 @@ for (const recovery of ['same-run', 'new-run', 'clock-rollback']) test(`forecast
   const cache = new WeatherCache({ directory, maxBytes: 1024 * 1024, now: () => now, load: async () => assert.fail('No acquisition') });
   await cache.restore();
   const conversions = new Map<string, number>(), hash = (n: number) => digest(Buffer.from(String(n)));
-  const warming = createForecastWarming(cache, { concurrency: 1,
+  const warming = createForecastWarming(cache, { concurrency: 1, windBlocks: async () => assert.fail('Clouds have no regional wind views'),
     catalog: async product => {
       if (product !== 'clouds') throw new HttpError(503, 'Other products unavailable');
       catalogs++;

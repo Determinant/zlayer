@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { selectNavigationResult as selectAirport } from './navigation-search';
+import { mockWeatherStations } from './weather-station-fixture';
 
 for (const touch of [false, true]) test.describe(`airport map selection (${touch ? 'phone touch' : 'mouse'})`, () => {
   test.use(touch
@@ -52,6 +53,7 @@ for (const touch of [false, true]) test.describe(`airport map selection (${touch
   });
 
   for (const tier of ['major', 'regional', 'local', 'weather']) test(`${tier} airport info opens from its marker and label`, async ({ page, context }) => {
+    await mockWeatherStations(context, [{ id: 'KSMO', coordinates: [-118.45, 34.02], taf: false }]);
     await context.route('**/nav/airports.geojson*', async route => {
       const response = await route.fetch();
       const body = await response.json();

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
-import { emptyRoutePlan } from '@zlayer/domain';
+import { setImmediate } from 'node:timers/promises';
+import { calculateFlightProfile, createRouteResolver, DEFAULT_ROUTE_PROFILE, emptyRoutePlan } from '@zlayer/domain';
 import type { RoutePlan } from '@zlayer/domain';
 import type { CatalogReadSource } from '../src/workspace/read-context';
 import type { MapContributionContext } from '../src/core/map/contribution';
@@ -25,6 +26,50 @@ export function ${name}() { return { id: 'probe', slot: 'terrain', mount() {}, u
   } }; }
 `);
 
+test('Terrain renderer uses route cruise only for Route Clearance and follows provider lifetime', async t => {
+  const loader = registerHooks({ resolve(specifier, context, next) {
+    return specifier === './map' && context.parentURL?.endsWith('/terrain/plugin.tsx')
+      ? { url: adapterModule('createTerrainLayer'), shortCircuit: true } : next(specifier, context);
+  } });
+  t.after(() => loader.deregister());
+  const updates: { altitude: number | null }[] = [];
+  Object.assign(globalThis, { pluginInputs: updates });
+  const registry = new PluginRegistry<WorkspacePluginApis>(), routes = createRoutesPlugin(), terrain = createTerrainPlugin();
+  const routeConnection = registry.registration('routes', routes), terrainConnection = registry.registration('terrain', terrain);
+  t.after(() => { routeConnection.deactivate(); terrainConnection.deactivate(); });
+  t.after(() => Reflect.deleteProperty(globalThis, 'pluginInputs'));
+  const setCruise = (cruiseAltitudeFt: number) => routes.input.set({ ...routes.input.require(),
+    route: { ...routes.input.require().route, profile: { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt } } });
+  routes.input.set({ route: { ...emptyRoutePlan(), profile: { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: 11500 } },
+    routePreview: undefined, focusNonce: 0, onCruiseAltitudeChange: setCruise, actions: { insert() {}, replace() {}, remove() {} } });
+  terrain.input.set({ enabled: true, catalog: {} as CatalogReadSource, altitude: 4500, coverage: 'route',
+    onToggle() {}, onAltitudeChange() {}, onCoverageChange() {} });
+  terrainConnection.activate();
+  const [binding] = await terrain.mapContribution.load();
+  binding!.mount({} as MapContributionContext['map']);
+  t.after(binding!.subscribeInputs!(() => binding!.update()));
+  const altitude = () => updates.at(-1)!.altitude;
+  assert.equal(altitude(), 4500);
+  routeConnection.activate(); assert.equal(altitude(), 11500);
+  const scope = new PluginScope(), api = registry.forScope(scope).get('routes')!;
+  t.after(() => scope.dispose());
+  api.setCruiseAltitude(12500); assert.equal(altitude(), 12500);
+  const unchanged = routes.input.require();
+  api.setCruiseAltitude(12500);
+  assert.equal(routes.input.require(), unchanged, 'an unchanged linked altitude must not invoke a route edit');
+  assert.equal(terrain.input.require().altitude, 4500, 'route edits do not overwrite independent terrain intent');
+  terrain.input.set({ ...terrain.input.require(), coverage: 'viewport' }); assert.equal(altitude(), 4500);
+  setCruise(13500); assert.equal(altitude(), 4500);
+  terrain.input.set({ ...terrain.input.require(), coverage: 'route', altitude: null }); assert.equal(altitude(), null);
+  terrain.input.set({ ...terrain.input.require(), altitude: 4500 }); assert.equal(altitude(), 13500);
+  assert.throws(() => api.setCruiseAltitude(25000), /Invalid/);
+  routeConnection.deactivate(); assert.equal(altitude(), 4500);
+  assert.throws(() => api.setCruiseAltitude(11500), /no longer available/);
+  routeConnection.activate(); assert.equal(altitude(), 13500);
+  updates.length = 0;
+  setCruise(14500); assert.equal(updates.length, 1, 'reconnection leaves one altitude subscription');
+});
+
 test('Glide independently gates airport demand and observes Ownship through revocable core connections', async t => {
   const loader = registerHooks({ resolve(specifier, context, next) {
     if (specifier === './map' && context.parentURL?.endsWith('/glide/plugin.tsx')) {
@@ -35,7 +80,6 @@ test('Glide independently gates airport demand and observes Ownship through revo
   t.after(() => loader.deregister());
   const updates: GlideMapInput[] = [];
   Object.assign(globalThis, { pluginInputs: updates });
-  t.after(() => Reflect.deleteProperty(globalThis, 'pluginInputs'));
   const gps = createLayerStore<GpsSnapshot>({ state: 'tracking', fix: {
     coordinates: [-119.78, 34.43], accuracy: 5, timestamp: 1000, time: 1,
     track: null, speed: null, altitude: null, altitudeAccuracy: null, estimated: false,
@@ -43,14 +87,19 @@ test('Glide independently gates airport demand and observes Ownship through revo
   let leases = 0;
   const ownship = createOwnshipPlugin({ ...gps, acquire() { leases++; return () => { leases--; }; }, retry() {} });
   const glide = createGlidePlugin(), routes = createRoutesPlugin();
-  const plan = { ...emptyRoutePlan(), approachExtensions: [[[-120, 34], [-119, 34]]] } as RoutePlan;
-  routes.input.set({ route: plan, displayedRoutes: [plan], routePreview: undefined, focusNonce: 0,
+  const plan = { ...createRouteResolver([])('342548N1200000W 342548N1190000W'), profile: { ...DEFAULT_ROUTE_PROFILE,
+    aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120, climb: { cruise: { iasKt: 100, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } } } };
+  routes.input.set({ route: plan, displayedRoutes: [plan], routePreview: undefined, focusNonce: 0, onCruiseAltitudeChange() {},
     actions: { insert() {}, replace() {}, remove() {} } });
   glide.input.set({ ...glide.preferences.select({ glideEnabled: true }), catalog: {} as CatalogReadSource, change() {} });
   const registry = new PluginRegistry<WorkspacePluginApis>();
   const registrations = { glide: registry.registration('glide', glide), ownship: registry.registration('ownship', ownship),
     routes: registry.registration('routes', routes) };
-  t.after(() => { for (const registration of Object.values(registrations)) registration.deactivate(); ownship.detach(); });
+  t.after(() => {
+    for (const registration of Object.values(registrations)) registration.deactivate();
+    ownship.detach(); Reflect.deleteProperty(globalThis, 'pluginInputs');
+  });
+  const activateRoutes = () => { registrations.routes.activate(); routes.flightProfile.publish(calculateFlightProfile(routes.input.require().route)); };
   registrations.glide.activate();
   const [binding] = await glide.mapContribution.load();
   binding!.mount({} as MapContributionContext['map']);
@@ -59,8 +108,11 @@ test('Glide independently gates airport demand and observes Ownship through revo
   const latest = () => updates.at(-1)!;
   assert.deepEqual(latest().segments, []);
   assert.equal(latest().ownship, null);
+  assert.equal(latest().altitude, null);
+  assert.equal(latest().pointAltitude, 6500, 'manual planning is available without either provider');
   assert.equal(leases, 0, 'Glide can activate without Ownship and never acquires GPS');
-  registrations.routes.activate(); registrations.ownship.activate();
+  activateRoutes(); registrations.ownship.activate();
+  assert.equal(latest().altitude, DEFAULT_ROUTE_PROFILE.cruiseAltitudeFt);
   assert.equal(leases, 0, 'passive provider discovery does not enable GPS');
   ownship.setEnabled(true); ownship.attach();
   assert.equal(leases, 1);
@@ -70,10 +122,10 @@ test('Glide independently gates airport demand and observes Ownship through revo
   assert.ok(arrivalSegments!.length, 'route input remains available for selected-site arrival distance');
   glide.input.set({ ...glide.input.require(), glideAirportsEnabled: true });
   assert.equal(latest().airportsEnabled, true);
-  assert.equal(latest().segments, arrivalSegments);
+  assert.deepEqual(latest().segments, arrivalSegments);
   glide.input.set({ ...glide.input.require(), glideAirportsEnabled: false });
   assert.equal(latest().airportsEnabled, false);
-  assert.equal(latest().segments, arrivalSegments);
+  assert.deepEqual(latest().segments, arrivalSegments);
   assert.equal(latest().ownship, gps.getSnapshot().fix!.coordinates);
   const count = updates.length;
   routes.input.set({ ...routes.input.require(), displayedRoutes: [{ ...plan, approachExtensions: [[[-121, 34], [-120, 34]]] }] });
@@ -90,7 +142,8 @@ test('Glide independently gates airport demand and observes Ownship through revo
   assert.equal(latest().ownship, gps.getSnapshot().fix!.coordinates);
   registrations.routes.deactivate();
   assert.deepEqual(latest().segments, []);
-  assert.equal(latest().ownship, gps.getSnapshot().fix!.coordinates, 'removing Routes preserves the ownship ring');
+  assert.equal(latest().ownship, gps.getSnapshot().fix!.coordinates, 'removing Routes preserves the independent position');
+  assert.equal(latest().altitude, null, 'a position without GPS height cannot use the manual altitude');
   registrations.glide.deactivate();
   assert.equal(leases, 1, 'removing Glide does not stop Ownship GPS');
   updates.length = 0;
@@ -101,6 +154,44 @@ test('Glide independently gates airport demand and observes Ownship through revo
   assert.equal(updates.length, 1, 'reconnection leaves exactly one active position subscription');
   gps.publish({ ...gps.getSnapshot(), state: 'stale' });
   assert.equal(latest().ownship, null, 'stale GPS clears the optional ring');
+
+  const cruise = (cruiseAltitudeFt: number) => {
+    routes.input.set({ ...routes.input.require(), route: { ...plan, profile: { ...plan.profile, cruiseAltitudeFt } } });
+    routes.flightProfile.publish(calculateFlightProfile(routes.input.require().route));
+  };
+  cruise(9500); activateRoutes();
+  assert.equal(latest().altitude, 9500);
+  const fix = { ...gps.getSnapshot().fix!, coordinates: [-119.78, 34.43] as [number, number], altitude: 1000, altitudeAccuracy: 10 };
+  gps.publish({ state: 'tracking', fix });
+  registrations.ownship.deactivate();
+  await import('egm96-universal'); await setImmediate();
+  assert.equal(latest().ownship, null, 'late geoid loading cannot restore a revoked GPS connection');
+  assert.equal(latest().altitude, 9500);
+  registrations.ownship.activate();
+  // EGM96 15-minute grid at 34.43 N, 119.78 W: N = -35.239328 m.
+  assert.ok(Math.abs(latest().altitude! - (1000 + 35.239328) / .3048) < .001, 'GPS height is converted from ellipsoid meters to MSL feet');
+  const initial = latest().altitude!;
+  updates.length = 0;
+  gps.publish({ state: 'tracking', fix: { ...fix, altitude: 1100 } });
+  assert.equal(updates.length, 1, 'a stationary climb publishes one coherent position/altitude snapshot');
+  assert.ok(Math.abs(latest().altitude! - initial - 100 / .3048) < .001);
+  glide.input.set({ ...glide.input.require(), glideAltitude: 8500 });
+  const liveAltitude = latest().altitude;
+  assert.equal(latest().pointAltitude, 8500);
+  cruise(11500); assert.equal(latest().altitude, liveAltitude, 'GPS takes priority over route edits');
+  for (const unusable of [{ altitude: null }, { altitudeAccuracy: null }, { altitudeAccuracy: 101 }, { accuracy: 101 }, { altitude: 1e9 }]) {
+    gps.publish({ state: 'tracking', fix: { ...fix, ...unusable } });
+    assert.equal(latest().altitude, 11500, 'missing or unreliable GPS height falls back to the solved route profile');
+  }
+  gps.publish({ state: 'tracking', fix });
+  registrations.routes.deactivate(); assert.equal(latest().altitude, initial, 'GPS works without Routes');
+  gps.publish({ state: 'stale', fix });
+  assert.equal(latest().altitude, null);
+  assert.equal(latest().pointAltitude, 8500, 'manual intent survives all source changes');
+  activateRoutes(); assert.equal(latest().altitude, 11500);
+  ownship.setEnabled(false); assert.equal(latest().ownship, null);
+  ownship.setEnabled(true); gps.publish({ state: 'tracking', fix });
+  assert.equal(latest().altitude, initial);
 });
 
 test('terrain and obstructions discover late routes, follow previews, clear on unload and recover without duplicate listeners', async t => {
@@ -125,7 +216,7 @@ test('terrain and obstructions discover late routes, follow previews, clear on u
   };
   const plan = emptyRoutePlan(), preview = emptyRoutePlan();
   const displayedRoutes = [plan, preview];
-  routes.input.set({ route: plan, routePreview: undefined, displayedRoutes, focusNonce: 0,
+  routes.input.set({ route: plan, routePreview: undefined, displayedRoutes, focusNonce: 0, onCruiseAltitudeChange() {},
     actions: { insert() {}, replace() {}, remove() {} },
   });
   terrain.input.set({ enabled: true, catalog: {} as CatalogReadSource, altitude: null, coverage: 'route',
@@ -183,7 +274,7 @@ test('a retained route editing command cannot act after renderer detach, includi
   Object.assign(globalThis, { pluginInputs: updates });
   t.after(() => Reflect.deleteProperty(globalThis, 'pluginInputs'));
   const routes = createRoutesPlugin(), route = emptyRoutePlan();
-  routes.input.set({ route, routePreview: undefined, focusNonce: 0,
+  routes.input.set({ route, routePreview: undefined, focusNonce: 0, onCruiseAltitudeChange() {},
     actions: { insert() {}, replace() {}, remove() {} },
   });
   let detach = () => {};
@@ -222,7 +313,7 @@ test('public route edits follow current inputs and are revoked when their provid
   const registry = new PluginRegistry<WorkspacePluginApis>();
   const registration = registry.registration('routes', routes);
   const edits: string[] = [];
-  const input = { route: emptyRoutePlan(), routePreview: undefined, focusNonce: 0,
+  const input = { route: emptyRoutePlan(), routePreview: undefined, focusNonce: 0, onCruiseAltitudeChange() {},
     actions: { insert() {}, replace() {}, remove: (id: string) => edits.push(id) } };
   routes.input.set(input);
   registration.activate();

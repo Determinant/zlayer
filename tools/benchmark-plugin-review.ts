@@ -56,7 +56,7 @@ async function glide() {
     return { id, coordinate, elevationFt: 0, feature: { type: 'Feature' as const, id,
       geometry: { type: 'Point' as const, coordinates: coordinate }, properties: { faaId: id, kind: 'landing-facility' } } };
   });
-  const result = await planner.calculate({ id: 1, airports, altitude: 6500, ratio: 8,
+  const result = await planner.calculate({ id: 1, airports, altitude: 6500, ownshipAltitude: 6500, pointAltitude: 6500, ratio: 8,
     viewport: boundsViewport([-.35, -.3, .35, .3]), segments: [[project([-.3, 0]), project([.3, 0])]],
     ownship: [.03, 0], point: null, sources: [], sourceKey: 'probe', base: 'https://example.invalid', tileUrl: '' }, new AbortController().signal);
   const { areas, airports: features, ...common } = result;

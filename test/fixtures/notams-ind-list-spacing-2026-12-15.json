@@ -1,0 +1,109 @@
+{
+  "source": "https://zlayer.tedyin.com/api/notams/airports?faaId=IND",
+  "capturedAt": "2026-12-15T08:30:00.918Z",
+  "sourceSha256": "ff755b6bdb6e2c2e18224678c78a8bcce59aa07fd0c10d4a5c634fb165f0f63d",
+  "checkedAt": 1797323137032,
+  "issues": [
+    {
+      "id": "6063798474438346",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1797314108099,
+        "lastSeenAt": 1797314528163,
+        "kinds": [
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "IND"
+      ],
+      "icaoLocations": [
+        "KIND"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "6063798474438346",
+          "sourceId": "NMS_ID_6063798474438346",
+          "classification": "DOMESTIC",
+          "number": "115",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "IND"
+          ],
+          "icaoLocations": [
+            "KIND"
+          ],
+          "accountability": "IND",
+          "issuedAt": 1797313800000,
+          "updatedAt": 1797313800000,
+          "sourceUpdatedAt": "2026-12-15T05:50:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1797313680000,
+          "endsAt": 1797372000000,
+          "effectiveStart": "202612150548",
+          "effectiveEnd": "202612152200",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY C2, C7, C8, C9 CLSD",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IND 12/115 IND TWY C2, C7, C8, C9 CLSD 2612150548-2612152200"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A5277/26 NOTAMN Q) KZID/QMXLC////000/999/3943N08617W005 A) KIND B) 2612150548 C) 2612152200 E) TWY C2, C7, C8, C9 CLSD"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "1bbdbb3c6fd525a8895f8f7d8933844376c9076dff6de160fdb7c8e7d5582e81"
+        },
+        {
+          "id": "6063798474438346",
+          "sourceId": "NMS_ID_6063798474438346",
+          "classification": "DOMESTIC",
+          "number": "115",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "IND"
+          ],
+          "icaoLocations": [
+            "KIND"
+          ],
+          "accountability": "IND",
+          "issuedAt": 1797313680000,
+          "updatedAt": 1797313800000,
+          "sourceUpdatedAt": "2026-12-15T05:50:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1797313680000,
+          "endsAt": 1797372000000,
+          "effectiveStart": "202612150548",
+          "effectiveEnd": "202612152200",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "TWY C2,C7,C8,C9 CLSD",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!IND 12/115 IND TWY C2,C7,C8,C9 CLSD 2612150548-2612152200"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "615378ab617194c5085cb26effd906036d49e14e1c216e9fa016f22cbfc6d26e"
+        }
+      ]
+    }
+  ]
+}

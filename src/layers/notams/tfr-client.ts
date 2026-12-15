@@ -13,14 +13,23 @@ export function createTfrClient(dependencies: { now?: () => number; load?: (sign
   const load = dependencies.load ?? ((signal: AbortSignal) => requestJson('/api/notams/tfrs', isTfrSnapshot, 'TFRs', { signal, maxBytes: TFR_MAX_BYTES }));
   let refresh: OnDemandRefresh | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   const validTime = (snapshot: TfrSnapshot) => snapshot.checkedAt <= now() + 30_000 &&
-    snapshot.notices.every(n => n.detailCheckedAt === undefined || n.detailCheckedAt <= now() + 30_000);
+    snapshot.notices.every(n => n.detailCheckedAt === undefined || n.detailCheckedAt <= now() + 30_000) &&
+    (snapshot.issues ?? []).every(issue => !issue.validityConflict || issue.validityConflict.checkedAt <= now() + 30_000);
   function canReplace(snapshot: TfrSnapshot, previous: TfrSnapshot | null | undefined): boolean {
     if (!previous || !validTime(previous) || snapshot.checkedAt > previous.checkedAt) return true;
     if (snapshot.checkedAt < previous.checkedAt) return false;
     // Detail rechecks publish independently of index membership. An older tab or
     // delayed response at the same index time cannot replace newer XML evidence.
     const notices = new Map(snapshot.notices.map(notice => [notice.id, notice]));
-    return previous.notices.every(prior => {
+    const issues = new Map(snapshot.issues?.map(issue => [issue.id, issue]));
+    return (previous.issues ?? []).every(prior => {
+      if (!prior.validityConflict) return true;
+      const issue = issues.get(prior.id), notice = notices.get(prior.id);
+      // An unavailable result remains conservative; older conflicting evidence or
+      // an older confirmed notice cannot supersede a later source contradiction.
+      return issue ? !issue.validityConflict || issue.validityConflict.checkedAt >= prior.validityConflict.checkedAt
+        : notice && (notice.detailCheckedAt ?? -1) >= prior.validityConflict.checkedAt;
+    }) && previous.notices.every(prior => {
       const next = notices.get(prior.id);
       return next && (next.modifiedAt > prior.modifiedAt || next.modifiedAt === prior.modifiedAt &&
         (next.detailCheckedAt ?? -1) >= (prior.detailCheckedAt ?? -1));

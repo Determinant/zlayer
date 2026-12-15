@@ -1,13 +1,15 @@
-// Run from zlayers: node --import=tsx tools/verify-publisher-contracts.mjs [../faa-regs]
+// Run from the repository root: node --import=tsx tools/verify-publisher-contracts.mjs [../faa-downloader]
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { gunzipSync } from 'node:zlib';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { isNavigationManifest, isTerminalProceduresData, REQUIRED_NAVIGATION_PRODUCTS } from '@zlayer/contracts';
 import { terminalProceduresDocumentGuard } from '../src/core/data/references.ts';
 
-const root = resolve(process.argv[2] ?? '../faa-regs');
+const root = resolve(process.argv[2] ?? '../faa-downloader');
 const { buildTerminalBundle } = await import(pathToFileURL(resolve(root, 'lib/terminal-bundle.ts')));
 const { jsonArtifact } = await import(pathToFileURL(resolve(root, 'lib/publication.ts')));
 const topology = JSON.parse(await readFile(resolve(root, 'test/fixtures/terminal-procedures.json'), 'utf8'));
@@ -48,3 +50,24 @@ assert.ok(isProcedureCatalog({ ...charts, associations }));
 assert.equal(isProcedureCatalog({ ...charts, associations: { ...associations, records: associations.records.slice(1) } }), false);
 assert.equal(isProcedureCatalog({ ...charts, associations: { ...associations, sources: { ...associations.sources, chartXmlSha256: '0'.repeat(64) } } }), false);
 console.log('Publisher-to-consumer chart association contract checks passed.');
+
+const { buildAirspace } = await import(pathToFileURL(resolve(root, 'build-airspace.ts')));
+const { AIRSPACE_SOURCES } = await import(pathToFileURL(resolve(root, 'lib/airspace.ts')));
+const { isAirspaceManifest, isAirspaceDocument } = await import('@zlayer/contracts');
+const airspaceWork = await mkdtemp(resolve(tmpdir(), 'airspace-contract-'));
+try {
+  const sources = await Promise.all(AIRSPACE_SOURCES.map(async (source, i) => ({ id: source.id, url: source.url,
+    updatedAt: 1793274474770, features: JSON.parse(await readFile(resolve(root, `test/fixtures/airspace/${i ? 'sua' : 'class'}.json`), 'utf8')).features })));
+  const sourceFile = resolve(airspaceWork, 'source.json');
+  await writeFile(sourceFile, JSON.stringify({ schemaVersion: 1, checkedAt: '2026-12-14T00:00:00.000Z', sources }));
+  const manifest = await buildAirspace({ output: airspaceWork, sourceFile });
+  assert.ok(isAirspaceManifest(manifest));
+  for (const dataset of manifest.datasets) {
+    const bytes = await readFile(resolve(airspaceWork, 'charts/airspace', dataset.file));
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), dataset.sha256);
+    const raw = gunzipSync(bytes);
+    assert.equal(raw.length, dataset.uncompressedBytes);
+    assert.ok(isAirspaceDocument(JSON.parse(raw.toString()), dataset));
+  }
+  console.log('Publisher-to-consumer airspace contract checks passed.');
+} finally { await rm(airspaceWork, { recursive: true, force: true }); }

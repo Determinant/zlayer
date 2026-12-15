@@ -7,15 +7,16 @@ import { tsImport } from 'tsx/esm/api';
 import { isNativeManifest, type NativeManifest, type NativeFrame } from '../src/layers/weather-awc/grids/native-source';
 import { gridKey, gridCell } from '../src/layers/weather-awc/grids/format';
 import { inflatePacked, unpackGrid, readBand } from '../src/layers/weather-awc/grids/packed';
-import { GRID_BELOW_GROUND, isAwcAdvisorySnapshot } from '@zlayer/contracts';
+import { GRID_BELOW_GROUND, GRID_MISSING, isAwcAdvisorySnapshot } from '@zlayer/contracts';
 import { digest } from '../tools/info-server/upstream';
+import { windBlockGroups, windBlockGeometry, windBlockKey, windBlockPath, decodeWindBlock } from '../src/layers/weather-awc/grids/wind-blocks';
 
 // Query-bearing tsx module URLs must still select the TypeScript CPU worker
 // rather than a nonexistent built entry.
 const { fixtureWeather } = await tsImport(new URL('./fixtures/info-server.ts', import.meta.url).href, import.meta.url) as typeof import('./fixtures/info-server');
 
 const artifact = (manifest: NativeManifest, frame: NativeFrame) => {
-  const level = frame.pressureHpa ? `p${frame.pressureHpa}` : frame.altitudeFtMsl ?? 0;
+  const level = frame.heightAglM ? `agl${frame.heightAglM}` : frame.pressureHpa ? `p${frame.pressureHpa}` : frame.altitudeFtMsl ?? 0;
   return `/api/weather/grids/${manifest.product}/${manifest.runTime}-${(frame.validTime - manifest.runTime) / 3600000}-${level}-${digest(Buffer.from(gridKey(manifest, frame)))}.zwp.gz`;
 };
 function gate<T = void>() {
@@ -90,7 +91,7 @@ test('server shares forecast preparation, retains exact values and reuses saved 
     assert.deepEqual(bands.map(b => readBand(b)(cell)), altitude === 500 ? [GRID_BELOW_GROUND, GRID_BELOW_GROUND, GRID_BELOW_GROUND] : [70, 3, .25]);
   }
   const winds = await app.warmForecast('winds', manifest => manifest.frames.filter(frame =>
-    frame.validTime === manifest.runTime + 3600000 && [850, 500].includes(frame.pressureHpa!)));
+    frame.validTime === manifest.runTime + 3600000 && (frame.heightAglM === 10 || [850, 500].includes(frame.pressureHpa!))), true);
   assert.ok(isNativeManifest(winds));
   for (const pressure of [850, 500]) {
     const frame = winds.frames.find(frame => frame.validTime === winds.runTime + 3600000 && frame.pressureHpa === pressure)!;
@@ -99,6 +100,34 @@ test('server shares forecast preparation, retains exact values and reuses saved 
     assert.ok(Math.abs(readBand(bands[3]!)(cell) - 10) < .001);
     assert.ok(readBand(bands[0]!)(cell) > 0);
   }
+  const surface = winds.frames.find(frame => frame.heightAglM === 10 && frame.validTime === winds.runTime + 3600000)!;
+  const response = await fetch(origin + artifact(winds, surface)); assert.equal(response.status, 200);
+  const surfaceBands = unpackGrid(await inflatePacked(await response.arrayBuffer(), winds), winds);
+  const values = surfaceBands.map(band => readBand(band)(cell));
+  assert.equal(values[0], 4950, '1,500 m model terrain plus 10 m, quantized to 10 ft MSL');
+  const angle = Math.sin(38.5 * Math.PI / 180) * -2.5 * Math.PI / 180;
+  assert.ok(Math.abs(values[1]! - (2 * Math.cos(angle) - Math.sin(angle)) * 1.943844) < .1);
+  assert.ok(Math.abs(values[2]! - (-2 * Math.sin(angle) - Math.cos(angle)) * 1.943844) < .1);
+  assert.equal(values[3], GRID_MISSING, 'no temperature is invented at the wind anchor');
+  const group = windBlockGroups(winds).find(group => group.frames.some(frame => frame.validTime === surface.validTime && frame.pressureHpa === 850))!;
+  const identity = digest(Buffer.from(windBlockKey(winds, group)));
+  const blockPath = '/api/weather/grids/' + windBlockPath(winds, group, identity) + '/0.gz';
+  const readsBeforeBlock = rawReads, blockResponse = await fetch(origin + blockPath), blockBytes = await blockResponse.arrayBuffer();
+  assert.equal(blockResponse.status, 200);
+  assert.equal(blockResponse.headers.get('x-weather-artifact'), `${identity}/0`);
+  assert.equal(blockResponse.headers.get('x-weather-sha256'), digest(new Uint8Array(blockBytes)));
+  const decoded = await decodeWindBlock(blockBytes, windBlockGeometry(winds.grid, 0), winds.fields, group.frames.length, false);
+  assert.equal(decoded.levels.length, 4);
+  const head = await fetch(origin + blockPath, { method: 'HEAD' });
+  assert.equal(head.headers.get('content-length'), String(blockBytes.byteLength)); assert.equal((await head.arrayBuffer()).byteLength, 0);
+  for (const [suffix, init, status] of [
+    ['', { headers: { Range: 'bytes=0-1' } }, 400], ['?x=1', {}, 400],
+  ] as const) {
+    const invalid = await fetch(origin + blockPath + suffix, init); assert.equal(invalid.status, status); await invalid.arrayBuffer();
+  }
+  const absent = await fetch(origin + blockPath.replace('/0.gz', '/9999.gz'));
+  assert.equal(absent.status, 404); await absent.arrayBuffer();
+  assert.equal(rawReads, readsBeforeBlock, 'regional HTTP delivery cannot acquire or convert weather');
   await app.close();
   const before = rawReads;
   app = await fixtureWeather(directory, { onRaw: () => { rawReads++; } }); origin = await listen();
@@ -106,6 +135,9 @@ test('server shares forecast preparation, retains exact values and reuses saved 
   assert.equal(restored.status, 200); assert.equal(restored.headers.get('x-weather-cache'), 'HIT');
   assert.equal(digest(new Uint8Array(await restored.arrayBuffer())), digest(new Uint8Array(compressed!)));
   assert.equal(rawReads, before);
+  const restoredBlock = await fetch(origin + blockPath);
+  assert.equal(restoredBlock.status, 200); assert.deepEqual(await restoredBlock.arrayBuffer(), blockBytes);
+  assert.equal(rawReads, before, 'regional prepared bytes survive restart without acquiring sources');
 });
 
 test('forecast products prepare concurrently without publishing unfinished catalogs', { timeout: 20_000 }, async t => {

@@ -33,16 +33,16 @@ for (const name of ['METAR', 'TAF'] as const) test(`${name} activity follows sou
     properties: { id: 'KSFO', obsTime: now / 1000, rawOb: 'METAR KSFO TEST' } };
   const taf: TafReport = { icaoId: 'KSFO', issueTime: new Date(now - 3600000).toISOString(),
     validTimeFrom: now / 1000, validTimeTo: now / 1000 + 86400, rawTAF: 'TAF KSFO TEST', fcsts: [] };
-  let ownReads = 0, nearbyReads = 0;
+  let ownReads = 0;
   let checkedAt = now, update: (() => void) | undefined, status: ReportStatus | undefined;
   const report = name === 'METAR' ? metar : taf;
-  const client = { get: () => { ownReads++; return { report, checkedAt }; }, nearby: () => { nearbyReads++; return []; }, nearbyStatus: () => undefined,
-    refreshNearby: async () => {}, subscribe: (listener: () => void) => { update = listener; return () => { update = undefined; }; } };
+  const client = { get: () => { ownReads++; return { report, checkedAt }; }, subscribe: (listener: () => void) => { update = listener; return () => { update = undefined; }; } };
   const summarize = (entry: { checkedAt?: number } | undefined, time: number) => name === 'METAR'
     ? metarReportSummary({ ...entry, report: metar }, time) : tafReportSummary({ ...entry, report: taf }, time);
+  const stations = [{ stationId: 'KSFO', distanceNm: 0, direction: '' }];
   const render = () => hooks.render(() => StationWeather({
     feature: { type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] }, properties: { kind: 'landing-facility', icaoId: 'KSFO' } },
-    client, name, intervalMs: name === 'METAR' ? 60000 : 300000, refreshStation: async () => {}, summarize,
+    client, name, intervalMs: name === 'METAR' ? 60000 : 300000, stations, refreshStations: async () => {}, summarize,
     View: () => null, onStatus: (_name, next) => { status = next; },
   }));
   render(); t.mock.timers.tick(0); await new Promise(resolve => setImmediate(resolve)); render(); assert.equal(status, 'ready');
@@ -52,7 +52,6 @@ for (const name of ['METAR', 'TAF'] as const) test(`${name} activity follows sou
   checkedAt = Date.now(); update?.(); render(); assert.equal(status, 'ready');
   t.mock.timers.setTime(Date.now() - 30000); update?.(); render();
   assert.equal(status, 'cached', 'a check in the future is unverified after rollback');
-  assert.equal(nearbyReads, 0, 'a current local report needs no nearby cache scan');
   Object.assign(document, { visibilityState: 'hidden' }); document.dispatchEvent(new Event('visibilitychange'));
   const hiddenReads = ownReads;
   t.mock.timers.tick(60000);

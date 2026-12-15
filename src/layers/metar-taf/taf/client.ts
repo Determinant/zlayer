@@ -1,7 +1,7 @@
 import { pluginStorage } from '../storage';
-import { isTafReport, type PointGeometry, type TafReport } from '@zlayer/contracts';
+import { isTafReport, type TafReport } from '@zlayer/contracts';
 import { normalizeIdentifier } from '@zlayer/domain';
-import { NEARBY_STATION_RADIUS_NM, nearbyStationBoxes, nearbyStations, stationDistance } from '../nearby-stations';
+import { stationIdBatches } from '../station-requests';
 
 import { readJsonResponse, weatherCheckedAt } from '../../../core/data/request-json';
 import { SharedWeatherRequests } from '../shared-request';
@@ -11,12 +11,10 @@ export const TAF_REFRESH_MS = 5 * 60_000;
 const cacheSlot = pluginStorage.slot('tafs', 'zlayers.tafs.v1');
 const MAX_CACHED_STATIONS = 200;
 export type CachedTaf = { report?: TafReport; checkedAt?: number; missing?: boolean; error?: string };
-type NearbyCheck = { checkedAt?: number; error?: string };
 type Options = { fetch?: typeof fetch; storage?: Pick<Storage, 'getItem' | 'setItem'>; now?: () => number; timeoutMs?: number };
 
 export class TafClient {
   readonly #stations = new Map<string, CachedTaf>();
-  readonly #areas = new Map<string, NearbyCheck>();
   readonly #requests = new SharedWeatherRequests();
   #dirty = false;
   readonly #budget = new ReportBudget(TAF_CACHE_WEIGHT);
@@ -41,88 +39,38 @@ export class TafClient {
     return this.#stations.get(normalizeIdentifier(stationId) ?? '');
   }
 
-  nearby(point: PointGeometry['coordinates'], excludeStationId?: string) {
-    return nearbyStations(point, [...this.#stations.values()].flatMap(entry => entry.report ? [entry.report] : []),
-      (this.options.now ?? Date.now)()).filter(station => station.stationId !== excludeStationId);
-  }
-
-  nearbyStatus(point: PointGeometry['coordinates']): NearbyCheck | undefined {
-    return this.#areas.get(nearbyStationBoxes(point).join(';'));
-  }
-
-  async refreshNearby(point: PointGeometry['coordinates'], signal: AbortSignal): Promise<void> {
-    return this.#requests.run(JSON.stringify([this.endpoint.href, 'nearby', nearbyStationBoxes(point)]), signal,
-      sharedSignal => this.#refreshNearby(point, sharedSignal));
-  }
-
-  async #refreshNearby(point: PointGeometry['coordinates'], signal: AbortSignal): Promise<void> {
-    const boxes = nearbyStationBoxes(point);
-    if (!boxes.length) return;
+  async refresh(stationIds: string | readonly string[], signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
-    const key = boxes.join(';');
-    const previous = this.#areas.get(key);
     const now = (this.options.now ?? Date.now)();
-    if (previous?.checkedAt !== undefined && !previous.error && now >= previous.checkedAt && now - previous.checkedAt < TAF_REFRESH_MS) return;
-    try {
-      const reports = new Map<string, TafReport>();
-      let checkedAt = now;
-      for (const box of boxes) {
-        const url = new URL(this.endpoint);
-        url.searchParams.delete('ids');
-        url.searchParams.set('bbox', box);
-        url.searchParams.set('format', 'json');
-        const result = await this.#request(url, signal);
-        checkedAt = Math.min(checkedAt, result.checkedAt);
-        for (const report of result.reports) {
-          const id = normalizeIdentifier(report.icaoId);
-          if (!id || !/^[A-Z0-9]{4}$/.test(id) || stationDistance(point, report) > NEARBY_STATION_RADIUS_NM) continue;
-          const current = reports.get(id);
-          if (!current || newestFirst(report, current, (this.options.now ?? Date.now)()) < 0) reports.set(id, report);
-        }
-      }
-      signal.throwIfAborted();
-      // A successful empty result may mark old forecasts missing, but cannot erase them.
-      const ids = new Set([...reports.keys(), ...[...this.#stations.entries()]
-        .filter(([, entry]) => entry.report && stationDistance(point, entry.report) <= NEARBY_STATION_RADIUS_NM)
-        .map(([id]) => id)]);
-      this.#accept([...ids].map(id => [id, reports.get(id)]), checkedAt);
-      this.#areas.delete(key);
-      this.#areas.set(key, { checkedAt });
-      this.#save();
-    } catch (error) {
-      signal.throwIfAborted();
-      this.#areas.set(key, { ...previous, error: error instanceof Error ? error.message : 'Unable to load nearby TAFs' });
-    }
-    while (this.#areas.size > MAX_CACHED_STATIONS) this.#areas.delete(this.#areas.keys().next().value!);
-    this.#trim();
+    const ids = stationIdBatches(typeof stationIds === 'string' ? [stationIds] : stationIds).flat()
+      .filter(id => /^[A-Z0-9]{4}$/.test(id)).filter(id => {
+        const previous = this.get(id);
+        return previous?.checkedAt === undefined || !!previous.error || now < previous.checkedAt || now - previous.checkedAt >= TAF_REFRESH_MS;
+      }).sort();
+    await Promise.all(stationIdBatches(ids).map(batch => this.#requests.run(
+      JSON.stringify([this.endpoint.href, batch]), signal, sharedSignal => this.#refresh(batch, sharedSignal))));
   }
 
-  async refresh(stationId: string, signal: AbortSignal): Promise<void> {
-    const id = normalizeIdentifier(stationId);
-    if (!id || !/^[A-Z0-9]{4}$/.test(id)) return;
-    return this.#requests.run(JSON.stringify([this.endpoint.href, 'station', id]), signal,
-      sharedSignal => this.#refresh(id, sharedSignal));
-  }
-
-  async #refresh(stationId: string, signal: AbortSignal): Promise<void> {
-    const id = normalizeIdentifier(stationId);
-    if (!id || !/^[A-Z0-9]{4}$/.test(id)) return;
-    signal.throwIfAborted();
-    const previous = this.get(id);
-    const now = (this.options.now ?? Date.now)();
-    if (previous?.checkedAt !== undefined && !previous.error && now >= previous.checkedAt && now - previous.checkedAt < TAF_REFRESH_MS) return;
+  async #refresh(ids: string[], signal: AbortSignal): Promise<void> {
     const url = new URL(this.endpoint);
     url.searchParams.delete('bbox');
-    url.searchParams.set('ids', id);
+    url.searchParams.set('ids', ids.join(','));
     url.searchParams.set('format', 'json');
     try {
       const { reports, checkedAt } = await this.#request(url, signal);
-      const received = reports.filter(report => normalizeIdentifier(report.icaoId) === id).sort((a, b) => newestFirst(a, b, (this.options.now ?? Date.now)()))[0];
-      this.#accept([[id, received]], checkedAt);
+      const received = new Map<string, TafReport>();
+      const now = (this.options.now ?? Date.now)();
+      for (const report of reports) {
+        const id = normalizeIdentifier(report.icaoId);
+        if (!id || !ids.includes(id)) continue;
+        const previous = received.get(id);
+        if (!previous || newestFirst(report, previous, now) < 0) received.set(id, report);
+      }
+      this.#accept(ids.map(id => [id, received.get(id)]), checkedAt);
       this.#save();
     } catch (error) {
       signal.throwIfAborted();
-      this.#stations.set(id, { ...this.get(id), error: error instanceof Error ? error.message : 'Unable to load AWC TAFs' });
+      for (const id of ids) this.#stations.set(id, { ...this.get(id), error: error instanceof Error ? error.message : 'Unable to load AWC TAFs' });
       this.#trim();
     }
   }

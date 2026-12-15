@@ -4,7 +4,7 @@
 
 Glide is a planning overlay in `src/layers/glide/`. Its parachute-icon tab
 sits immediately above AWC Weather. The inputs are an editable glide ratio
-(3–20:1) and a 0–18,000 ft **MSL** start-altitude slider in 100 ft steps. The default
+(3–20:1) and a 0–18,000 ft **MSL** manual-point altitude slider in 100 ft steps. The default
 is 8:1 at 6,500 ft, with coverage initially off. These preferences persist in the
 plugin's version-2 `preferences` record. Stowing the panel keeps coverage active;
 unloading the plugin stops its workers and removes its map resources.
@@ -43,22 +43,21 @@ and landing maneuvers are not modeled.
 ## Coverage and point inspection
 
 - **Amber airport coverage** grows outward from eligible airports, representing
-  places from which a straight glide can reach a field. Airport origins must be
-  within **20 NM of the displayed route centerline**. Bringing an origin on
+  places from which a straight glide can reach a field at the local planning
+  altitude. Airport origins must be within **20 NM of the route centerline**. Bringing an origin on
   screen discovers its complete range, including terrain beyond the screen edge.
   Completed ranges remain cached as the camera moves; their merged coverage stays
   clipped to the route corridor. No displayed route means no airport
-  coverage. Curves, approach extensions, planning connections and displayed route
-  previews use the same core route geometry as Terrain.
+  coverage. Route-altitude mode follows the completed NavLog profile geometry;
+  GPS-altitude mode follows the displayed route, including previews.
 - **Teal solid ownship ring** grows outward from the current ownship position,
-  showing a straight glide from that point. It is independent of the route.
+  showing a straight glide from that point. With usable GPS height it needs no route.
   Ownship must be enabled, tracking a fresh fix with accuracy within 100 m, and
   visible when a new position is first calculated. Panning away retains a completed
   ring for the same planning origin. Drift under 25 m retains that origin;
   larger movement requests a new range. Stale/unavailable GPS or provider removal clears it;
-  a changed off-screen GPS position never inherits the previous position’s range. The ring follows live **position**, using the **selected planning MSL
-  altitude**; raw browser GPS altitude is not substituted. The altitude hint and
-  ownship status explain this distinction. No second GPS watch is acquired.
+  a changed off-screen GPS position never inherits the previous position’s range.
+  The ring uses the flight altitude described below. No second GPS watch is acquired.
 
 - **Teal dashed selected-point range** starts at a labeled **Glide from here** pin.
   Right-click or long-press anywhere on the map and choose **Show glide range**.
@@ -72,22 +71,87 @@ and landing maneuvers are not modeled.
 Airport regions use a 32% amber fill; ownship and selected-point regions use 24%
 teal fills. Dark outline casings keep boundaries legible where the regions overlap.
 Solid versus dashed outlines and the point label distinguish live position from
-manual planning. All ranges use the same ratio, slider altitude and 200 ft terrain buffer.
-Their outlines also include a 0.1 NM horizontal inset and inward-only smoothing.
+manual planning. All ranges use the same ratio and 200 ft terrain buffer.
+Their outlines also include a 0.1 NM horizontal inset. Constant-height ranges
+use inward-only smoothing; variable-height airport regions retain cell boundaries
+and disconnected reachable areas.
 Airport coverage additionally reserves 500 ft above field elevation on arrival.
 The camera clips drawing, not the calculated footprint. Complete origin-centered
 work windows allow cached airport, ownship and selected-point ranges to survive
 pan, zoom and rotation unchanged. Unvisited off-screen origins are not eagerly
-calculated. A route edit reselects cached airport origins and clips their complete
-footprints to the new corridor; it does not invalidate ownship or selected-point
-ranges. Changed glide/data inputs invalidate the ranges that depend on them.
+calculated. A route edit updates airport reachability and any route-derived ownship
+height while retaining terrain preparations. In GPS mode it reselects cached
+airport origins and clips their footprints to the new corridor. Selected-point
+ranges remain independent. Changed inputs invalidate only dependent ranges.
+
+### Altitude ownership
+
+The **Manual point altitude** slider applies only to **Show glide range** and a
+manually selected landing area's reverse arrival range. It remains usable without
+Routes or Ownship, and provider changes never overwrite this saved preference.
+
+Airport coverage and the ownship ring use **fresh GPS altitude first**, otherwise
+the **solved NavLog flight profile**. The panel names the source and shows its MSL
+height or profile range. Route mode uses the altitude at the nearest route position,
+including climbs, descents, leg overrides and crossing constraints. At overlapping
+passes the lower height wins; unresolved and estimated portions remain unshaded.
+A fresh position without usable height can use the profile locally within 20 NM
+of the route. Without either height, flight coverage clears and manual point
+planning remains available. Airport coverage also needs a route, and the ownship
+ring also needs a fresh position.
+
+Routes publishes its completed `flightProfile` through core's optional plugin
+bridge. Glide consumes the same wind-adjusted solution used by the table and
+graph; it does not solve another flight profile or request weather. Geometry is
+split at vertices and altitude breakpoints, then indexed in a bounding-box tree.
+Height interpolation uses the domain's shared ISA performance-height function.
+Profile gaps are retained in the index so nearby solved sections cannot fill them.
+
+For reverse airport coverage, each cached polar terrain sector supplies the
+minimum departure height needed at distance `d`:
+`U(d)/ratio + max(field + 500 ft, terrain(s) + 200 ft − U(s)/ratio)` for `s ≤ d`.
+`U` accumulates conservative physical distances over each radial interval.
+The worker compares that requirement with a lower bound on route altitude over
+each complete output cell, including the 0.1 NM inset. It evaluates every cell:
+a farther, higher route section can be reachable after an intervening lower
+section fails. Contours preserve these islands and holes. The work stays at the
+existing bounded terrain resolution; constant-height profiles keep the faster
+polar-boundary calculation. Profile edits reuse terrain and polar preparations.
+Variable-height coverage is keyed by the full numerical profile. Constant-height
+footprints survive route geometry edits and are clipped to the current corridor,
+including previously visited origins that are now off screen.
+
+[Browser GPS height](https://www.w3.org/TR/geolocation/#altitude-attribute) is in
+meters above the WGS84 ellipsoid. Glide converts it to EGM96 MSL feet with
+`egm96-universal`'s 15-minute grid and bilinear interpolation. The pinned package
+is lazy-loaded only when enabled coverage first receives usable GPS height;
+its separate application chunk is cached with the PWA shell for offline use.
+The [redistribution notice](../../../public/licenses/geoid.txt) covers the converter
+and its base64 decoder.
+No remote height service or second geolocation watch is involved. GPS height
+requires reported vertical accuracy at most 100 m and a converted height within
+−2,000–60,000 ft; absent, stale, inaccurate or invalid heights use the route profile.
+If the conversion chunk cannot load, route/manual planning remains available.
+Browsers can retain a failed module import for the page's lifetime; reload after
+reconnecting to retry GPS height conversion. GPS heights are estimates, not
+barometric altimeter readings.
+
+Manual altitude edits invalidate only the selected point; flight altitude edits
+invalidate only airport and ownship footprints. Both reuse resident terrain
+profiles. Live GPS height changes coalesce with position updates and reject late
+results from an obsolete altitude. A 25 ft deadband measured from the last accepted
+GPS planning height limits stationary jitter; route and manual edits have no such
+tolerance. Route-derived ownship height follows the same accepted position as
+the ring, so sub-25 m position drift cannot trigger redraws through height changes.
+The panel continues to show the current GPS height.
 
 Glide and Ownship are independently registered plugins. Glide uses core's scoped
 `bridge.watch('ownship')` connection to observe the read-only `OwnshipApi.position`
-store, and similarly observes Routes' displayed plans. Neither is an activation
-prerequisite: losing Ownship clears only its ring, and losing Routes clears
-airport coverage and route density shading. Ownship/selected-range landing detail and selected-point planning need
-neither provider. Disabling Glide releases its subscriptions without changing
+store, and observes Routes' completed flight profile and displayed plans. Neither is an activation
+prerequisite: losing Ownship clears its ring and restores the route profile for airport
+coverage; losing Routes clears airport coverage and route density shading while
+usable GPS height continues to support the ownship ring. Losing both leaves manual
+point planning and its landing detail available. Disabling Glide releases its subscriptions without changing
 Ownship or acquiring/releasing a GPS
 lease. See the [inter-plugin bridge contract](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
 
@@ -535,8 +599,14 @@ Range changes preserve route shading; route changes preserve independent
 range polygons. Manual camera motion/hiding cancels obsolete work, while GPS-follow
 camera movement preserves active preparation. Nonempty range updates also let
 in-flight file acquisition finish, coalescing a query for the latest range without
-restarting the admission timer. Old detail clears immediately and replies for an
-older range cannot publish. Before admitting more discovery, a range change runs
+restarting the admission timer. Nearby ownship changes retain the last completed
+vector or raster detail until its replacement arrives, using the same combined
+position/altitude bound as the ring below. The bound is measured from displayed
+detail, so repeated fixes cannot keep an obsolete region indefinitely. Unknown
+terrain in the new range, manual-point edits, larger changes, GPS loss, source
+replacement and disable clear affected detail immediately. Inspection waits for
+the current range's accepted detail; replies for an older range cannot publish.
+Before admitting more discovery, a range change runs
 a presentation pass that clips retained vector records or raster pixels to the
 latest range without reading manifests, indexes or candidate files. If discovery
 was already running, it finishes acquiring reusable data first, then this pass
@@ -685,8 +755,10 @@ obstructing or unknown terrain. The algorithms share a terrain profile but apply
 the two directions separately. The return formula permits arriving above the
 reserve, which is necessary to represent glides over intervening ridges. It does
 not force every flight onto a cone anchored at field elevation. Both feasibility
-requirements increase with distance along a bearing, so stopping at the first
-failed interval and using a star-shaped footprint is valid for this model.
+requirements increase with distance along a bearing, so for a constant starting
+altitude, stopping at the first failed interval gives a valid star-shaped footprint.
+Route altitude varies with position, so that mode instead checks every cell as
+described under [Altitude ownership](#altitude-ownership).
 
 The worker prepares **360 one-degree sectors** from entire terrain cell
 footprints, including terrain between sector edges. Angular limits come from the
@@ -769,8 +841,8 @@ the result; a smoother line is not a higher-precision or guaranteed-clearance cl
 
 The range worker calculates one request at a time. `GlidePlanner` discovers new
 origins from the visible map, then asks `GlideCalculator` to prepare their complete
-ranges in camera-independent geographic windows. Each calculator owns exactly one
-origin grid and profile; only the planner owns discovery, completed geometry and
+ranges in camera-independent geographic windows. Each calculator owns one terrain
+grid and the latest origin's polar profile; only the planner owns discovery, completed geometry and
 LRU eviction. Range demand is rounded up to
 4 NM buckets with sampling padding. Each calculation still masks terrain work to
 its glide disk; it does not prepare the entire route or arbitrary off-screen areas.
@@ -779,9 +851,10 @@ Terrain reader coalesces and caches source acquisition across origins.
 
 Completed airport footprints occupy a separate LRU of **512 airports / 8 MiB of
 estimated serialized geometry and metadata**, whichever limit is reached first.
-Visiting a new field adds its complete, unclipped footprint to the cache; the
-current route selects eligible cached fields and clips their coverage to the
-corridor. Touching/overlapping coverage has one perimeter. Revisiting an origin
+Visiting a new field adds its complete footprint to the cache. GPS-mode footprints
+are clipped to the current route corridor at publication; variable-profile cells
+already prove corridor membership during evaluation. Touching/overlapping coverage
+has one perimeter. Revisiting an origin
 touches its LRU entry and performs no terrain or profile work. Zoom, rotation and
 panning reuse the same geometry; a smaller or empty camera view never replaces it
 with a truncated range. Oldest
@@ -791,12 +864,22 @@ selected-point results have their own slots, keyed by position, altitude and rat
 Prepared numeric DEM/profile buffers have an independent **32 MiB LRU**. Evicting
 those buffers keeps the completed footprint. Slider changes within a resident
 origin window scan cached profiles; altitude decreases reuse larger windows.
-Larger demand expands the window and rebuilds only that origin. Route changes
-reselect and reclip visited airports, including off-screen origins, without terrain
-work. Removing a route hides airport coverage but retains bounded footprints for
-later route edits. Altitude, ratio or navigation-source changes clear affected
-airport geometry. Terrain-source changes invalidate all terrain-derived results.
+Larger demand expands the window and rebuilds only that origin. In GPS mode,
+route changes reselect and reclip visited airports, including off-screen origins,
+without terrain work; removing the route retains those bounded footprints for
+later edits. Constant-height route profiles also retain footprints when only the
+route geometry changes. Variable-height profile changes invalidate airport geometry
+but retain terrain preparations. Altitude, ratio or navigation-source changes also
+clear affected airport geometry. Terrain-source changes invalidate all terrain-derived results.
 No coverage is saved to disk.
+
+Ownship keeps one resident calculator while moving inside its padded work window.
+Only newly exposed cells are read into that grid; every accepted position still
+rebuilds polar geometry at its exact location. Reaching the window margin or
+increasing range beyond its capacity relocates/expands the window. Reuse changes
+neither terrain resolution nor maximum-height/unknown-cell semantics. It avoids
+allocating and copying an entire grid at each GPS fix without reusing a terrain
+profile centered on an old position. The same 32 MiB budget owns this window.
 
 Ownship demand uses a **25 m displacement deadband**, measured from the last
 accepted planning origin, so timestamp-only updates and small GPS drift do not
@@ -805,10 +888,17 @@ The aircraft marker still uses the exact GPS fix.
 Origin changes coalesce at 250 ms without canceling airport preparation. During
 nearby movement, keep the completed ring at its calculated geographic origin until
 the new result replaces it, without an intervening empty source upload. Retention
-is limited to **0.1 NM from the published origin** and requires the new origin to be
-on screen; larger jumps and changed off-screen origins clear it immediately.
-Nearby late results may replace the retained ring while the newest origin queues;
-status remains loading until the result matches the accepted origin. The retained
+is limited to **0.1 NM of combined position and altitude change** from the published
+result: displacement in meters plus `abs(height change in ft) × 0.3048 × glide ratio`.
+The new origin must be on screen; larger jumps and changed off-screen origins
+clear it immediately. Small live height changes therefore replace the previous
+geometry without an intervening empty source, while manual/profile edits still
+invalidate the affected altitude result. GPS-mode airport coverage similarly
+retains its completed union through height changes within that range bound.
+Nearby late results may replace the retained ring while the newest origin queues.
+The status continues to describe retained completed geometry during a nearby
+refresh; it shows loading when no usable geometry remains. Equal status snapshots
+do not notify React again. The retained
 fallback ends when a completed request for the current origin returns `null`,
 including when zoom prevents discovery: both the ring and its landing-detail mask
 are cleared. A late null reply for an older origin cannot clear a newer range.
@@ -860,9 +950,9 @@ into view still acquires terrain. GPS loss clears both geometry and status
 immediately; a pending result cannot restore either.
 
 Performance and terrain changes clear obsolete ranges; navigation-source changes
-clear only airport coverage. Route edits debounce 180 ms and replace the airport
-union when its current result is ready, with the preceding union labeled as
-loading in the meantime. Route removal clears that union immediately. Unchanged
+clear only airport coverage. Route edits debounce 180 ms. GPS-mode geometry edits
+retain the preceding union while loading; route-profile edits clear altitude-dependent
+coverage immediately. Route removal also clears the union immediately. Unchanged
 ownship and selected-point geometry remains published throughout route edits,
 including at overview zoom. Forward status distinguishes a retained calculated
 range from an uncalculated origin that needs zooming in. Manual camera movement and
@@ -923,7 +1013,11 @@ the original upload settles, acknowledgment of the newest render key and teardow
 with an upload still pending, independently valid heat during range changes,
 canceled refreshes, failure cooldown and camera-idle recovery.
 `test/glide-map.test.ts` covers ownship source recovery with unresolved uploads,
-adapter remount and deferred range admission without repeated idle work.
+adapter remount and deferred range admission without repeated idle work, independent
+manual/flight updates, obsolete altitude replies and coherent position/height deadbands.
+Live movement and height cases reject empty replacement uploads and bound retention
+from the displayed result. Landing-map cases exercise the same rule for both vectors
+and raster images, including unknown terrain, delayed replies and GPS loss.
 `test/glide-landing-display.test.ts` checks heat publication before slow detail
 and non-overlapping cached overview selection; `test/glide-packages.test.ts`
 compares overview pixels after warming one versus multiple published resolutions.
@@ -939,6 +1033,16 @@ mosaic alignment.
 revisits, cumulative polygon union, off-screen route reclipping, overview discovery
 limits, settings/source invalidation, forward origin identity, independent memory
 budgets, unknown terrain and cancellation.
+
+`test/glide-route-profile.test.ts` compares spatial lookup against NavLog's solved
+climbs, descents and manual constraints; checks whole-cell height bounds, overlaps,
+gaps and date-line crossings; and exercises disconnected reachable islands and
+intervening ridges. An independent flat-ground glide equation checks every drawn
+boundary. Profile edits with unchanged maximum altitude must change coverage while
+reusing terrain and polar preparations; repeated requests do no calculation work.
+The provider browser cases exercise this profile change at phone and desktop
+widths while preserving manual-point ranges. The Routes browser fixture also
+checks publication with NavLog and its graph closed.
 
 `test/glide-animation.test.ts` checks intermediate motion, containment within the
 new terrain footprint, immediate ridge cutbacks, incomplete/world-split bypasses,
@@ -1030,6 +1134,15 @@ For repeatable CPU diagnostics, run `node --import=tsx tools/benchmark-glide.ts`
 The synthetic workload has 12 nearby airports, ownship and a selected point, a
 0.8 NM straight valley, 6,500 ft / 8:1 inputs, and four camera changes. Five runs
 use fresh planners and shared immutable decoded tiles; the first is warm-up.
+The moving-origin comparison adds 30 fixes, each displaced by 0.0005° longitude
+and descending 10 ft. It compares the retained work window with a one-byte resident
+budget that discards grids after each calculation while leaving pooled source tiles
+warm. Both rebuild all 30 polar profiles. The December 15, 2026 desktop run copied
+694 terrain cells versus 415,734 and took median totals of 131 ms versus 155 ms.
+Network, renderer/GPU work and phone battery consumption are outside that diagnostic.
+The moving-grid regression separately compares every footprint with fresh calculations
+on the same window, including a ridge and unknown terrain; no approximation is
+introduced by reusing cells.
 On the 2026-10-01 desktop review, the complete-origin implementation before shared
 pooling/distance fixes took a median 223.5 ms cold versus 86.9 ms after; origin-mosaic
 cell copies fell from 1,697,890 to 130,482, with the same 129,120 profile cells.

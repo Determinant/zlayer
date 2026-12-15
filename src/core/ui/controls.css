@@ -37,6 +37,10 @@
 .ui-input--compact {
   min-height: max(32px, var(--touch-target)); padding: 5px 8px; font-size: var(--input-font-size);
 }
+/* Dense tools can opt out of the touch height while keeping readable entry text. */
+.ui-input--slim {
+  min-height: var(--ui-control-height-compact); padding: 3px 6px; font-size: var(--input-font-size);
+}
 /* WebKit's native selected-value painting can extend beyond a narrow control
  * with enlarged text spacing. Keep that ink inside the field, not its scroller. */
 select.ui-input { contain: paint; }

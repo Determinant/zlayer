@@ -18,7 +18,7 @@ test('Glide omits only an acknowledged airport plan from the current planner gen
     return code ? { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(code) } : next(specifier, context);
   } });
   try { await import('../src/layers/glide/glide.worker'); } finally { hook.deregister(); }
-  const request: GlideRequest = { id: 1, airports: [], altitude: 6500, ratio: 8, viewport: [], segments: [],
+  const request: GlideRequest = { id: 1, airports: [], altitude: 6500, ownshipAltitude: 6500, pointAltitude: 6500, ratio: 8, viewport: [], segments: [],
     ownship: null, sources: [], sourceKey: 'first', base: 'https://example.test', tileUrl: '' };
   const worker = fixture.worker!;
   const initial = await worker.calculate(request); assert.ok(initial.plan);

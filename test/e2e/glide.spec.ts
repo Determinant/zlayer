@@ -113,6 +113,83 @@ test('airport coverage switches independently, preserves ownship, rejects late r
   await expect(page.getByTestId('errors')).toBeEmpty();
 });
 
+for (const width of [393, 1280]) test(`flight altitude follows optional providers while manual points stay independent at ${width}px`, async ({ page, context }) => {
+  await page.setViewportSize({ width, height: 800 });
+  await airports(context);
+  await page.goto('/test/browser/glide.html');
+  await page.waitForFunction(() => !!window.glideAudit);
+  await page.evaluate(() => { window.glideAudit.cruise(9500); window.glideAudit.ownship([-119.78, 34.43]); });
+  await page.getByRole('switch', { name: 'Show airport coverage' }).click();
+  await page.getByRole('switch', { name: 'Show glide coverage' }).click();
+  const source = page.getByLabel('Flight glide altitude'), slider = page.getByRole('slider', { name: 'Manual point altitude' });
+  await expect(source).toHaveText('Route profile · 9,500 ft MSL');
+  await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
+  const data = (id: string) => page.evaluate(async id =>
+    await window.glideAudit.map.getSource<GeoJSONSource>(id)!.getData() as GeoJSON.FeatureCollection, id);
+  const ship = await data('glide-ownship-area'), airport = await data('glide-areas');
+  await page.getByRole('button', { name: 'Hide Glide Planner toolbox', exact: true }).click();
+  await page.mouse.click(width / 2, 400, { button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
+  await slider.fill('8500');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
+  expect(await data('glide-ownship-area')).toEqual(ship);
+  expect(await data('glide-areas')).toEqual(airport);
+  const manual = await data('glide-point-area');
+  expect(manual.features).toHaveLength(1);
+  // Change the climb while retaining the same 9,500 ft maximum. Both the
+  // airport cells and the local route-backed ownship ring must follow it.
+  await page.evaluate(() => window.glideAudit.profile([
+    { distanceNm: 0, altitudeFt: 1000 }, { distanceNm: 30, altitudeFt: 9500 }, { distanceNm: 100, altitudeFt: 9500 },
+  ]));
+  await expect(source).toHaveText('Route profile · 1,000–9,500 ft MSL');
+  await expect(page.getByTestId('glide-state')).toHaveAttribute('data-state', 'ready');
+  await expect.poll(async () => JSON.stringify(await data('glide-areas'))).not.toBe(JSON.stringify(airport));
+  await expect.poll(async () => JSON.stringify(await data('glide-ownship-area'))).not.toBe(JSON.stringify(ship));
+  expect((await data('glide-areas')).features).toHaveLength(1);
+  expect(await data('glide-point-area')).toEqual(manual);
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'tracking', 1800));
+  await expect(source).toHaveText('GPS altitude · 6,021 ft MSL');
+  await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
+  expect(await data('glide-point-area')).toEqual(manual);
+  await page.evaluate(() => window.glideAudit.provider('routes', false));
+  await expect.poll(async () => (await data('glide-areas')).features.length).toBe(0);
+  await expect(source).toContainText('GPS altitude');
+  expect((await data('glide-ownship-area')).features).toHaveLength(1);
+  await page.evaluate(() => window.glideAudit.provider('ownship', false));
+  await expect(source).toContainText('No flight altitude');
+  await expect.poll(async () => (await data('glide-ownship-area')).features.length).toBe(0);
+  expect(await data('glide-point-area')).toEqual(manual);
+  await expect(slider).toBeEnabled(); await expect(slider).toHaveValue('8500');
+  await page.evaluate(() => window.glideAudit.provider('routes', true));
+  await expect(source).toHaveText('Route profile · 1,000–9,500 ft MSL');
+  await page.evaluate(() => window.glideAudit.provider('ownship', true));
+  await expect(source).toContainText('GPS altitude');
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'stale', 1800));
+  await expect(source).toHaveText('Route profile · 1,000–9,500 ft MSL');
+  expect(await data('glide-point-area')).toEqual(manual);
+  await expect(page.getByTestId('errors')).toBeEmpty();
+});
+
+test('a failed GPS height chunk preserves route planning and recovers after reconnecting and reloading', async ({ page, context }) => {
+  await airports(context);
+  let attempts = 0;
+  await context.route('**/egm96-universal*.js', route => ++attempts === 1 ? route.abort('internetdisconnected') : route.continue());
+  await page.goto('/test/browser/glide.html');
+  await page.waitForFunction(() => !!window.glideAudit);
+  await page.getByRole('switch', { name: 'Show glide coverage' }).click();
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'tracking', 1800));
+  await expect.poll(() => attempts).toBe(1);
+  await expect(page.getByLabel('Flight glide altitude')).toHaveText('Route profile · 5,500 ft MSL');
+  await context.setOffline(true);
+  await context.setOffline(false);
+  await page.reload();
+  await page.waitForFunction(() => !!window.glideAudit);
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'tracking', 1800));
+  await expect(page.getByLabel('Flight glide altitude')).toHaveText('GPS altitude · 6,021 ft MSL');
+  expect(attempts).toBe(2);
+  await expect(page.getByTestId('errors')).toBeEmpty();
+});
+
 test('reverse airport coverage merges, grows, clears on disable and survives map remounts', async ({ page, context }, testInfo) => {
   await airports(context);
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
@@ -132,7 +209,9 @@ test('reverse airport coverage merges, grows, clears on disable and survives map
   });
   const first = await inspect();
   expect(first.polygons).toBe(1); expect(first.rings).toEqual([1]); expect(first.airportCount).toBe(2);
-  await panel.getByRole('slider', { name: 'Glide start altitude' }).fill('9500');
+  await panel.getByRole('slider', { name: 'Manual point altitude' }).fill('9500');
+  expect(await inspect(), 'the manual altitude does not change route airport coverage').toEqual(first);
+  await page.evaluate(() => window.glideAudit.cruise(9500));
   await expect(page.getByTestId('glide-state')).toHaveAttribute('data-state', 'ready');
   await expect.poll(async () => (await inspect()).width).toBeGreaterThan(first.width * 1.25);
   await expect.poll(() => page.evaluate(() => window.glideAudit.map.queryRenderedFeatures({ layers: ['glide-outline'] }).length)).toBeGreaterThan(0);
@@ -200,17 +279,17 @@ routedAppTest('app puts Glide above Weather and preserves its controls on a narr
   const panel = page.getByRole('region', { name: 'Glide Planner', exact: true });
   await panel.getByRole('spinbutton', { name: 'Glide ratio' }).fill('9.5');
   await panel.getByRole('spinbutton', { name: 'Glide ratio' }).press('Enter');
-  await panel.getByRole('slider', { name: 'Glide start altitude' }).fill('8500');
+  await panel.getByRole('slider', { name: 'Manual point altitude' }).fill('8500');
   await panel.getByRole('switch', { name: 'Show airport coverage' }).click();
   await panel.getByRole('switch', { name: 'Show glide coverage' }).click();
-  await expect(panel.getByRole('status', { name: 'Glide coverage status' })).toHaveText('2 airports within planning range');
+  await expect(panel.getByRole('status', { name: 'Glide coverage status' })).toHaveText('Airport coverage needs a calculated route profile or GPS altitude');
   const bounds = await panel.boundingBox();
   expect(bounds!.x).toBeGreaterThanOrEqual(0); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: testInfo.outputPath('glide-phone.png') });
   await page.reload();
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
   await expect(panel.getByRole('spinbutton', { name: 'Glide ratio' })).toHaveValue('9.5');
-  await expect(panel.getByRole('slider', { name: 'Glide start altitude' })).toHaveValue('8500');
+  await expect(panel.getByRole('slider', { name: 'Manual point altitude' })).toHaveValue('8500');
   await expect(panel.getByRole('switch', { name: 'Show airport coverage' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel.getByRole('switch', { name: 'Show glide coverage' })).toHaveAttribute('aria-checked', 'true');
 });
@@ -246,8 +325,7 @@ test('obsolete terrain reads cannot revive disabled coverage and only one glide 
     const toggle = page.getByRole('switch', { name: 'Show glide coverage' });
     await toggle.click();
     await expect.poll(() => requests).toBeGreaterThan(0);
-    await page.getByRole('slider', { name: 'Glide start altitude' }).fill('9000');
-    await page.getByRole('slider', { name: 'Glide start altitude' }).fill('7500');
+    await page.evaluate(() => { window.glideAudit.cruise(9000); window.glideAudit.cruise(7500); });
     await expect(page.locator('html')).toHaveAttribute('data-glide-workers', '1');
     await toggle.click();
     await expect(page.locator('html')).toHaveAttribute('data-glide-workers', '0');
@@ -284,7 +362,7 @@ test('ownship ring stays distinct, reuses airport geometry, and responds to rout
     window.glideAudit.ownship([-119.78, 34.48]);
   });
   await expect.poll(() => count('glide-ownship')).toBe(1);
-  await expect(page.getByLabel('Ownship glide status')).toContainText('live position, planning altitude');
+  await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
   await page.evaluate(() => window.glideAudit.ownship([-119.77, 34.48]));
   await expect.poll(() => count('glide-ownship')).toBe(1);
   await expect(page.locator('html')).toHaveAttribute('data-airport-publishes', '0');
@@ -298,14 +376,16 @@ test('ownship ring stays distinct, reuses airport geometry, and responds to rout
   await page.evaluate(() => window.glideAudit.route(null));
   await expect(page.getByRole('status', { name: 'Glide coverage status' })).toContainText('Add a route');
   expect(await count('glide-areas')).toBe(0);
-  expect(await count('glide-ownship')).toBe(1);
+  await expect.poll(() => count('glide-ownship')).toBe(0);
+  await page.evaluate(() => window.glideAudit.ownship([-119.77, 34.48], 'tracking', 1800));
+  await expect.poll(() => count('glide-ownship')).toBe(1);
   await page.evaluate(() => window.glideAudit.ownship([-119.77, 34.48], 'stale'));
   await expect.poll(() => count('glide-ownship')).toBe(0);
   await expect(page.getByLabel('Ownship glide status')).toContainText('fresh GPS');
-  await page.evaluate(() => window.glideAudit.ownship([-100, 34]));
+  await page.evaluate(() => window.glideAudit.ownship([-100, 34], 'tracking', 1800));
   await expect(page.getByLabel('Ownship glide status')).toContainText('outside');
   expect(await count('glide-ownship')).toBe(0);
-  await page.evaluate(() => window.glideAudit.ownship([-119.77, 34.48]));
+  await page.evaluate(() => window.glideAudit.ownship([-119.77, 34.48], 'tracking', 1800));
   await expect.poll(() => count('glide-ownship')).toBe(1);
   await page.evaluate(() => window.glideAudit.provider('ownship', false));
   await expect.poll(() => count('glide-ownship')).toBe(0);
@@ -357,10 +437,11 @@ test('route-only edits replace airport coverage without blanking independent ran
   await page.goto('/test/browser/glide.html');
   await page.getByRole('switch', { name: 'Show airport coverage' }).click();
   await page.waitForFunction(() => !!window.glideAudit);
-  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43]));
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'tracking', 1800));
   await page.mouse.click(640, 450, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
   const status = page.getByTestId('glide-state'), html = page.locator('html');
+  await expect(page.getByLabel('Flight glide altitude')).toContainText('GPS altitude');
   await expect(status).toHaveAttribute('data-state', 'ready');
   const ids = ['glide-areas', 'glide-ownship', 'glide-ownship-area', 'glide-point-range', 'glide-point-area', 'glide-point'];
   const snapshot = () => page.evaluate(async ids => Promise.all(ids.map(id => window.glideAudit.map.getSource<GeoJSONSource>(id)!.getData())), ids);
@@ -400,10 +481,11 @@ test('route-only edits replace airport coverage without blanking independent ran
   const writes = await page.evaluate(() => JSON.parse(document.documentElement.dataset.glideRouteWrites!) as [string, number][]);
   expect(writes).toEqual([['glide-areas', 1], ['glide-areas', 1]]);
   await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
-  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
   // A real performance change still invalidates all ranges. At overview zoom,
   // the status must not describe an uncalculated new range as ready.
-  await page.getByRole('slider', { name: 'Glide start altitude' }).fill('6000');
+  await page.getByRole('spinbutton', { name: 'Glide ratio' }).fill('9');
+  await page.getByRole('spinbutton', { name: 'Glide ratio' }).press('Enter');
   await expect(page.getByLabel('Ownship glide status')).toHaveText('Zoom in to calculate ownship range');
   await expect(page.getByLabel('Selected point glide status')).toHaveText('Zoom in to calculate point range');
   expect((await snapshot()).map(data => (data as GeoJSON.FeatureCollection).features.length)).toEqual([0, 0, 0, 0, 0, 1]);
@@ -427,7 +509,7 @@ test('removing a route releases obsolete airport loading so a selected point can
     await page.evaluate(() => window.glideAudit.route(null));
     await page.mouse.click(640, 450, { button: 'right' });
     await page.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
-    await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+    await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
     const snapshot = () => page.evaluate(async () => Promise.all(['glide-areas', 'glide-point-area'].map(async id =>
       (await window.glideAudit.map.getSource<GeoJSONSource>(id)!.getData() as GeoJSON.FeatureCollection).features.length)));
     expect(await snapshot()).toEqual([0, 1]);
@@ -487,7 +569,7 @@ test('panning retains completed ranges without republishing and rejects delayed 
   await page.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
   const status = page.getByTestId('glide-state'), html = page.locator('html');
   await expect(status).toHaveAttribute('data-state', 'ready');
-  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
   const ids = ['glide-areas', 'glide-airports', 'glide-ownship', 'glide-ownship-area', 'glide-point-range', 'glide-point-area', 'glide-point'];
   const snapshot = () => page.evaluate(async ids => Promise.all(ids.map(async id =>
     await window.glideAudit.map.getSource<GeoJSONSource>(id)!.getData() as GeoJSON.FeatureCollection)), ids);
@@ -612,7 +694,7 @@ test('zoom and route exploration retain cached airports and extend coverage only
   await page.evaluate(() => window.glideAudit.map.jumpTo({ center: [-119.78, 34.43], zoom: 12 }));
   await expect(status).toHaveAttribute('data-state', 'ready');
   expect(await snapshot()).toEqual(extended); expect(terrainRequests).toBe(afterExploring);
-  await page.getByRole('slider', { name: 'Glide start altitude' }).fill('4000');
+  await page.evaluate(() => window.glideAudit.cruise(4000));
   await expect.poll(async () => (await snapshot()).airports).toBe(1);
   await expect(status).toHaveAttribute('data-state', 'ready');
   expect((await snapshot()).areas).not.toEqual(extended.areas);
@@ -677,11 +759,11 @@ test('a mountain valley produces long smooth lobes for airport, ownship and sele
   await page.goto('/test/browser/glide.html');
   await page.getByRole('switch', { name: 'Show airport coverage' }).click();
   await page.waitForFunction(() => !!window.glideAudit);
-  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43]));
+  await page.evaluate(() => { window.glideAudit.cruise(6500); window.glideAudit.ownship([-119.78, 34.43]); });
   await page.mouse.click(640, 450, { button: 'right' });
   await page.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
   await expect(page.getByTestId('glide-state')).toHaveAttribute('data-state', 'ready');
-  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
   const metrics = await page.evaluate(async () => {
     const map = window.glideAudit.map, angle = 12 * Math.PI / 180;
     return Promise.all(['glide-areas', 'glide-ownship-area', 'glide-point-area'].map(async id => {
@@ -724,7 +806,7 @@ test('map menu enables point planning, replaces the pin and clears only its rang
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('switch', { name: 'Show glide coverage' })).toHaveAttribute('aria-checked', 'true');
   await expect(panel.getByRole('slider')).toBeFocused();
-  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
   expect(await count('glide-areas')).toBe(0); expect(await count('glide-ownship')).toBe(0);
   expect(await count('glide-point-range')).toBe(1); expect(await count('glide-point-area')).toBe(1);
   const coordinates = () => page.evaluate(async () => {
@@ -751,7 +833,7 @@ test('map menu enables point planning, replaces the pin and clears only its rang
   });
   await page.mouse.click(800, 470, { button: 'right' });
   await menu.getByRole('menuitem', { name: 'Show glide range', exact: true }).click();
-  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+  await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
   expect(await coordinates()).not.toEqual(first); expect((await coordinates()).length).toBe(1);
   await expect(page.locator('html')).toHaveAttribute('data-airport-publishes', '0');
   await page.screenshot({ path: testInfo.outputPath('glide-point-and-ownship.png') });
@@ -819,7 +901,7 @@ routedAppTest.describe('touch point planning', () => {
     const panel = page.getByRole('region', { name: 'Glide Planner', exact: true });
     await expect(panel).toBeVisible();
     await expect(panel.getByRole('switch', { name: 'Show glide coverage' })).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the planning altitude below');
+    await expect(page.getByLabel('Selected point glide status')).toHaveText('Using the manual altitude below');
     await expect(panel.getByRole('slider')).toHaveValue('6500');
     const bounds = (await panel.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0); expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
@@ -881,8 +963,9 @@ test('GPS drift does no glide work and nearby moving rings replace without blank
   await page.goto('/test/browser/glide.html');
   await page.getByRole('switch', { name: 'Show airport coverage' }).click();
   await page.waitForFunction(() => !!window.glideAudit);
-  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43]));
+  await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43], 'tracking', 1800));
   await page.getByRole('switch', { name: 'Show glide coverage' }).click();
+  await expect(page.getByLabel('Flight glide altitude')).toContainText('GPS altitude');
   await expect(page.getByLabel('Ownship glide status')).toContainText('live position');
   await page.evaluate(() => {
     document.documentElement.dataset.rangeUploads = '0';
@@ -907,7 +990,7 @@ test('GPS drift does no glide work and nearby moving rings replace without blank
     }
   });
   for (const offset of [0, .00003, -.00003, .00008, -.00008, 0]) {
-    await page.evaluate(offset => window.glideAudit.ownship([-119.78 + offset, 34.43]), offset);
+    await page.evaluate(offset => window.glideAudit.ownship([-119.78 + offset, 34.43], 'tracking', 1800), offset);
     await page.clock.runFor(1000);
   }
   await expect(page.locator('html')).toHaveAttribute('data-glide-calculations', '0');
@@ -915,7 +998,7 @@ test('GPS drift does no glide work and nearby moving rings replace without blank
   await expect(page.locator('html')).toHaveAttribute('data-range-blanks', '0');
   await page.evaluate(() => {
     document.documentElement.dataset.holdGlideResults = 'true';
-    window.glideAudit.ownship([-119.7794, 34.43]); // about 55 m of real movement
+    window.glideAudit.ownship([-119.7794, 34.43], 'tracking', 1810); // 55 m of movement plus a climb
   });
   await expect(page.locator('html')).toHaveAttribute('data-pending-glide-results', '1');
   await page.evaluate(() => window.glideAudit.map.easeTo({ center: [-119.7794, 34.43], bearing: 45, duration: 250 }, { gpsCamera: true }));
@@ -957,7 +1040,7 @@ test('a calculated empty forward range is retained without repeated source updat
   await page.getByRole('switch', { name: 'Show airport coverage' }).click();
   await page.waitForFunction(() => !!window.glideAudit);
   await page.evaluate(() => window.glideAudit.ownship([-119.78, 34.43]));
-  await page.getByRole('slider').fill('0');
+  await page.evaluate(() => window.glideAudit.cruise(0));
   await page.getByRole('switch', { name: 'Show glide coverage' }).click();
   await expect(page.getByTestId('glide-state')).toHaveAttribute('data-state', 'ready');
   await page.evaluate(async () => {

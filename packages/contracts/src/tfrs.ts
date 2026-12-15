@@ -14,7 +14,10 @@ export type TfrArea = { id: string; name: string; lower: string; upper: string;
   /** Null means the published schedule could not be interpreted. */
   windows: TfrWindow[] | null };
 export type TfrIndexEntry = { id: string; modifiedAt: number; title: string; type: string; facility: string; state: string };
-export type TfrSourceIssue = TfrIndexEntry & { reason: 'detail-unavailable' | 'detail-invalid'; retainedCheckedAt: number | null };
+/** Conflicting source evidence, never a confirmed activation window. */
+export type TfrValidityConflict = { checkedAt: number; startsAt: number; endsAt: number | null; rawValidity: string; text: string };
+export type TfrSourceIssue = TfrIndexEntry & { reason: 'detail-unavailable' | 'detail-invalid'; retainedCheckedAt: number | null;
+  validityConflict?: TfrValidityConflict };
 export type TfrNotice = TfrIndexEntry & {
   /** Detail acquisition start. Absent in legacy snapshots; never infer it from the index. */
   detailCheckedAt?: number;
@@ -25,6 +28,13 @@ export type TfrSnapshot = { schemaVersion: 1; source: 'FAA-TFR'; checkedAt: numb
 const time = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 && v < 8.64e15;
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length <= max;
 const span = (v: Record<string, unknown>) => time(v.startsAt) && (v.endsAt === null || time(v.endsAt) && v.endsAt > v.startsAt);
+function validityConflict(v: unknown): v is TfrValidityConflict {
+  if (!isRecord(v) || !time(v.checkedAt) || !span(v) || !text(v.text, 256 * 1024) ||
+    typeof v.rawValidity !== 'string' || !/^\d{10}-(?:\d{10}|PERM)$/.test(v.rawValidity)) return false;
+  const footer = /(\d{10}-(?:\d{10}|PERM))(?:\s+END PART \d+ OF \d+)?\.?\s*$/.exec(v.text);
+  const stamp = (t: number) => new Date(t).toISOString().replace(/\D/g, '').slice(2,12);
+  return footer?.[1] === v.rawValidity && v.rawValidity !== `${stamp(v.startsAt as number)}-${v.endsAt === null ? 'PERM' : stamp(v.endsAt as number)}`;
+}
 function window(v: unknown): v is TfrWindow {
   if (!isRecord(v) || !span(v)) return false;
   if (v.daily === undefined) return true;
@@ -66,6 +76,7 @@ export function isTfrSnapshot(v: unknown): v is TfrSnapshot {
   for (const issue of v.issues) {
     if (!isTfrIndexEntry(issue) || ids.has(issue.id) ||
       issue.reason !== 'detail-unavailable' && issue.reason !== 'detail-invalid') return false;
+    if (issue.validityConflict !== undefined && (issue.reason !== 'detail-invalid' || !validityConflict(issue.validityConflict))) return false;
     ids.add(issue.id);
     const retained = notices.get(issue.id);
     if (retained) {

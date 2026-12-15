@@ -1,61 +1,42 @@
-import type { MetarFeature, PointGeometry, TafReport } from '@zlayer/contracts';
-import { distanceNm, metarObservationTime, metarStationId, normalizeIdentifier } from '@zlayer/domain';
-import { compassDirection, proximityBoxes } from '../../core/geo/proximity';
+import type { AirportStation, MetarFeature, PointGeometry, TafReport } from '@zlayer/contracts';
+import { distanceNm, metarObservationTime } from '@zlayer/domain';
+import { compassDirection } from '../../core/geo/proximity';
 
 export const NEARBY_STATION_RADIUS_NM = 50;
+export const NEARBY_STATION_LIMIT = 5;
 const METAR_MAX_AGE_MS = 2 * 60 * 60_000;
 export type WeatherReport = MetarFeature | TafReport;
-export type NearbyStation<Report extends WeatherReport> = { stationId: string; report: Report; distanceNm: number; direction: string };
+export type NearbyStation = { stationId: string; distanceNm: number; direction: string };
 type Point = PointGeometry['coordinates'];
 const isMetar = (report: WeatherReport): report is MetarFeature => 'type' in report && report.type === 'Feature';
-const stationId = (report: WeatherReport) => isMetar(report) ? metarStationId(report) : normalizeIdentifier(report.icaoId);
-const usable = (report: WeatherReport) => isMetar(report)
-  ? !/\bNIL\b/i.test(report.properties.rawOb ?? '') : !/\b(?:CNL|NIL)\b/i.test(report.rawTAF);
 
 export function hasCurrentReport(report: WeatherReport | undefined, now: number): boolean {
-  if (!report || !usable(report)) return false;
-  if (!isMetar(report)) return report.validTimeTo * 1000 > now;
-  const observedAt = metarObservationTime(report);
-  return observedAt > 0 && observedAt <= now && now - observedAt <= METAR_MAX_AGE_MS;
+  if (!report) return false;
+  if (isMetar(report)) {
+    if (/\bNIL\b/i.test(report.properties.rawOb ?? '')) return false;
+    const observedAt = metarObservationTime(report);
+    return observedAt > 0 && observedAt <= now && now - observedAt <= METAR_MAX_AGE_MS;
+  }
+  return !/\b(?:CNL|NIL)\b/i.test(report.rawTAF) && report.validTimeTo * 1000 > now;
 }
 
-function coordinates(report: WeatherReport): Point | undefined {
-  if (!isMetar(report)) return typeof report.lon === 'number' && typeof report.lat === 'number'
-    ? [report.lon, report.lat] : undefined;
-  const [longitude, latitude] = report.geometry.coordinates;
-  return Number.isFinite(longitude) && Number.isFinite(latitude) && Math.abs(latitude) <= 90
-    ? report.geometry.coordinates : undefined;
+export function stationReportLabel(report: WeatherReport | undefined, now: number): string {
+  if (!report) return '';
+  const metar = isMetar(report), raw = metar ? report.properties.rawOb ?? '' : report.rawTAF;
+  if (/\bNIL\b/i.test(raw)) return ' · NIL';
+  if (!metar && /\bCNL\b/i.test(raw)) return ' · Cancelled';
+  return hasCurrentReport(report, now) ? '' : metar ? ' · Stale' : ' · Expired';
 }
 
-export function stationDistance(point: Point, report: WeatherReport): number {
-  const location = coordinates(report);
-  return location ? distanceNm(point, location) : Infinity;
-}
-
-export function nearbyStationBoxes(point: Point): string[] {
-  return proximityBoxes(point, NEARBY_STATION_RADIUS_NM);
-}
-
-function rankStations<Report extends WeatherReport>(stations: NearbyStation<Report>[], now: number): NearbyStation<Report>[] {
-  return stations.sort((a, b) => Number(hasCurrentReport(b.report, now)) - Number(hasCurrentReport(a.report, now)) ||
-    a.distanceNm - b.distanceNm || a.stationId.localeCompare(b.stationId));
-}
-
-export function nearbyStations<Report extends WeatherReport>(point: Point, reports: readonly Report[], now: number): NearbyStation<Report>[] {
-  const stations = reports.flatMap((report): NearbyStation<Report>[] => {
-    const id = stationId(report), location = coordinates(report);
-    if (!id || !/^[A-Z0-9]{4}$/.test(id) || !location || !usable(report)) return [];
-    const distance = distanceNm(point, location);
-    if (!Number.isFinite(distance) || distance > NEARBY_STATION_RADIUS_NM) return [];
-    return [{ stationId: id, report, distanceNm: distance, direction: compassDirection(point, location) }];
-  });
-  return rankStations(stations, now);
-}
-
-/** Prefer the airport's own METAR even when stale; TAFs still rank by validity. */
-export function stationChoices<Report extends WeatherReport>(own: Report | undefined, nearby: readonly NearbyStation<Report>[], now: number): NearbyStation<Report>[] {
-  const id = own && stationId(own);
-  const local = own && id && usable(own) ? [{ stationId: id, report: own, distanceNm: 0, direction: '' }] : [];
-  const alternatives = nearby.filter(station => station.stationId !== id);
-  return own && isMetar(own) ? [...local, ...rankStations(alternatives, now)] : rankStations([...local, ...alternatives], now);
+/** Static service references determine membership and priority, never report availability. */
+export function nearbyStations(point: Point, stations: readonly AirportStation[], product: 'METAR' | 'TAF', ownStationId?: string): NearbyStation[] {
+  if (!point.every(Number.isFinite) || Math.abs(point[1]) > 90) return [];
+  return stations.flatMap((station): NearbyStation[] => {
+    if (!(product === 'METAR' ? station.metar : station.taf)) return [];
+    const own = station.id === ownStationId;
+    const distance = own ? 0 : distanceNm(point, station.coordinates);
+    // Include the boundary despite floating-point great-circle rounding.
+    if (!Number.isFinite(distance) || distance > NEARBY_STATION_RADIUS_NM + 1e-9) return [];
+    return [{ stationId: station.id, distanceNm: distance, direction: own ? '' : compassDirection(point, station.coordinates) }];
+  }).sort((a, b) => a.distanceNm - b.distanceNm || a.stationId.localeCompare(b.stationId)).slice(0, NEARBY_STATION_LIMIT);
 }

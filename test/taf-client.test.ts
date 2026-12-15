@@ -9,23 +9,21 @@ const report = (fields: Partial<TafReport> = {}): TafReport => ({ icaoId: 'KSFO'
   validTimeFrom: now / 1000, validTimeTo: now / 1000 + 86400, rawTAF: 'TAF KSFO TEST', fcsts: [], ...fields });
 const signal = () => new AbortController().signal;
 
-test('TAF gateway hits preserve the source-check time for station and nearby results', async () => {
+test('TAF gateway hits preserve the source-check time for batched station results', async () => {
   const checkedAt = now - 50_000;
   const client = new TafClient(endpoint, { now: () => now, fetch: async () =>
     Response.json([report({ lat: 37, lon: -122 })], { headers: { 'X-Weather-Checked-At': String(checkedAt) } }) });
   await client.refresh('KSFO', signal());
   assert.equal(client.get('KSFO')?.checkedAt, checkedAt);
-  await client.refreshNearby([-122, 37], signal());
-  assert.equal(client.nearbyStatus([-122, 37])?.checkedAt, checkedAt);
 });
 
-for (const nearby of [false, true]) test(`${nearby ? 'nearby' : 'station'} TAF refresh recovers after the wall clock moves backward`, async () => {
+test('TAF refresh recovers after the wall clock moves backward', async () => {
   let time = now, calls = 0;
   const client = new TafClient(endpoint, { now: () => time, fetch: async () => {
     calls++;
     return Response.json([report({ lat: 37, lon: -122 })]);
   } });
-  const refresh = () => nearby ? client.refreshNearby([-122, 37], signal()) : client.refresh('KSFO', signal());
+  const refresh = () => client.refresh('KSFO', signal());
   await refresh();
   await refresh();
   assert.equal(calls, 1);
@@ -112,90 +110,14 @@ test('validates forecast units and nested structure, while tolerating unused ups
   }
 });
 
-test('one bounded nearby query caches all alternatives, chooses amendments and reuses them after reload', async () => {
-  const point: [number, number] = [-118.45, 34.02];
-  const lax = report({ icaoId: 'KLAX', lat: 33.94, lon: -118.40 });
-  const bur = report({ icaoId: 'KBUR', lat: 34.20, lon: -118.36 });
-  const amended = { ...lax, dbPopTime: '2026-09-17T18:05:00Z', rawTAF: 'TAF AMD KLAX TEST' };
-  const saved = new Map<string, string>();
-  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => { saved.set(key, value); } };
-  let calls = 0;
-  const client = new TafClient(endpoint, { now: () => now, storage, fetch: async (input, init) => {
-    calls++;
-    const params = new URL(String(input)).searchParams;
-    assert.equal(params.get('ids'), null);
-    assert.equal(params.get('format'), 'json');
-    const [south, west, north, east] = params.get('bbox')!.split(',').map(Number);
-    assert.ok(south! < 34.02 && north! > 34.02 && west! < -118.45 && east! > -118.45);
-    assert.equal(init?.cache, 'no-store');
-    return Response.json([bur, lax, amended, report({ lat: 37.62, lon: -122.38 })]);
-  } });
-  await client.refreshNearby(point, signal());
-  assert.deepEqual(client.nearby(point).map(station => station.stationId), ['KLAX', 'KBUR']);
-  assert.equal(client.get('KLAX')?.report?.rawTAF, amended.rawTAF);
-  assert.equal(client.get('KSFO'), undefined, 'bounding-box corners and unexpected distant reports are excluded');
-  assert.equal(client.nearbyStatus(point)?.checkedAt, now);
-  await client.refreshNearby(point, signal());
-  await client.refresh('KBUR', signal());
-  assert.equal(calls, 1, 'nearby and direct requests share station freshness');
-  const restored = new TafClient(endpoint, { storage, now: () => now });
-  assert.deepEqual(restored.nearby(point).map(station => station.stationId), ['KLAX', 'KBUR']);
-  assert.equal(restored.get('KBUR')?.checkedAt, undefined);
-  assert.equal(restored.nearbyStatus(point), undefined);
-});
-
-test('failed, missing and older nearby results preserve saved reports without hiding refresh failures', async () => {
-  const point: [number, number] = [-122.38, 37.62];
-  const forecast = report({ lat: 37.62, lon: -122.38 });
-  let time = now;
-  let response = Response.json([forecast]);
-  const client = new TafClient(endpoint, { now: () => time, fetch: async () => response.clone() });
-  await client.refreshNearby(point, signal());
-  time += TAF_REFRESH_MS;
-  for (const bad of [new Response(null, { status: 503 }), Response.json([{ rawTAF: 'bad' }])]) {
-    response = bad;
-    await client.refreshNearby(point, signal());
-    assert.equal(client.nearbyStatus(point)?.checkedAt, now);
-    assert.ok(client.nearbyStatus(point)?.error);
-    assert.equal(client.get('KSFO')?.checkedAt, now);
-    assert.deepEqual(client.get('KSFO')?.report, forecast);
-  }
-  response = new Response(null, { status: 204 });
-  await client.refreshNearby(point, signal());
-  assert.equal(client.nearbyStatus(point)?.error, undefined);
-  assert.equal(client.get('KSFO')?.missing, true);
-  assert.deepEqual(client.get('KSFO')?.report, forecast);
-  time += TAF_REFRESH_MS;
-  response = Response.json([{ ...forecast, issueTime: '2026-09-17T12:00:00Z' }]);
-  await client.refreshNearby(point, signal());
-  assert.deepEqual(client.get('KSFO')?.report, forecast);
-  time += TAF_REFRESH_MS;
-  response = Response.json([{ ...forecast, issueTime: '2026-09-17T19:00:00Z', rawTAF: 'TAF KSFO CNL' }]);
-  await client.refreshNearby(point, signal());
-  assert.equal(client.nearby(point).length, 0, 'a cancelled forecast cannot remain a selectable nearby forecast');
-});
-
-test('a cancelled dateline search cannot publish a partial result', async () => {
-  const controller = new AbortController();
-  let calls = 0;
-  const client = new TafClient(endpoint, { fetch: async () => {
-    if (++calls === 2) controller.abort();
-    return Response.json([report({ icaoId: 'PADK', lat: 51, lon: -179.9 })]);
-  } });
-  await assert.rejects(client.refreshNearby([179.8, 51], controller.signal), { name: 'AbortError' });
-  assert.equal(calls, 2);
-  assert.equal(client.get('PADK'), undefined);
-  assert.equal(client.nearbyStatus([179.8, 51]), undefined);
-});
-
-test('a failed direct request cannot discard a newer forecast received by a nearby query', async () => {
+test('a failed direct request cannot discard a newer forecast received by an overlapping batch', async () => {
   let fail!: (response: Response) => void;
   const pending = new Promise<Response>(resolve => { fail = resolve; });
   const latest = report({ lat: 37.62, lon: -122.38, rawTAF: 'TAF AMD KSFO TEST' });
   const client = new TafClient(endpoint, { now: () => now, fetch: async input =>
-    new URL(String(input)).searchParams.has('ids') ? pending : Response.json([latest]) });
+    new URL(String(input)).searchParams.get('ids') === 'KSFO' ? pending : Response.json([latest]) });
   const direct = client.refresh('KSFO', signal());
-  await client.refreshNearby([-122.38, 37.62], signal());
+  await client.refresh(['KSFO', 'KOAK'], signal());
   fail(new Response(null, { status: 503 }));
   await direct;
   assert.deepEqual(client.get('KSFO')?.report, latest);
@@ -203,7 +125,7 @@ test('a failed direct request cannot discard a newer forecast received by a near
   assert.match(client.get('KSFO')!.error!, /503/);
 });
 
-for (const nearby of [false, true]) test(`${nearby ? 'nearby' : 'station'} TAF prefers usable issuance over future saved and response reports`, async () => {
+test('TAF prefers usable issuance over future saved and response reports', async () => {
   let time = now;
   const current = report({ lat: 37, lon: -122, validTimeFrom: now / 1000 + 3600 });
   const future = { ...current, issueTime: '2026-10-17T18:00:00Z', rawTAF: 'TAF KSFO FUTURE' };
@@ -213,7 +135,7 @@ for (const nearby of [false, true]) test(`${nearby ? 'nearby' : 'station'} TAF p
     storage: { getItem: () => JSON.stringify([future]), setItem() {} },
     fetch: async () => Response.json(records),
   });
-  const refresh = () => nearby ? client.refreshNearby([-122, 37], signal()) : client.refresh('KSFO', signal());
+  const refresh = () => client.refresh('KSFO', signal());
   for (let i = 0; i < 2; i++) {
     await refresh();
     assert.equal(client.get('KSFO')?.report?.rawTAF, amended.rawTAF);
@@ -235,7 +157,6 @@ test('unchanged TAF checks preserve content identity and skip persistence while 
   const first = client.get('KSFO')!.report;
   time += TAF_REFRESH_MS;
   await client.refresh('KSFO', signal());
-  await client.refreshNearby([-122, 37], signal());
   assert.equal(writes, 1);
   assert.equal(client.get('KSFO')!.report, first);
   assert.equal(client.get('KSFO')!.checkedAt, time);
@@ -245,4 +166,29 @@ test('unchanged TAF checks preserve content identity and skip persistence while 
   await client.refresh('KSFO', signal());
   assert.equal(writes, 2);
   assert.equal(client.get('KSFO')!.report!.rawTAF, current.rawTAF);
+});
+
+
+test('a nearby station list uses one bounded ID batch, caches missing reports, and restores complete forecasts offline', async () => {
+  let saved: string | null = null, calls = 0;
+  const storage = { getItem: () => saved, setItem: (_key: string, value: string) => { saved = value; } };
+  const ids = ['KNUQ', 'KSJC', 'KSFO', 'KOAK', 'KHAF'];
+  const amendment = report({ icaoId: 'KSJC', rawTAF: 'TAF AMD KSJC TEST', dbPopTime: '2026-09-17T18:05:00Z' });
+  const client = new TafClient(endpoint, { now: () => now, storage, fetch: async input => {
+    calls++;
+    const params = new URL(String(input)).searchParams;
+    assert.equal(params.has('bbox'), false);
+    assert.deepEqual(params.get('ids')!.split(','), [...ids].sort());
+    return Response.json([report({ icaoId: 'KOAK' }), amendment, report({ icaoId: 'KSJC' }), report({ icaoId: 'KJFK' })]);
+  } });
+  await client.refresh(ids, signal());
+  assert.equal(client.get('KNUQ')?.missing, true);
+  assert.equal(client.get('KSJC')?.report?.rawTAF, amendment.rawTAF);
+  assert.equal(client.get('KJFK'), undefined);
+  await client.refresh([...ids].reverse(), signal());
+  await client.refresh('KSJC', signal());
+  assert.equal(calls, 1);
+  const restored = new TafClient(endpoint, { storage });
+  assert.equal(restored.get('KSJC')?.report?.rawTAF, amendment.rawTAF);
+  assert.equal(restored.get('KSJC')?.checkedAt, undefined);
 });

@@ -4,6 +4,7 @@ import { deferred } from './helpers/deferred';
 import { TFR_REFRESH_MS, type TfrSnapshot } from '@zlayer/contracts';
 import { createTfrClient } from '../src/layers/notams/tfr-client';
 import { tfrSnapshot } from '../src/layers/notams/storage';
+import conflict from './fixtures/tfr-validity-conflict.json' with { type: 'json' };
 
 const START = Date.parse('2026-10-05T21:00Z');
 const snapshot = (checkedAt: number, error?: string): TfrSnapshot => ({ schemaVersion: 1, source: 'FAA-TFR', checkedAt,
@@ -133,4 +134,26 @@ test('same-index detail publications replace old evidence without letting older 
   }
   response = { ...current, error: 'refresh-failed' }; await advance(TFR_REFRESH_MS);
   assert.deepEqual(tfrSnapshot.read(), response, 'equal detail evidence still accepts source-status changes');
+});
+
+test('conflict evidence cannot regress across same-index responses or tabs, and future evidence cannot block repair', async t => {
+  const { create, clock, advance } = setup(t);
+  const original: TfrSnapshot = { ...snapshot(START, 'incomplete-details'), issues: [{ ...conflict.index,
+    reason: 'detail-invalid', retainedCheckedAt: null, validityConflict: { ...conflict.conflict, checkedAt: START } }] };
+  let response = original;
+  const client = create(async () => response); client.start(); await advance();
+  clock.now += 60_000;
+  response = { ...original, issues: original.issues!.map(issue => ({ ...issue, validityConflict: { ...issue.validityConflict!, checkedAt: clock.now } })) };
+  await advance(TFR_REFRESH_MS); const current = response;
+  response = original; await advance(TFR_REFRESH_MS);
+  assert.deepEqual(client.state.getSnapshot().snapshot, current); assert.deepEqual(tfrSnapshot.read(), current);
+  const oldTab = create(async () => original); oldTab.start(); await advance(); oldTab.stop();
+  assert.deepEqual(tfrSnapshot.read(), current);
+  response = { ...snapshot(START), notices: [{ ...conflict.index, ...conflict.conflict, areas: [], detailCheckedAt: START }] };
+  await advance(TFR_REFRESH_MS); assert.deepEqual(tfrSnapshot.read(), current, 'older confirmed timing cannot erase a later contradiction');
+  clock.now = START; response = original; await advance(TFR_REFRESH_MS);
+  assert.deepEqual(tfrSnapshot.read(), original, 'clock rollback can replace future conflict evidence');
+  clock.now += 120_000;
+  response = { ...snapshot(START), notices: [{ ...conflict.index, ...conflict.conflict, areas: [], detailCheckedAt: clock.now }] };
+  await advance(TFR_REFRESH_MS); assert.deepEqual(tfrSnapshot.read(), response, 'new confirmed detail resolves the conflict');
 });

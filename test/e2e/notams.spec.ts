@@ -17,6 +17,7 @@ import znyRegion from '../fixtures/notams-us-artcc/zny-hover.json' with { type: 
 import znyNavaids from '../fixtures/notams-us-artcc/zny-navaids.json' with { type: 'json' };
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { mapTouchInput } from './touch-input';
+import tfrConflict from '../fixtures/tfr-validity-conflict.json' with { type: 'json' };
 
 let server: ViteDevServer, origin: string, directory: string, pdf: Buffer;
 let catalog: typeof testCatalog, resource: typeof testResource;
@@ -1530,14 +1531,16 @@ for (const width of [393, 1280]) test(`TFR source review includes retained, unkn
   await page.route('**/api/notams/tfrs', route => route.fulfill({ json: { schemaVersion: 1, source: 'FAA-TFR', checkedAt: now,
     notices: [retained, unknown, unmappable, noAreas], error: 'incomplete-details', issues: [
       { ...identity, id: retained.id, retainedCheckedAt: startsAt }, { ...identity, id: '6/9002', retainedCheckedAt: null },
+      { ...tfrConflict.index, modifiedAt: now, reason: 'detail-invalid', retainedCheckedAt: null,
+        validityConflict: { ...tfrConflict.conflict, checkedAt: now } },
     ] } }));
   await page.goto(`${origin}/test/browser/notams.html?map&tfr-status`);
   await page.getByRole('button', { name: 'Stow fixture', exact: true }).click();
   const footer = page.locator('.notam-tfr-status');
   await expect(footer).not.toContainText('Red:');
-  await expect(footer).toContainText('5 need source review');
+  await expect(footer).toContainText('6 need source review');
   await footer.screenshot({ animations: 'disabled', path: testInfo.outputPath('tfr-footer.png') });
-  await footer.getByText('5 need source review', { exact: true }).click();
+  await footer.getByText('6 need source review', { exact: true }).click();
   await expect(footer).toContainText('No retained detail');
   await expect(footer).toContainText('Retained detail');
   await expect(footer.getByRole('link', { name: '6/9002 · Updated fixture detail' })).toHaveAttribute('href', 'https://tfr.faa.gov/tfr3/?page=detail_6_9002');
@@ -1549,8 +1552,16 @@ for (const width of [393, 1280]) test(`TFR source review includes retained, unkn
     await expect(entry.locator('pre')).toBeVisible(); await expect(entry.locator('pre')).toHaveText(record.text);
     expect(await entry.locator('pre').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   }
+  const conflict = footer.locator('section').filter({ has: page.getByRole('link', { name: /6\/3083/ }) });
+  await expect(conflict).toContainText('FAA validity dates disagree');
+  await conflict.getByText('Show conflicting FAA validity', { exact: true }).click();
+  await expect(conflict).toContainText('Activation timing unconfirmed.');
+  await expect(conflict).toContainText('XML:');
+  await expect(conflict).toContainText('NOTAM text: 2612172400-2812172400');
+  await expect(conflict.locator('pre')).toHaveText(tfrConflict.conflict.text);
+  expect(await conflict.locator('pre').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await footer.locator('..').screenshot({ animations: 'disabled', path: testInfo.outputPath('tfr-source-review.png') });
-  await footer.getByText('5 need source review', { exact: true }).click();
+  await footer.getByText('6 need source review', { exact: true }).click();
   await expect.poll(() => page.evaluate(() => {
     const map = (window as unknown as { notamMapAudit?: { map: MapLibreMap } }).notamMapAudit?.map;
     return map?.getLayer('notam-tfr-fill') ? [...new Set(map.queryRenderedFeatures(undefined, { layers: ['notam-tfr-fill'] }).map(f => f.state.color))] : [];

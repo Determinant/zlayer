@@ -1,48 +1,75 @@
 .route-navlog {
   --navlog-bezel-height: max(24px, var(--touch-target));
+  --navlog-inset: 12px;
   position: absolute; grid-column: 2 / -1; top: 100%; left: 0; right: 0; z-index: 20;
-  max-width: 680px; overflow: hidden; pointer-events: none;
+  max-width: 760px; overflow: hidden; pointer-events: none;
 }
 .route-navlog-reveal {
-  transform: translateY(-100%); visibility: hidden;
-  transition: transform 180ms ease, visibility 0s linear 180ms;
+  transform: translateY(calc(-100% + var(--navlog-bezel-height)));
+  transition: transform 180ms ease;
 }
-.route-navlog.is-open .route-navlog-reveal { transform: translateY(0); visibility: visible; transition-delay: 0s; }
-@starting-style { .route-navlog.is-open .route-navlog-reveal { transform: translateY(-100%); } }
+.route-navlog.is-open .route-navlog-reveal { transform: translateY(0); }
+@starting-style { .route-navlog.is-open .route-navlog-reveal { transform: translateY(calc(-100% + var(--navlog-bezel-height))); } }
 .route-navlog-panel {
   display: flex; flex-direction: column;
+  visibility: hidden; transition: visibility 0s linear 180ms;
   max-height: min(350px, calc(var(--workspace-height) * .55), max(0px, calc(var(--workspace-height) - 52px)));
   overflow: hidden; border: 1px solid var(--border-345168); border-top: 0; border-radius: 0 0 9px 9px;
   background: var(--surface-101f30); color: var(--text-d6e9f4);
 }
-.route-navlog.is-open .route-navlog-panel { pointer-events: auto; }
+.route-navlog.is-open .route-navlog-panel { visibility: visible; transition-delay: 0s; pointer-events: auto; }
 .route-navlog-heading {
-  display: flex; flex: 0 0 auto; justify-content: space-between; align-items: center; gap: 8px;
-  min-height: 32px; padding: 7px 12px; border-bottom: 1px solid var(--border-345168);
+  display: flex; flex-wrap: wrap; flex: 0 0 auto; justify-content: space-between; align-items: center; gap: 4px 8px;
+  min-height: 32px; padding: 6px var(--navlog-inset); border-bottom: 1px solid var(--border-345168);
   font-size: var(--ui-text-meta);
 }
-.route-navlog-heading > strong { color: var(--text-primary); font-size: var(--ui-text-title); }
-.route-navlog-heading > span { color: var(--text-muted); text-align: right; font-variant-numeric: tabular-nums; }
+.route-navlog-heading > h3, .route-navlog-heading > button { flex: 0 0 auto; }
+.route-navlog-heading > span { flex: 1 1 160px; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+.route-navlog-heading > button { margin-left: auto; }
 .route-navlog-scroll { min-height: 0; overflow: auto; }
 .route-navlog-scroll:focus-visible { outline: 1px solid var(--focus-ring); outline-offset: -2px; }
-.route-navlog table { width: 100%; table-layout: fixed; border-spacing: 0; font-size: var(--ui-text-compact); font-variant-numeric: tabular-nums; }
+.route-navlog table { width: 100%; min-width: max(720px, calc(440px + var(--navlog-leg-width) + var(--navlog-total-width))); table-layout: fixed; border-spacing: 0; font-size: var(--ui-text-compact); line-height: var(--ui-line-height); font-variant-numeric: tabular-nums; }
 .navlog-course-column { width: 132px; }
-.navlog-distance-column { width: 78px; }
-.route-navlog th, .route-navlog td { height: 32px; padding: 5px 12px; text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border-97c7e4-a63); }
+.navlog-speed-column { width: 100px; }
+.navlog-speed-values { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: 5px; }
+.navlog-wind { display: grid; grid-template-columns: 14px minmax(0, 1fr) .6ch; align-items: center; gap: 2px; color: var(--text-d6e7f1); font-size: var(--ui-text-meta); }
+.navlog-wind-arrow { width: 14px; height: 14px; color: var(--text-c3d8e6); }
+.navlog-wind.is-tailwind, .navlog-wind.is-tailwind .navlog-wind-arrow { color: var(--text-f2bc7b); }
+.navlog-wind.is-crosswind, .navlog-wind.is-crosswind .navlog-wind-arrow { color: var(--text-muted); }
+.navlog-leg-column { width: var(--navlog-leg-width); }
+.navlog-total-column { width: var(--navlog-total-width); }
+.route-navlog th, .route-navlog td { height: 32px; padding: 5px var(--navlog-inset); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border-97c7e4-a63); }
 .route-navlog th:first-child { text-align: left; }
 .route-navlog thead th { position: sticky; top: 0; z-index: 1; height: 28px; background: var(--surface-132638); color: var(--text-muted); font-size: var(--ui-text-meta); font-weight: 400; }
+.route-navlog th.navlog-speed-cell { text-align: center; }
 .route-navlog thead small { font-size: inherit; }
+/* Size from formatted values across rows; separators occupy only their glyph width. */
+.navlog-metric-values { display: inline-grid; column-gap: 1px; text-align: center; white-space: nowrap; }
+.navlog-leg .navlog-metric-values { grid-template-columns: var(--navlog-leg-tracks); }
+.navlog-total .navlog-metric-values { grid-template-columns: var(--navlog-total-tracks); }
+.navlog-metric-separator { color: var(--text-muted); text-align: center; }
+.navlog-time { color: var(--text-primary); }
+.navlog-gallons { color: var(--text-muted); }
 /* Count waypoint rows only, so section headings and gaps don't break the rhythm. */
 .route-navlog-row:nth-child(even of .route-navlog-row) { background: var(--surface-15283a); }
-.route-navlog-waypoint { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
-.route-navlog-waypoint > strong { overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.route-navlog-waypoint { display: flex; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; }
+.route-navlog-waypoint > strong { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .route-navlog-waypoint > small { flex-shrink: 0; color: var(--text-muted); font-size: var(--ui-text-meta); font-weight: 400; }
+.route-navlog-waypoint > .navlog-procedure-constraint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .route-navlog-section td { height: 25px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--surface-0c1b29); color: var(--text-9ac5bb); font-size: var(--ui-text-meta); }
 .route-navlog-gap td { height: 25px; text-align: left; color: var(--text-d7b788); font-size: var(--ui-text-meta); }
 .route-navlog-gap span { margin-right: 5px; }
 .route-navlog .is-missed { color: var(--text-a8bbca); }
-.route-navlog-empty, .route-navlog-note { margin: 0; padding: 10px 12px; color: var(--text-muted); font-size: var(--ui-text-meta); }
-.route-navlog-note { border-top: 1px solid var(--border-97c7e4-a63); }
+.route-navlog-empty, .route-navlog-notes { position: sticky; left: 0; padding: 8px var(--navlog-inset); overflow-wrap: anywhere; }
+.route-navlog-notes { display: grid; gap: 4px; border-top: 1px solid var(--border-subtle); }
+.route-navlog-notes:empty { display: none; }
+.route-navlog .navlog-warning { color: var(--text-tag-caution); }
+.navlog-route-issues ul { margin: 0; padding-left: 18px; }
+.navlog-route-issues li + li { margin-top: 4px; }
+.navlog-source-fields { display: grid; gap: 4px; margin: 4px 0; }
+.navlog-source-fields > div { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr); gap: 8px; }
+.navlog-source-fields dt { color: var(--text-muted); }
+.navlog-source-fields dd { margin: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .route-navlog-bezel {
   position: relative; isolation: isolate; display: block; width: 72px; height: var(--navlog-bezel-height);
   margin: 0 auto; padding: 4px 22px 0; border: 0; color: var(--text-b4c3cd); background: transparent;
@@ -57,7 +84,7 @@
 .route-navlog-bezel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0 0 7px 7px; }
 @media (max-width: 600px) {
   .route-navlog { grid-column: 1 / -1; }
-  .navlog-course-column { width: 116px; }
-  .navlog-distance-column { width: 58px; }
-  .route-navlog th, .route-navlog td { padding-inline: 7px; }
+  /* Clear the right-hand map navigation row, including at 320px. */
+  .route-navlog-bezel { width: 64px; left: min(-56px, calc(50% - 231px)); }
+  .route-navlog-bezel svg { left: 20px; }
 }

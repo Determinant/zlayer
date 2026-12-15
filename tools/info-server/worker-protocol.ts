@@ -1,12 +1,15 @@
-import type { SourceRecord } from '../../src/layers/weather-awc/grids/native-source';
+import type { NativeManifest, SourceRecord } from '../../src/layers/weather-awc/grids/native-source';
+import type { WindBlockGroup } from '../../src/layers/weather-awc/grids/wind-blocks';
 import type { NativeSelection } from '../../src/layers/weather-awc/grids/selection';
 import { WeatherSourceError } from './source-error';
 
 type WorkerFailure = { code: 'invalid-source' | 'future-source' | 'stale-source' | 'processing'; message: string; inputIndices?: number[]; record?: SourceRecord };
 export type WorkerResult<T> = { type: 'done'; value: T } | { type: 'error'; error: WorkerFailure };
-export type ConversionJob = NativeSelection & { terrainOnly?: boolean };
+export type ConversionJob = (NativeSelection & { terrainOnly?: boolean }) |
+  { kind: 'wind-blocks'; manifest: NativeManifest; group: WindBlockGroup };
 export type ConversionRequest = { type: 'convert'; job: ConversionJob } | { type: 'read'; id: number; body: ArrayBuffer };
-export type ConversionResponse = WorkerResult<ArrayBuffer> | { type: 'read'; id: number; record: SourceRecord };
+export type ConversionResponse = WorkerResult<ArrayBuffer> | { type: 'read'; id: number; record: SourceRecord } |
+  { type: 'prepared'; id: number; index: number };
 
 export function workerFailure(cause: unknown, inputIndices?: number[]): WorkerResult<never> {
   return { type: 'error', error: { code: cause instanceof WeatherSourceError ? cause.code : 'processing',

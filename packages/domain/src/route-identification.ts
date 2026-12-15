@@ -71,5 +71,5 @@ export function captureRadialPositions(draft: RouteDraft, plan: RoutePlan): Rout
     changed = true;
     return { ...entry, radialPosition: position };
   });
-  return changed ? { entries } : draft;
+  return changed ? { ...draft, entries } : draft;
 }

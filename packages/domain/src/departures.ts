@@ -42,7 +42,7 @@ export function attachRouteDepartures(draft: RouteDraft, plan: RoutePlan, data?:
     entries.splice(index, 1);
     changed = true;
   }
-  return changed ? { entries } : draft;
+  return changed ? { ...draft, entries } : draft;
 }
 
 /** Supply the normal SID expander with internal procedure/exit atoms, retaining

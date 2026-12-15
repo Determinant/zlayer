@@ -2,6 +2,8 @@ import { createServer, type ServerResponse } from 'node:http';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
+import { windBlockRange } from './wind-blocks';
+import { isPublishedNativeCatalog } from '../../src/layers/weather-awc/grids/native-catalog';
 import { DEFAULT_WEATHER_CACHE_BYTES, WeatherCache } from './cache.ts';
 import { HttpError, routeFor, type PreparedFamily } from './weather-resources.ts';
 import { createSourceEvidence } from './source-evidence';
@@ -184,17 +186,22 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
         if (!saved) fallback = acquired;
       }
       if (saved) {
-        const { entry, handle, offset, length, gzip } = saved;
+        const { entry, handle, gzip } = saved;
         try {
-          if (route.type === 'catalog' && entry.headers['x-weather-catalog'] !== catalogMarkers[route.family]) {
+          if (route.type === 'catalog' && !(route.family === 'forecast' ? isPublishedNativeCatalog(entry.headers['x-weather-catalog'])
+            : entry.headers['x-weather-catalog'] === catalogMarkers[route.family])) {
             throw new HttpError(503, 'Prepared weather has not been published', 30);
           }
           if (response.destroyed) return;
           if (route.type !== 'artifact') cache.assertFresh(resource, entry.checkedAt);
+          const block = route.type === 'artifact' && route.windBlock !== undefined
+            ? await windBlockRange(handle, saved.offset, saved.length, route.windBlock) : undefined;
+          const { offset, length } = block ?? saved;
           response.writeHead(entry.status, { ...entry.headers, 'Content-Length': length,
+            ...(block ? { 'x-weather-artifact': `${entry.headers['x-weather-artifact']}/${route.type === 'artifact' ? route.windBlock : ''}` } : {}),
             ...(entry.headers['content-type']?.startsWith('application/json') ? { Vary: 'Accept-Encoding' } : {}),
             ...(gzip ? { 'Content-Encoding': 'gzip' } : {}),
-            'X-Weather-Checked-At': String(entry.checkedAt), 'X-Weather-Sha256': entry.sha256, 'X-Weather-Cache': hit ? 'HIT' : 'MISS' });
+            'X-Weather-Checked-At': String(entry.checkedAt), 'X-Weather-Sha256': block?.sha256 ?? entry.sha256, 'X-Weather-Cache': hit ? 'HIT' : 'MISS' });
           if (request.method === 'HEAD' || length === 0) response.end();
           else await pipeline(handle.createReadStream({ start: offset, end: offset + length - 1 }), response);
         } finally { await handle.close(); }

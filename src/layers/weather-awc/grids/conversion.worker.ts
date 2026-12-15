@@ -6,10 +6,17 @@ import { WindInterpolation } from './wind-interpolation';
 import { packGridBands, unpackGrid, inflatePacked, inflateGridBytes, compressGrid, readBand, type GridBand } from './packed';
 import { readModelTerrain } from './model-terrain';
 import { weatherTiming } from './performance';
+import { decodeWindBlock } from './wind-blocks';
 
 let wind: { manifest: Pick<NativeManifest, 'grid' | 'fields' | 'product'>; values: Float32Array; interpolation: WindInterpolation } | undefined;
 const api = {
   reset() { wind = undefined; },
+  async decodeWindBlock(...args: Parameters<typeof decodeWindBlock>) {
+    const value = await decodeWindBlock(...args);
+    const buffers = [...new Set(value.levels.flatMap(level => level.map(band => band.values.buffer)))];
+    if (value.terrain) buffers.push(value.terrain.buffer);
+    return transfer(value, buffers);
+  },
   async decodePacked(compressed: ArrayBuffer, geometry: Pick<NativeManifest, 'grid' | 'fields'>) {
     const done = weatherTiming('inflate-validate');
     try {

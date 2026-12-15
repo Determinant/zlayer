@@ -7,9 +7,55 @@ import { createHash } from 'node:crypto';
 import { TFR_DETAIL_REFRESH_MS, TFR_REFRESH_MS } from '@zlayer/contracts';
 import { createTfrService } from '../tools/info-server/notams/tfr-service';
 import corpus from './fixtures/tfrs.json' with { type: 'json' };
+import conflict from './fixtures/tfr-validity-conflict.json' with { type: 'json' };
 
 const START = Date.parse('2026-10-05T21:00Z');
 const index = corpus.cases.slice(0, 2).map(c => c.index);
+
+test('source validity conflicts survive restart, keep their acquisition clock and recover without bypassing admission', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tfr-validity-'));
+  let now = Date.parse('2026-12-15T12:00Z'), calls = 0, revision = '202612141949', mode: 'conflict' | 'corrected' | 'unavailable' = 'conflict';
+  const member = { notam_id: conflict.index.id, description: conflict.index.title, type: conflict.index.type,
+    facility: conflict.index.facility, state: conflict.index.state };
+  const beforeDetail: ReturnType<ReturnType<typeof createTfrService>['read']>[] = [];
+  const options = { directory, now: () => now, signal: new AbortController().signal,
+    wait: async (ms: number) => { now += ms; }, fetch: async (input: string | URL | Request) => {
+      calls++; const url = String(input);
+      if (url.endsWith('getTfrList')) return Response.json([{ ...member, mod_abs_time: revision }, index[0]]);
+      if (!url.includes('6_3083')) return new Response(corpus.cases[0]!.xml);
+      beforeDetail.push(service.read());
+      return mode === 'unavailable' ? new Response(null, { status: 502 }) : new Response(mode === 'corrected'
+        ? conflict.xml.replace('2612172400-2812172400', '2612170001-2812180001') : conflict.xml);
+    } };
+  let service = createTfrService(options);
+  try {
+    await service.restore(); await service.refresh();
+    const saved = service.read()!, original = saved.issues![0]!.validityConflict!;
+    assert.equal(saved.notices.length, 1); assert.equal(saved.issues![0]!.id, conflict.index.id);
+    assert.deepEqual(original, { ...conflict.conflict, checkedAt: original.checkedAt });
+    assert.equal(original.checkedAt, saved.checkedAt + 1000, 'detail clock belongs to the admitted XML acquisition');
+    assert.equal(service.status.sourceConflictOnly, true); assert.equal(calls, 3);
+    const nextAttemptAt = service.status.nextAttemptAt;
+    await service.close(); service = createTfrService(options); await service.restore(); await service.refresh();
+    assert.deepEqual(service.read(), saved); assert.equal(calls, 3); assert.equal(service.status.nextAttemptAt, nextAttemptAt);
+    now = nextAttemptAt; await service.refresh();
+    assert.equal(calls, 5, 'one index and one failed detail retry; healthy detail stays cached');
+    assert.equal(beforeDetail.at(-1)!.issues![0]!.validityConflict!.checkedAt, original.checkedAt, 'index alone cannot renew conflict evidence');
+    assert.ok(service.read()!.issues![0]!.validityConflict!.checkedAt > original.checkedAt);
+    revision = '202612151200'; now += TFR_REFRESH_MS; mode = 'unavailable'; await service.refresh();
+    assert.equal(beforeDetail.at(-1)!.issues![0]!.validityConflict, undefined, 'new revision cannot inherit prior conflict evidence');
+    assert.equal(service.status.sourceConflictOnly, false); assert.equal(service.read()!.issues![0]!.reason, 'detail-unavailable');
+    mode = 'corrected'; now += TFR_REFRESH_MS; await service.refresh();
+    const confirmed = service.read()!.notices.find(n => n.id === conflict.index.id)!;
+    assert.ok(confirmed); assert.deepEqual(service.read()!.issues, []); assert.equal(service.status.error, null);
+    mode = 'conflict'; now += TFR_DETAIL_REFRESH_MS; await service.refresh();
+    assert.equal(service.status.sourceConflictOnly, true);
+    assert.deepEqual(service.read()!.notices.find(n => n.id === conflict.index.id), confirmed, 'new conflict retains only the previously confirmed detail');
+    assert.equal(service.read()!.issues![0]!.retainedCheckedAt, confirmed.detailCheckedAt);
+    now += TFR_DETAIL_REFRESH_MS;
+    assert.equal(service.status.sourceConflictOnly, false, 'stale conflict evidence cannot remain a readiness warning');
+  } finally { await service.close(); await rm(directory, { recursive: true, force: true }); }
+});
 
 test('TFR planning protects expiring details before queued changed revisions consume their headroom', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'tfr-deadlines-'));

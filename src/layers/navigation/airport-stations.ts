@@ -19,7 +19,7 @@ export class AirportStationClient {
   async refresh(signal: AbortSignal): Promise<AirportStations> {
     signal.throwIfAborted();
     const age = this.snapshot && this.now() - this.snapshot.checkedAt;
-    if (age !== undefined && age >= 0 && age < AIRPORT_STATIONS_REFRESH_MS) return this.snapshot!;
+    if (this.snapshot?.usStations !== undefined && age !== undefined && age >= 0 && age < AIRPORT_STATIONS_REFRESH_MS) return this.snapshot;
     const next = await requestJson(this.url, isAirportStations, 'AWC', { signal, maxBytes: AIRPORT_STATIONS_MAX_BYTES });
     signal.throwIfAborted();
     if (next.checkedAt > this.now() + 60_000 || next.publishedAt > this.now() + 60_000) throw new Error('Future AWC station catalog');

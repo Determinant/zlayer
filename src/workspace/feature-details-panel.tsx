@@ -14,6 +14,7 @@ import { RouteIdentificationChoices } from '../layers/routes/identification-pick
 import { routePointForFeature } from '../layers/routes/selection';
 import { WaypointElevation } from '../layers/terrain/waypoint-elevation';
 import type { ReportStatusListener } from '../layers/metar-taf/station-weather';
+import type { WeatherStationReference } from '../layers/metar-taf/airport-weather';
 import type { NotamsApi } from '../layers/notams/public';
 import { useAirportNotamView, NavaidNotams, airportNotamQuery, airportNotamRegion, PlateNotamCount } from '../layers/notams/ui';
 
@@ -21,6 +22,7 @@ type FeatureDetailsPanelProps = {
   feature: GeoPointFeature;
   catalog?: CatalogReadSource | undefined;
   metarClient: MetarClient;
+  airportStations?: WeatherStationReference | undefined;
   onWeatherStatus?: ReportStatusListener;
   procedureResource: ProcedureResourceRecord | undefined;
   revision: string;
@@ -36,7 +38,7 @@ type FeatureDetailsPanelProps = {
 };
 
 /** Explicit detail composition; each feature owns its presentation and data demand. */
-export function FeatureDetailsPanel({ feature, catalog, metarClient, onWeatherStatus, procedureResource, revision, savedSupplement,
+export function FeatureDetailsPanel({ feature, catalog, metarClient, airportStations, onWeatherStatus, procedureResource, revision, savedSupplement,
   editionUnavailable = false, identification, onIdentificationChange, route, onClose, onOpenProcedure, notamsApi,
   features = { routes: true, weather: true, terrain: true, plates: true } }: FeatureDetailsPanelProps) {
   const ident = featureIdent(feature);
@@ -66,7 +68,7 @@ export function FeatureDetailsPanel({ feature, catalog, metarClient, onWeatherSt
         onClick={() => onIdentificationChange(!identification)}>ID</button>
     </>}
     elevation={active => features.terrain ? <WaypointElevation feature={feature} catalog={catalog} active={active} /> : null}
-    info={active => features.weather ? <AirportWeather feature={feature} client={metarClient} active={active} revision={revision} onStatus={onWeatherStatus} /> : null}
+    info={active => features.weather ? <AirportWeather feature={feature} client={metarClient} airportStations={airportStations} active={active} revision={revision} onStatus={onWeatherStatus} /> : null}
     runways={features.weather ? active => <AirportRunwayWeather feature={feature} revision={revision} active={active}>
       {weather => <AirportRunways feature={feature} weather={weather} />}
     </AirportRunwayWeather> : undefined}

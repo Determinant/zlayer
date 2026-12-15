@@ -43,13 +43,16 @@ function harness(t: TestContext, more = (_batch: number) => false,
   const handlers = new Map<string, Set<(event: unknown) => void>>();
   const sources = new Set<string>(), layers = new Set<string>(), visibility = new Map<string, unknown>();
   const uploads: (() => void)[] = [], statuses: LandingStatus[] = [], images: { id: string; image: ImageData }[] = [];
+  const writes: { count: number }[] = [];
   let moving = false;
   const map = {
     getZoom: () => 12, isMoving: () => moving, triggerRepaint: () => {},
     unproject: () => ({ lng: .1, lat: .2 }), queryRenderedFeatures: () => [{}],
     getBounds: () => ({ getWest: () => -1, getEast: () => 1, getSouth: () => -1, getNorth: () => 1 }),
     addSource: (id: string) => sources.add(id), removeSource: (id: string) => sources.delete(id),
-    getSource: (id: string) => ({ setData: () => new Promise<void>(resolve => uploads.push(resolve)),
+    getSource: (id: string) => ({ setData: (data: GeoJSON.FeatureCollection) => {
+      writes.push({ count: data.features.length }); return new Promise<void>(resolve => uploads.push(resolve));
+    },
       updateImage: ({ image }: { image: ImageData }) => images.push({ id, image }) }),
     addLayer: ({ id }: { id: string }) => layers.add(id), getLayer: (id: string) => layers.has(id),
     removeLayer: (id: string) => layers.delete(id), getLayoutProperty: (id: string) => visibility.get(id),
@@ -65,7 +68,7 @@ function harness(t: TestContext, more = (_batch: number) => false,
   const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
   const advance = async (ms: number) => { t.mock.timers.tick(ms); await settle(); };
   const fire = (type: string, event: unknown = {}) => handlers.get(type)?.forEach(callback => callback(event));
-  return { layer, uploads, images, statuses, requests, cancellations, advance, settle, fire, handlers, update, moving: (value: boolean) => { moving = value; } };
+  return { layer, uploads, writes, images, visibility, statuses, requests, cancellations, advance, settle, fire, handlers, update, moving: (value: boolean) => { moving = value; } };
 }
 
 test('continuous GPS camera updates preserve pending work and coalesce discovery without idle polling', async t => {
@@ -122,6 +125,46 @@ test('ranges changing faster than discovery still publish current cached detail 
   const calls = h.requests.length;
   await h.advance(60_000);
   assert.equal(h.requests.length, calls, 'completed demand has no idle polling');
+});
+
+for (const raster of [false, true]) test(`${raster ? 'raster' : 'vector'} landing detail survives nearby live refreshes, but never accumulates stale range retention`, async t => {
+  const replies: (() => void)[] = [];
+  const h = harness(t, () => false, async (_request, batch) => {
+    if (batch > 1) await new Promise<void>(resolve => replies.push(resolve));
+    return { renderKey: `heat/detail-${batch}`, refreshed: true, more: false, status: { state: 'ready', sourceKey: 'source' },
+      collection: raster ? emptyLandings() : { type: 'FeatureCollection', features: [{ type: 'Feature', properties: { tier: 2, flags: 0 },
+        geometry: { type: 'MultiPolygon', coordinates: [[[[0, 0], [.1, 0], [.1, .1], [0, .1], [0, 0]]]] } }] },
+      ...(raster ? { raster: { bounds: [0, 0, 1, 1] as [number, number, number, number], width: 1, height: 1,
+        shadedCells: 1, rgba: new Uint8ClampedArray([83, 229, 45, 158]) } } : {}) };
+  });
+  const ranges = (x: number, altitude: number, incomplete = false): LandingInput['ranges'] => ({ type: 'FeatureCollection', features: [{ type: 'Feature',
+    properties: { glideKind: 'ownship', glideOrigin: [x, 0], glideAltitudeFt: altitude, glideRatio: 8, glideIncomplete: incomplete },
+    geometry: { type: 'MultiPolygon', coordinates: [[[[x, 0], [x + .5, 0], [x + .5, .5], [x, .5], [x, 0]]]] } }] });
+  const uploads = async () => { h.uploads.splice(0).forEach(finish => finish()); await h.settle(); };
+  const layer = raster ? 'glide-landing-detail-image' : 'glide-landing-fill';
+  h.update({ ranges: ranges(0, 6500), segments: [] }); await h.advance(150); await uploads();
+  const notifications = h.statuses.length;
+  h.fire('moveend', { gpsCamera: true }); await h.advance(150);
+  assert.equal(h.statuses.length, notifications, 'GPS camera discovery does not flash loading over completed detail');
+  replies.shift()!(); await h.settle(); await uploads();
+  assert.equal(h.visibility.get(layer), 'visible'); h.writes.length = 0;
+  h.update({ ranges: ranges(.0004, 6480) }); await h.advance(0);
+  assert.equal(h.visibility.get(layer), 'visible'); assert.deepEqual(h.writes, []);
+  assert.equal(h.statuses.at(-1)!.state, 'ready');
+  replies.shift()!(); await h.settle(); await uploads();
+  assert.equal(h.visibility.get(layer), 'visible'); h.writes.length = 0;
+  h.update({ ranges: ranges(.0008, 6460) }); await h.advance(0);
+  assert.equal(h.visibility.get(layer), 'visible'); assert.deepEqual(h.writes, []);
+  h.update({ ranges: ranges(.0013, 6440) });
+  assert.equal(h.visibility.get(layer), 'none', 'combined displacement and height exceed the bound from displayed data');
+  replies.shift()!(); await h.settle(); await h.advance(0); await uploads();
+  assert.equal(h.visibility.get(layer), 'none', 'late old-range results cannot restore detail');
+  replies.shift()!(); await h.settle(); await uploads();
+  assert.equal(h.visibility.get(layer), 'visible');
+  h.update({ ranges: ranges(.0014, 6440, true) });
+  assert.equal(h.visibility.get(layer), 'none', 'new unknown terrain cannot retain previously complete detail');
+  h.update({ ranges: emptyAreas() });
+  assert.equal(h.visibility.get(layer), 'none');
 });
 
 test('an open landing menu inspects current accepted ranges while rejecting missing or superseded detail', async t => {

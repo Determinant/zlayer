@@ -15,6 +15,11 @@ budgets; the [winds guide](grids/winds.md) describes vertical interpolation and 
 The [info server](../../../tools/info-server/README.md) owns source acquisition
 and shared prepared data.
 
+The core plugin bridge also exposes an on-demand
+[route wind query](grids/winds.md#route-sampling) and selected-time snapshot.
+Routes can request forecasts with map weather off; map altitude and overlay
+selection do not change the requested route altitudes.
+
 The [October 6 preparation measurements](../../../docs/verification/render-preparation-2026-10-06.md)
 separate prepared JSON decoding/validation from MapLibre source submission. The
 worker-copy experiment remains benchmark-only: copying parsed coordinate graphs

@@ -4,9 +4,9 @@ import { isModelVersion, type ModelVersion } from './source-version';
 export const CONVERTER_VERSION = 'grib-browser-v1';
 // Optional only for retained, already prepared catalogs from older releases.
 export type SourceRecord = { path: string; start: number; end?: number; indexHash: string; version?: ModelVersion };
-export type NativeFrame = { validTime: number; altitudeFtMsl: number | null; pressureHpa?: number; sources: string[];
+export type NativeFrame = { validTime: number; altitudeFtMsl: number | null; pressureHpa?: number; heightAglM?: 10; sources: string[];
   records: Partial<Record<AwcGridField | 'terrain', SourceRecord>> };
-export type NativeManifest = Omit<AwcGridManifest, 'frames'> & { encoding: 'grib2'; frames: NativeFrame[] };
+export type NativeManifest = Omit<AwcGridManifest, 'frames'> & { encoding: 'grib2'; frames: NativeFrame[]; windBlocks?: 1 };
 export type ForecastManifest = AwcGridManifest | NativeManifest;
 export type SourceFrame = AwcGridFrame | NativeFrame;
 export type WindFrame<L extends SourceFrame = SourceFrame> = { validTime: number; windAltitude: number; altitudeFtMsl: number | null; pressureHpa?: number;
@@ -38,6 +38,9 @@ export const WIND_FIELDS = {
   temperature: { parameterName: 'TMP', category: 0, parameter: 0 },
 } as const;
 export const WIND_PRESSURES = Array.from({ length: 37 }, (_, i) => 1000 - i * 25);
+export const SURFACE_WIND_FIELDS = ['windEast', 'windNorth'] as const;
+export const surfaceWindFrame = (frame: SourceFrame): frame is NativeFrame & { heightAglM: 10 } =>
+  'records' in frame && frame.heightAglM === 10;
 export function modelPath(product: AwcGridProduct, runTime: number, lead: number): string {
   const date = new Date(runTime).toISOString(), day = date.slice(0, 10).replaceAll('-', ''), hour = date.slice(11, 13);
   return product !== 'icing' ? `hrrr/prod/hrrr.${day}/conus/hrrr.t${hour}z.wrf${product === 'winds' ? 'prs' : 'sfc'}f${String(lead).padStart(2, '0')}.grib2`
@@ -74,28 +77,34 @@ export function isNativeManifest(value: unknown): value is NativeManifest {
     // Accept the last-bit difference in previously saved browser-generated catalogs.
     !value.grid.bounds.every((bound, i) => typeof bound === 'number' && Math.abs(bound - OUTPUT_GRID.bounds[i]!) < 1e-10)) return false;
   const product = value.product as AwcGridProduct, runTime = value.runTime as number;
-  const levels = product === 'icing' ? 60 : product === 'winds' ? WIND_PRESSURES.length : 1;
-  const expected = levels * (product === 'icing' ? 18 : 19);
+  if (value.windBlocks !== undefined && (product !== 'winds' || value.windBlocks !== 1)) return false;
   if (value.model !== (product === 'icing' ? 'IFI' : 'HRRR') || value.generation !== `${product}-${runTime}` ||
-    JSON.stringify(value.fields) !== JSON.stringify(AWC_GRID_FIELDS[product]) || !Array.isArray(value.frames) ||
-    value.frames.length !== expected) return false;
+    JSON.stringify(value.fields) !== JSON.stringify(AWC_GRID_FIELDS[product]) || !Array.isArray(value.frames)) return false;
+  // Retained pressure-only catalogs remain usable. New catalogs carry a complete
+  // hourly surface horizon, never an arbitrary subset of surface forecasts.
+  const surface = product === 'winds' && value.frames.some(f => isRecord(f) && f.heightAglM !== undefined);
+  const levels = product === 'icing' ? 60 : product === 'winds' ? WIND_PRESSURES.length + Number(surface) : 1;
+  if (value.frames.length !== levels * (product === 'icing' ? 18 : 19)) return false;
   const seen = new Set<string>(), hours = new Map<number, number>();
   for (const f of value.frames) {
     if (!isRecord(f) || !Number.isSafeInteger(f.validTime) || !isRecord(f.records)) return false;
     const lead = (Number(f.validTime) - runTime) / 3600000, altitude = f.altitudeFtMsl;
     if (!Number.isInteger(lead) || lead < (product === 'icing' ? 1 : 0) || lead > 18 ||
       (product === 'icing' ? typeof altitude !== 'number' || altitude < 500 || altitude > 30000 || altitude % 500 : altitude !== null) ||
-      (product === 'winds' ? !WIND_PRESSURES.includes(Number(f.pressureHpa)) || typeof f.pressureHpa !== 'number' : f.pressureHpa !== undefined)) return false;
+      (product === 'winds' ? f.heightAglM === 10 ? f.pressureHpa !== undefined
+        : f.heightAglM !== undefined || !WIND_PRESSURES.includes(Number(f.pressureHpa)) || typeof f.pressureHpa !== 'number'
+        : f.pressureHpa !== undefined || f.heightAglM !== undefined)) return false;
     const paths = [modelPath(product, runTime, lead), ...(product !== 'clouds' ? [modelPath('clouds', runTime, 0)] : [])];
     if (JSON.stringify(f.sources) !== JSON.stringify(paths.map(path => SOURCE_ROOT + path))) return false;
-    for (const field of [...AWC_GRID_FIELDS[product], ...(product !== 'clouds' ? ['terrain'] : [])]) {
+    const fields = f.heightAglM === 10 ? SURFACE_WIND_FIELDS : AWC_GRID_FIELDS[product];
+    for (const field of [...fields, ...(product !== 'clouds' ? ['terrain'] : [])]) {
       const r = f.records[field];
       if (!isRecord(r) || typeof r.path !== 'string' || r.path !== paths[field === 'terrain' ? 1 : 0] || typeof r.indexHash !== 'string' || !/^[a-f0-9]{64}$/.test(r.indexHash) ||
         (r.version !== undefined && (!isModelVersion(r.version) || r.version.mirror && !r.path.startsWith('hrrr/prod/') || Number(r.start) >= r.version.byteLength ||
           r.end !== undefined && Number(r.end) >= r.version.byteLength)) ||
         !Number.isSafeInteger(r.start) || Number(r.start) < 0 || (r.end !== undefined && (!Number.isSafeInteger(r.end) || Number(r.end) < Number(r.start) || Number(r.end) - Number(r.start) >= 8 * 1024 * 1024))) return false;
     }
-    const key = `${lead}/${altitude}/${f.pressureHpa}`;
+    const key = `${lead}/${altitude}/${f.pressureHpa}/${f.heightAglM}`;
     if (seen.has(key)) return false; seen.add(key);
     hours.set(lead, (hours.get(lead) ?? 0) + 1);
   }

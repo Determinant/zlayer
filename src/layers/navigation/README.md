@@ -57,7 +57,9 @@ Navigation supplements FAA airports with the info server's
 `/api/weather/airport-stations.json`, adapted from AWC's daily worldwide station
 cache. Four-letter ICAO stations outside the US with METAR or TAF service appear
 on the map, in identifier/name search and in typed routes, including ZUUU and ZSPD.
-FAA features win exact ICAO matches and retain their original identity, coordinates and edition.
+The same response includes US service references for fixed nearby-weather lists;
+these do not add US map points or fill missing FAA facilities. FAA features win
+exact ICAO matches and retain their original identity, coordinates and edition.
 Station points are independent of US chart coverage and share adaptive airport
 density and weather-color demand. Loading the reference does not acquire
 weather for every station; visible pins and selected cards drive report requests.

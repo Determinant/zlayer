@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react';
 import type { CatalogResponse, NavigationData } from '@zlayer/contracts';
-import { attachRouteDepartures, captureRadialPositions, featureIdentifiers, isVorReference, parseRadialDefinition, type RouteDraft, type RoutePlan } from '@zlayer/domain';
+import { attachRouteDepartures, captureRadialPositions, featureIdentifiers, isVorReference, migrateRouteProfileClimb, parseRadialDefinition, type RouteDraft, type RoutePlan } from '@zlayer/domain';
 import { useReferenceBearing } from './use-reference-bearing';
 import { useRouteReferences, type RouteLoadStatus, type RouteAirportStations } from './use-references';
 import { routeResolver } from './resolver';
@@ -19,7 +19,7 @@ export function useRoutePlan(
   // Incremental resolution is provisional: later products can reveal an
   // ambiguous reference. Do not persist inferred positions or procedures yet.
   const normalized = useMemo(() => pending ? draft
-    : captureRadialPositions(attachRouteDepartures(draft, resolved, terminal), resolved), [draft, resolved, terminal, pending]);
+    : captureRadialPositions(attachRouteDepartures(migrateRouteProfileClimb(draft, resolved), resolved, terminal), resolved), [draft, resolved, terminal, pending]);
   useEffect(() => { if (normalized !== draft) onNormalize?.(current => current === draft ? normalized : current); }, [draft, normalized, onNormalize]);
   const plan = useMemo(() => normalized === draft ? resolved : resolver(normalized), [draft, normalized, resolved, resolver]);
   return { plan, data, status };

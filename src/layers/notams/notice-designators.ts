@@ -8,6 +8,15 @@ import { equalNotamSchedules, parseNotamSchedule } from './schedule';
  * closure/segment boundary. A number followed by FT, dimensions, lists, punctuation
  * or unknown prose is not an identifier suffix. All other tokens remain exact. */
 function surfaceBody(text: string) {
+  // FAA's comma separates complete taxiway designators. Only a bounded closure
+  // list admits optional spaces after commas; identifiers and list order stay exact.
+  let commaSpacing = false;
+  text = text.replace(/(^| )(TWY|TXL) ([A-Z]{1,2}(?:[1-9]\d?)?(?:, ?[A-Z]{1,2}(?:[1-9]\d?)?){1,31})(?= CLSD(?: |$))/g,
+    (whole, prefix: string, keyword: string, list: string) => {
+      if (!list.includes(', ')) return whole;
+      commaSpacing = true;
+      return `${prefix}${keyword} ${list.replaceAll(', ', ',')}`;
+    });
   const words = text.split(' '), content: string[] = [], split = new Set<number>(), compact = new Set<number>();
   if (!['APRON', 'TWY'].includes(words[0]!)) return;
   const boundary = (at: number) => words[at] === 'CLSD' || words[at] === 'BTN' ||
@@ -23,7 +32,7 @@ function surfaceBody(text: string) {
     }
     if (split.size + compact.size > 32) return;
   }
-  return { key: content.join(' '), split, compact };
+  return { key: content.join(' '), split, compact, commaSpacing };
 }
 
 /** Equivalent designator spelling, not a general whitespace or typo repair.
@@ -71,7 +80,8 @@ export function surfaceDesignatorEvidence(records: readonly NotamRecord[]): { bo
     if (!locals) return;
   }
   const split = new Set(all.flatMap(body => [...body!.split])), compact = new Set(all.flatMap(body => [...body!.compact]));
-  if (!split.size || [...split].some(slot => !compact.has(slot))) return;
+  const commaSpacing = all.some(body => body!.commaSpacing) && all.some(body => !body!.commaSpacing);
+  if ((!split.size && !commaSpacing) || [...split].some(slot => !compact.has(slot))) return;
   // Presentation only: prefer an observed compact spelling, retaining every raw
   // translation. Length/delivery order never establishes content authority.
   const order = records.map((record, i) => ({ record, splits: bodies[i]!.split.size }))

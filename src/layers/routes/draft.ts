@@ -18,7 +18,7 @@ export function preferredRouteDraft(route: PreferredRouteRecord, pair: RouteAirp
 }
 export function appendRouteText(draft: RouteDraft, input: string): RouteDraft {
   const additions = routeEntriesFromText(input);
-  return additions.length ? { entries: [...draft.entries, ...additions] } : draft;
+  return additions.length ? { ...draft, entries: [...draft.entries, ...additions] } : draft;
 }
 export function insertRouteTextBefore(draft: RouteDraft, beforeEntryId: string, input: string): RouteDraft {
   const index = draft.entries.findIndex(entry => entry.id === beforeEntryId);
@@ -36,7 +36,7 @@ export function replaceRouteText(draft: RouteDraft, entryId: string, input: stri
 }
 export function appendRouteFeature(draft: RouteDraft, feature: GeoPointFeature): RouteDraft {
   const entry = entryForFeature(feature);
-  return entry ? { entries: [...draft.entries, entry] } : draft;
+  return entry ? { ...draft, entries: [...draft.entries, entry] } : draft;
 }
 export function insertRouteFeature(draft: RouteDraft, afterEntryId: string, feature: GeoPointFeature): RouteDraft {
   const index = draft.entries.findIndex(entry => entry.id === afterEntryId);
@@ -91,7 +91,7 @@ export function setRouteArrival(draft: RouteDraft, expected: RouteEntry, arrival
 /** Compare authored entries, including exact entity pins and procedure choices.
  * A newly resolved plan may share the same draft despite a new revision. */
 export function sameRouteDraft(left: RouteDraft, right: RouteDraft): boolean {
-  return left.entries.length === right.entries.length && left.entries.every((entry, index) => {
+  return JSON.stringify(left.profile) === JSON.stringify(right.profile) && left.entries.length === right.entries.length && left.entries.every((entry, index) => {
     const other = right.entries[index]!;
     return entry.id === other.id && entry.text === other.text && entry.pinnedFeatureId === other.pinnedFeatureId &&
       JSON.stringify(entry.radialPosition) === JSON.stringify(other.radialPosition) &&
@@ -107,12 +107,12 @@ export function moveRouteEntry(draft: RouteDraft, fromEntryId: string, toEntryId
   const entries = [...draft.entries];
   const [entry] = entries.splice(from, 1);
   entries.splice(to, 0, entry!);
-  return { entries };
+  return { ...draft, entries };
 }
 function spliceEntries(draft: RouteDraft, index: number, count: number, additions: RouteEntry[] = []): RouteDraft {
   const entries = [...draft.entries];
   entries.splice(index, count, ...additions);
-  return { entries };
+  return { ...draft, entries };
 }
 export function entryForFeature(feature: GeoPointFeature, id?: string): RouteEntry | undefined {
   const text = routeTokenForFeature(feature);

@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { selectNavigationResult as selectAirport } from './navigation-search';
+import { mockWeatherStations, reportStations } from './weather-station-fixture';
+
+test.beforeEach(async ({ context }) => { await mockWeatherStations(context); });
 
 test.use({ locale: 'en-US', timezoneId: 'America/Los_Angeles' });
 
@@ -47,11 +50,11 @@ test('TAF periods follow METAR with category colors, wrap on phones, and survive
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('taf-mobile.png') });
   await selectAirport(page, 'KSMO');
-  await expect(taf).toContainText('No nearby TAF within 50 NM.');
+  await expect(taf).toContainText('No TAF available for KLAX.');
   await expect(taf.locator('code')).toHaveCount(0);
   await selectAirport(page, 'KSBA');
   await expect(taf.locator('code')).toHaveCount(4);
-  expect(requests).toEqual(['KSBA', 'KSMO', 'nearby']);
+  expect(requests).toEqual(['KSBA', 'KBUR,KLAX,KTOA']);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   offline = true;
   await context.setOffline(true);
@@ -92,43 +95,7 @@ const nearbyReports = [
   { icaoId: 'KTOA', lat: 33.80, lon: -118.34 },
 ].map(station => ({ ...report, ...station, rawTAF: rawTAF.replaceAll('KSBA', station.icaoId) }));
 
-test('nearby TAFs refresh their displayed station even when area discovery fails', async ({ page, context }) => {
-  await page.clock.install({ time: now });
-  let areaFailed = false, stationFailed = false;
-  const direct: string[] = [];
-  await context.route('**/api/weather/tafs.json?*', route => {
-    const params = new URL(route.request().url()).searchParams;
-    if (params.has('bbox')) return route.fulfill({ status: areaFailed ? 503 : 200, json: areaFailed ? {} : nearbyReports });
-    const id = params.get('ids')!;
-    direct.push(id);
-    const selected = nearbyReports.find(report => report.icaoId === id);
-    return selected ? route.fulfill({ status: stationFailed ? 503 : 200, json: stationFailed ? {} : [selected] })
-      : route.fulfill({ status: 204 });
-  });
-  await page.goto('/');
-  await selectAirport(page, 'KSMO');
-  const taf = page.getByRole('region', { name: 'TAF', exact: true });
-  const selector = taf.getByRole('combobox', { name: 'TAF station' });
-  await expect(selector).toHaveValue('KLAX');
-  areaFailed = true;
-  await page.clock.runFor(5 * 60_000 + 1000);
-  await expect.poll(() => direct.includes('KLAX')).toBe(true);
-  await expect(taf).toHaveAttribute('aria-busy', 'false');
-  await expect(taf).not.toContainText('Refresh unavailable');
-  await expect(taf).not.toContainText('Cached forecast');
-  await selector.selectOption('KBUR');
-  await page.clock.runFor(5 * 60_000 + 1000);
-  await expect.poll(() => direct.includes('KBUR')).toBe(true);
-  await expect(taf).toHaveAttribute('aria-busy', 'false');
-  await expect(taf).not.toContainText('Refresh unavailable');
-  stationFailed = true;
-  await page.clock.runFor(5 * 60_000 + 1000);
-  await expect(taf).toContainText('Refresh unavailable');
-  await expect(taf).toContainText('Cached forecast');
-  await expect(selector).toHaveValue('KBUR');
-});
-
-test('airports without a TAF choose the nearest current station, allow switching, and retain all choices offline', async ({ page, context }, testInfo) => {
+test('airports without a TAF choose the nearest reference station, allow switching, and retain all choices offline', async ({ page, context }, testInfo) => {
   await page.clock.install({ time: now });
   await page.setViewportSize({ width: 390, height: 844 });
   const errors: string[] = [];
@@ -137,7 +104,7 @@ test('airports without a TAF choose the nearest current station, allow switching
   await context.route('**/api/weather/tafs.json?*', route => {
     if (offline) return route.abort('internetdisconnected');
     const params = new URL(route.request().url()).searchParams;
-    if (params.has('bbox')) {
+    if ((params.get('ids') ?? '').includes('KLAX')) {
       nearbyRequests++;
       return route.fulfill({ status: failed ? 503 : 200, contentType: 'application/json', body: failed ? '' : JSON.stringify([
         ...nearbyReports,
@@ -155,7 +122,7 @@ test('airports without a TAF choose the nearest current station, allow switching
   const selector = taf.getByRole('combobox', { name: 'TAF station' });
   await expect(selector).toHaveValue('KLAX');
   await expect(selector.locator('option')).toHaveText([
-    /KLAX · .* NM SE/, /KBUR · .* NM N/, /KTOA · .* NM SE/, /KOLD · .* · Expired/,
+    /KLAX · .* NM SE/, /KBUR · .* NM N/, /KTOA · .* NM SE/,
   ]);
   await expect(taf).toContainText(/Forecast for KLAX · .* NM SE of KSMO/);
   await expect(taf.locator('code').first()).toContainText('TAF KLAX');
@@ -204,27 +171,28 @@ test('an airport without an ICAO weather identifier can still use nearby forecas
   const requests: string[] = [];
   let failed = true;
   await context.route('**/api/weather/tafs.json?*', route => {
-    requests.push(new URL(route.request().url()).searchParams.has('bbox') ? 'nearby' : 'station');
+    requests.push((new URL(route.request().url()).searchParams.get('ids') ?? '').includes('KLAX') ? 'nearby' : 'station');
     if (failed) return route.fulfill({ status: 503 });
     return route.fulfill({ json: nearbyReports });
   });
   await page.goto('/');
   await selectAirport(page, 'KSMO');
   const taf = page.getByRole('region', { name: 'TAF', exact: true });
-  await expect(taf).toContainText('Nearby TAF unavailable · Refresh failed');
+  await expect(taf).toContainText('TAF unavailable for KLAX · Refresh failed');
   await expect(taf).not.toContainText('No nearby TAF within');
   await context.setOffline(true);
-  await expect(taf).toContainText('No saved nearby TAF within 50 NM · Offline');
+  await expect(taf).toContainText('No saved TAF for KLAX · Offline');
   failed = false;
   await context.setOffline(false);
+  await expect(taf).toContainText('Updated');
   await expect(page.getByRole('combobox', { name: 'TAF station' })).toHaveValue('KLAX');
   expect(requests).toEqual(['nearby', 'nearby']);
 });
 
-test('automatic nearby selection follows forecast expiry while offline', async ({ page, context }) => {
+test('automatic nearby selection stays fixed through forecast expiry while offline', async ({ page, context }) => {
   await page.clock.install({ time: now });
   await context.route('**/api/weather/tafs.json?*', route => {
-    if (!new URL(route.request().url()).searchParams.has('bbox')) return route.fulfill({ status: 204 });
+    if (!(new URL(route.request().url()).searchParams.get('ids') ?? '').includes('KLAX')) return route.fulfill({ status: 204 });
     return route.fulfill({ json: nearbyReports.slice(0, 2).map(report => report.icaoId === 'KLAX'
       ? { ...report, validTimeTo: from + 120 } : report) });
   });
@@ -234,79 +202,71 @@ test('automatic nearby selection follows forecast expiry while offline', async (
   await expect(selector).toHaveValue('KLAX');
   await context.setOffline(true);
   await page.clock.runFor(150_000);
-  await expect(selector).toHaveValue('KBUR');
-  await expect(selector.locator('option')).toHaveText([/KBUR/, /KLAX.*Expired/]);
+  await expect(selector).toHaveValue('KLAX');
+  await expect(selector.locator('option')).toHaveText([/KLAX.*Expired/, /KBUR/, /KTOA/]);
 });
 
-test('an expired local TAF remains selectable and becomes the default when nearby forecasts expire offline', async ({ page, context }) => {
+test('an expired local TAF keeps its geographic priority and manual alternatives survive until reload', async ({ page, context }) => {
+  await mockWeatherStations(context, [{ id: 'KSMO', coordinates: [-118.45, 34.02] }, reportStations[1]!]);
   await page.clock.install({ time: now });
   let offline = false;
   await context.route('**/api/weather/tafs.json?*', route => {
     if (offline) return route.abort('internetdisconnected');
-    return route.fulfill({ json: new URL(route.request().url()).searchParams.has('bbox')
-      ? [{ ...nearbyReports[1], validTimeTo: from + 120 }]
-      : [{ ...report, icaoId: 'KSMO', validTimeFrom: from - 86400, validTimeTo: from,
+    return route.fulfill({ json: [{ ...nearbyReports[1], validTimeTo: from + 120 },
+      { ...report, icaoId: 'KSMO', validTimeFrom: from - 86400, validTimeTo: from,
         rawTAF: rawTAF.replaceAll('KSBA', 'KSMO') }] });
   });
-  await page.goto('/');
-  await selectAirport(page, 'KSMO');
+  await page.goto('/'); await selectAirport(page, 'KSMO');
   const taf = page.getByRole('region', { name: 'TAF', exact: true });
   const selector = taf.getByRole('combobox', { name: 'TAF station' });
-  await expect(selector).toHaveValue('KLAX');
-  await expect(selector.locator('option')).toHaveText([/KLAX/, /KSMO · 0.0 NM.*Expired/]);
-  await selector.selectOption('KSMO');
-  await page.clock.runFor(30_000);
   await expect(selector).toHaveValue('KSMO');
+  await expect(selector.locator('option')).toHaveText([/KSMO · 0.0 NM.*Expired/, /KLAX/]);
   await expect(taf).toContainText('Expired forecast');
-  await expect(taf.locator('code').first()).toContainText('TAF KSMO');
+  await selector.selectOption('KLAX');
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-  offline = true;
-  await context.setOffline(true);
-  await page.reload();
-  await expect(selector).toHaveValue('KLAX');
+  offline = true; await context.setOffline(true);
   await page.clock.runFor(150_000);
-  await expect(selector).toHaveValue('KSMO');
+  await expect(selector).toHaveValue('KLAX');
   await expect(selector.locator('option')).toHaveText([/KSMO.*Expired/, /KLAX.*Expired/]);
+  await page.reload();
+  await expect(selector).toHaveValue('KSMO');
   await expect(taf.locator('code').first()).toContainText('TAF KSMO');
 });
 
-test('a recovered airport forecast stays current when nearby discovery fails', async ({ page, context }) => {
+test('partial batch recovery refreshes one station without changing selection or claiming freshness for an omitted station', async ({ page, context }) => {
+  await mockWeatherStations(context, [...reportStations, { id: 'KSMO', coordinates: [-118.45, 34.02] }]);
   await page.clock.install({ time: now });
-  let recovered = false, searches = 0;
+  let recovered = false, requests = 0;
   await context.route('**/api/weather/tafs.json?*', route => {
-    if (new URL(route.request().url()).searchParams.has('bbox')) {
-      searches++;
-      return recovered ? route.fulfill({ status: 503 }) : route.fulfill({ json: nearbyReports });
-    }
-    return recovered ? route.fulfill({ json: [{ ...report, icaoId: 'KSMO', rawTAF: 'TAF KSMO TEST' }] })
-      : route.fulfill({ status: 204 });
+    requests++;
+    return route.fulfill({ json: recovered ? [{ ...report, icaoId: 'KSMO', rawTAF: 'TAF KSMO TEST' }] : nearbyReports });
   });
-  await page.goto('/');
-  await selectAirport(page, 'KSMO');
+  await page.goto('/'); await selectAirport(page, 'KSMO');
   const taf = page.getByRole('region', { name: 'TAF', exact: true });
   const selector = taf.getByRole('combobox', { name: 'TAF station' });
-  await expect(selector).toHaveValue('KLAX');
+  await expect(selector).toHaveValue('KSMO');
+  await expect(taf).toContainText('No TAF available for KSMO');
   await selector.selectOption('KBUR');
+  await expect(taf).toContainText('TAF KBUR');
   recovered = true;
   await page.clock.runFor(5 * 60_000 + 1000);
-  await expect(taf).toContainText('Refresh unavailable');
+  await expect(taf).toContainText('No current forecast returned');
   await expect(selector).toHaveValue('KBUR');
   await selector.selectOption('KSMO');
   await expect(taf.locator('code').first()).toContainText('TAF KSMO TEST');
   await expect(taf).toContainText('Updated');
-  await expect(taf).not.toContainText('Refresh unavailable');
-  expect(searches).toBe(2);
+  expect(requests).toBe(2);
 });
 
-test('changing airports during nearby discovery cannot replace the new airport forecast', async ({ page, context }) => {
+test('changing airports while nearby TAFs load cannot replace the new airport forecast', async ({ page, context }) => {
   await page.clock.install({ time: now });
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
-  let searching = false;
+  let requestStarted = false;
   await context.route('**/api/weather/tafs.json?*', async route => {
     const params = new URL(route.request().url()).searchParams;
-    if (params.has('bbox')) {
-      searching = true;
+    if ((params.get('ids') ?? '').includes('KLAX')) {
+      requestStarted = true;
       await pending;
       await route.fulfill({ json: nearbyReports });
     } else if (params.get('ids') === 'KSBA') await route.fulfill({ json: [report] });
@@ -314,7 +274,7 @@ test('changing airports during nearby discovery cannot replace the new airport f
   });
   await page.goto('/');
   await selectAirport(page, 'KSMO');
-  await expect.poll(() => searching).toBe(true);
+  await expect.poll(() => requestStarted).toBe(true);
   await selectAirport(page, 'KSBA');
   const taf = page.getByRole('region', { name: 'TAF', exact: true });
   await expect(taf.locator('code').first()).toContainText('TAF KSBA');

@@ -65,16 +65,16 @@ for (const product of ['metar', 'taf'] as const) {
     assert.ok(restored.get(lastAccepted)?.report, 'recent complete reports survive optional persistence');
   });
 
-  test(`${product} commits nearby admission atomically and retries after an oversized batch`, async () => {
+  test(`${product} commits station-batch admission atomically and retries after an oversized batch`, async () => {
     let time = initial, oversized = false, revised = false;
     const nearbyReport = (id: string, raw: string) => ({ ...make(id, raw), ...(product === 'taf' ? { lat: 37, lon: -122 } : {}) });
     const large = (id: string) => nearbyReport(id, 'x'.repeat(60_000));
     const client = create({ now: () => time, fetch: async input => {
-      const id = new URL(String(input)).searchParams.get('ids');
-      return Response.json(envelope(id ? [large(id)] : [nearbyReport('KAAA', revised ? 'REVISED' : 'FIRST'),
+      const id = new URL(String(input)).searchParams.get('ids')!;
+      return Response.json(envelope(!id.includes(',') ? [large(id)] : [nearbyReport('KAAA', revised ? 'REVISED' : 'FIRST'),
         oversized ? large('KBBB') : nearbyReport('KBBB', revised ? 'REVISED' : 'FIRST')]));
     } });
-    await client.refreshNearby([-122, 37], signal);
+    await client.refresh(['KAAA', 'KBBB'], signal);
     const first = client.get('KAAA'), second = client.get('KBBB');
     assert.ok(first?.report && second?.report);
     let full = false;
@@ -85,14 +85,15 @@ for (const product of ['metar', 'taf'] as const) {
     }
     assert.ok(full, 'reach aggregate capacity with individually admissible reports');
     time += 5 * 60_000; oversized = true; revised = true;
-    await client.refreshNearby([-122, 37], signal);
-    assert.match(client.nearbyStatus([-122, 37])?.error ?? '', /cache exceeds/);
-    assert.equal(client.get('KAAA'), first, 'earlier reports and freshness must not partially commit');
-    assert.equal(client.get('KBBB'), second);
-    assert.equal(client.nearbyStatus([-122, 37])?.checkedAt, initial);
+    await client.refresh(['KAAA', 'KBBB'], signal);
+    assert.match(client.get('KAAA')?.error ?? '', /cache exceeds/);
+    assert.equal(client.get('KAAA')?.report, first?.report, 'earlier reports must not partially commit');
+    assert.equal(client.get('KBBB')?.report, second?.report);
+    assert.equal(client.get('KBBB')?.checkedAt, initial);
+    assert.equal(client.get('KAAA')?.checkedAt, initial);
     time += 5 * 60_000; oversized = false;
-    await client.refreshNearby([-122, 37], signal);
-    assert.equal(client.nearbyStatus([-122, 37])?.error, undefined);
+    await client.refresh(['KAAA', 'KBBB'], signal);
+    assert.equal(client.get('KAAA')?.error, undefined);
     assert.equal(client.get('KAAA')?.checkedAt, time);
     assert.equal(client.get('KBBB')?.checkedAt, time);
   });
@@ -115,7 +116,7 @@ for (const product of ['metar', 'taf'] as const) {
 }
 
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
-for (const product of ['metar', 'taf'] as const) test(`${product} shares normalized nearby demand and admits station/area reads together`, async () => {
+for (const product of ['metar', 'taf'] as const) test(`${product} shares normalized batch demand and bounds concurrent station requests`, async () => {
   const requests: { signal: AbortSignal; finish: () => void }[] = [];
   const options = { fetch: (async (_url, init) => new Promise<Response>(resolve => {
     requests.push({ signal: init!.signal!, finish: () => resolve(new Response(null, { status: 204 })) });
@@ -123,17 +124,17 @@ for (const product of ['metar', 'taf'] as const) test(`${product} shares normali
   const endpoint = new URL(`https://test/${product}`);
   const client = product === 'metar' ? new MetarClient(endpoint, options) : new TafClient(endpoint, options);
   const first = new AbortController(), second = new AbortController();
-  const cancelled = assert.rejects(client.refreshNearby([-118, 34], first.signal), { name: 'AbortError' });
-  const shared = client.refreshNearby([242, 34], second.signal);
+  const cancelled = assert.rejects(client.refresh(['KCCC', 'KDDD'], first.signal), { name: 'AbortError' });
+  const shared = client.refresh([' kddd ', 'kccc'], second.signal);
   const station = (id: string) => client instanceof MetarClient ? client.refresh([id], second.signal) : client.refresh(id, second.signal);
   const direct = station('KAAA'), queued = station('KBBB');
   await flush(); assert.equal(requests.length, 2);
   first.abort(); await cancelled;
-  assert.equal(requests[0]!.signal.aborted, false, 'remaining consumer owns the area request');
+  assert.equal(requests[0]!.signal.aborted, false, 'remaining consumer owns the batch request');
   requests[0]!.finish(); requests[1]!.finish(); await flush();
   assert.equal(requests.length, 3, 'queued station starts when a slot is released');
   requests[2]!.finish(); await Promise.all([shared, direct, queued]);
-  assert.ok(client.nearbyStatus([-118, 34])?.checkedAt);
+  assert.ok(client.get('KCCC')?.checkedAt);
 });
 
 test('TAF station sharing normalizes identifiers and last-user cancellation prevents publication', async () => {

@@ -189,7 +189,8 @@ export function createRouteResolver(
 
 export function emptyRoutePlan(input: string | RouteDraft = ''): RoutePlan {
   const entries = typeof input === 'string' ? routeEntriesFromText(input, {}, index => `token:${index}`) : input.entries;
-  return { revision: ++planRevision, entries, tokens: entries.map(entry => entry.text), waypoints: [], legs: [],
+  return { ...(typeof input !== 'string' && input.profile ? { profile: input.profile } : {}),
+    revision: ++planRevision, entries, tokens: entries.map(entry => entry.text), waypoints: [], legs: [],
     airways: [], procedures: [], tecRoutes: [], transitions: [], issues: [], unresolved: [], distanceNm: 0 };
 }
 

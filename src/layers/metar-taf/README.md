@@ -41,7 +41,8 @@ Airport cards use zero demand debounce; map demand uses the default 250 ms.
 
 `metar-taf/airport-weather.tsx` composes two instances of `station-weather.tsx`,
 which owns selection, the station dropdown, refresh and cleanup. `nearby-stations.ts`
-handles both report formats' station identity, freshness and nearby ranking.
+selects the closest reference stations independently of report state and supplies
+display freshness checks.
 Station selectors use core's [compact fields](../../../docs/features/shared-ui.md#shared-controls),
 including shared focus styling and touch text sizing. Compact report formatting
 remains plugin-owned. The METAR and TAF report views remain separate, as do their clients' validation,
@@ -49,8 +50,9 @@ request formats, retry policies and cache keys through core-managed slots (`zlay
 `zlayer-plugin:metar:tafs`). The former `zlayers.metars.v1` and `zlayers.tafs.v1`
 slots are read when the new slot is absent; new cache writes stay in the plugin scope.
 Selections and refresh timers remain independent. Display-age timers pause while
-the document is hidden and reconcile immediately on resume. A current local report
-with no manually selected alternative avoids scanning the nearby-report cache. The METAR map identity and saved
+the document is hidden and reconcile immediately on resume. Station selection is
+memoized by airport location and reference catalog, without scanning report caches.
+The METAR map identity and saved
 visibility setting remain `metar`; the directory name describes the module's scope.
 
 An airport with unstowed details draws its weather circle in the shared selected-symbol
@@ -72,8 +74,8 @@ Airport visibility, the METAR toggle, document visibility, and
 network availability control whether map requests run. Map METARs use gateway AWC
 latest-report queries containing up to 100 station IDs, with two batches in flight, a 20-second
 timeout and one retry for transient failures. For example, 250 demanded airports
-need three requests, not 250 station lookups. Nearby METAR discovery uses a bounded
-geographic query, split at the dateline. Cached station checks avoid repeat requests
+need three requests, not 250 station lookups. Nearby station membership comes from
+the reference catalog. Cached station checks avoid repeat requests
 when revisiting a view. Queries omit `hours`: requesting two hours of history
 downloads redundant observations and can reach AWC's 400-report limit in dense
 views. The two-hour map-color age limit remains independent of acquisition.
@@ -95,20 +97,29 @@ offline reports cannot leave a frozen relative-age label.
 While the weather plugin is loaded, an open airport Info card adds independent
 METAR and TAF demand through
 `metar-taf/station-weather.tsx`, even when map weather or Airports is hidden.
-Each report checks the airport's station on opening and at its own interval while
-online and visible. If the local report is absent or no longer current, a nearby
-search covers 50 NM; a manually selected alternative keeps nearby refreshes active.
-The airport's own station and the displayed nearby station are checked directly
-in parallel. Each completed check updates the card without waiting for the other.
-Nearby-area responses continue discovering and refreshing alternatives; selecting
-an alternative keeps that area demand active. An area-search failure does not
-mark a successfully checked displayed station unavailable. Failed station checks
-still retain their cached/error status unless a successful area response refreshes them.
-Changing airport, closing or stowing the card, or opening Plates cancels these requests without
-stopping map demand. Stowing preserves the selected stations and resumes demand
-when the card reopens. The card and map share the METAR client and cache. Nearby
-reports are labeled with their source and never substitute for the selected
-airport's map category or runway wind.
+Each card computes at most five station choices within an inclusive 50 NM radius
+from the shared AWC station reference, filtered separately by its METAR/TAF service
+flags and sorted by great-circle distance then station ID. An eligible local
+station has zero distance and counts toward the five-station limit. The choices
+and initial selection are available before report requests finish and never depend
+on cached report contents, response order, missing data, cancellation, expiry or
+refresh failures.
+The reference is shared with Navigation's map/search catalog; a compatible US
+station extension supplies domestic weather references without replacing FAA map
+features. Reference loading/failure is distinct from report loading/failure.
+Deploy the info-server extension before this PWA: older catalogs remain readable
+but cannot supply US nearby choices. Existing PWAs retain their international map
+projection when receiving the extended catalog.
+
+Each product requests its fixed station list in one ID batch while the card is
+online and visible, on its own cadence. METAR shares station demand with the map;
+TAF reuses successful checks and coalesces identical normalized batches. Selecting
+another option reads the same cache immediately and does not restart the timer or
+fetch another report. Closing, stowing, changing airport, or opening Plates
+cancels card demand without stopping independent map demand. Stowing preserves
+manual choices; reopening reads current cache state. Nearby reports are labeled
+with their source and never substitute for the selected airport's map category
+or runway wind.
 
 Latest-known observations survive viewport changes and map remounts; browser storage
 restores up to 5,000 stations across page loads. Observation time and successful-check
@@ -184,7 +195,7 @@ another station that an active consumer may need. A saturated cache can therefor
 reject new reports until smaller replacements or ordinary count eviction release
 capacity; this deliberately favors explicit unavailable state over silent loss of
 accepted reports. Refreshes remain retryable and cached reports keep their times.
-Station batches and complete nearby searches stage their selected reports and
+Station batches stage their selected reports and
 final aggregate weight before changing live entries. Admission failure retains
 every previous report and successful source check; smaller replacements can
 release capacity within the same successful batch.
@@ -203,7 +214,7 @@ or the transient bounded response parse.
 Blank `VITE_ZLAYERS_METAR_URL` and `VITE_ZLAYERS_TAF_URL` use the same-origin
 `/api/weather/metars.geojson` and `/api/weather/tafs.json` routes. The
 [TypeScript info server](../../../tools/info-server/README.md) reads AWC, shares
-queries across viewers and keeps requested reports warm. Map, card and nearby
+queries across viewers and keeps requested reports warm. Map and card
 requests use the same AWC source. The gateway preserves full coded reports and
 source fields; clients still validate and normalize the reports before display.
 
@@ -214,18 +225,18 @@ join by exact ICAO identifier; no nearby report colors another airport's pin.
 Catalog loading is shared and infrequent, while visible pins and selected cards
 retain the existing bounded station batches and report refresh cadence.
 
-Gateway responses carry `X-Weather-Checked-At`. A cache hit retains this upstream
-check time; the browser's attempt time remains separate. Nearby results use the
-oldest contributing check. A failed update preserves saved reports with visible
-cached/error state. The gateway never labels an expired response fresh.
+Gateway responses carry `X-Weather-Checked-At`, the oldest contributing upstream
+check time. Cache hits retain it; the browser's attempt time remains separate.
+A failed update preserves saved reports with visible cached/error state. The
+gateway never labels an expired response fresh.
 
 METAR batches up to 100 stations with
 two requests in flight, latest reports and one-minute demand cadence; TAF
-refreshes the selected station every five minutes. Both use complete AWC area
-queries for nearby reports and share station caches between map/card/nearby demand.
+refreshes the card's station list every five minutes. Both fetch explicit station
+IDs and retain station caches; no area-query cache or report-driven discovery remains.
 Explicit report URLs must implement the same AWC contracts.
 
-AWC supplies complete coded reports and nearby queries. The retired NWS/GIS
+AWC supplies complete coded reports and station references. The retired NWS/GIS
 adapters had different publication delays and incomplete nearby TAF discovery;
 raw-less sensor updates cannot replace a coded METAR. Such legacy sensor caches
 are ignored on restore. Coded saved reports retain original labels until refreshed.
@@ -274,20 +285,13 @@ observation-date declination hook, and runway model demand follows airport Info 
 Model loading follows the open report card and selected feed revision, using the
 shared reference cache and retrying on reopening or reconnection.
 
-While an airport's Info card is open, an absent, older-than-two-hours, future-dated,
-undated or NIL METAR triggers an AWC search within 50 NM. TAF makes an AWC area query when the local
-forecast is missing, NIL, cancelled or expired. Complete successful searches
-publish together; failure or cancellation cannot publish partial nearby reports.
-Clients share their own station/nearby caches and refresh clocks. METAR defaults to
-the airport's own saved observation, including reports older than two hours, with
-observation time, age and cached status visible. A stale local METAR stays first
-in the dropdown; nearby reports remain selectable and are ranked by currentness,
-then distance. Without a usable local observation, METAR defaults to the best-ranked
-nearby report. TAF continues to prefer current forecasts over expired ones, then
-distance. Manual station selections survive refreshes. Nearby reports do
-not supply the selected airport's map category or runway wind. The nearest
-station is a geographic default; it is not a claim of equivalent local weather.
-TAF's nearby default follows [ForeFlight's nearby-forecast convention](https://support.foreflight.com/hc/en-us/articles/203723849-How-are-TAF-and-MOS-forecasts-selected-to-display-for-an-airport).
+The station selector follows the fixed geographic ordering described under
+[demand and refresh](#demand-refresh-and-recovery). It defaults to the first
+station and preserves manual selection through refreshes. Missing, stale, expired,
+NIL and cancelled reports remain states of that station; they never remove an
+option or promote a farther station. A selected station without data shows its
+own unavailable state rather than substituting another airport's report.
+The nearest station is a geographic default, not a claim of equivalent local weather.
 
 METARs and TAFs both keep product-owned, per-station caches in memory and localStorage
 through core-managed slots (`zlayer-plugin:metar:metars` and
@@ -298,16 +302,17 @@ online, and bypass service-worker weather fallback with `cache: 'no-store'`.
 Legacy same-origin report endpoints also explicitly bypass that fallback regardless
 of request cache mode. TAFs refresh every five minutes while the Info card is visible, versus one
 minute for demanded METARs, and retain up to 200 stations versus 5,000 METAR stations.
-Nearby METARs and TAFs share their respective caches with direct station lookups,
-including station coordinates for offline discovery; switching among fetched alternatives needs no
-extra station request. Cached observations and forecasts remain available
+Nearby METARs and TAFs use the same station caches as other direct lookups.
+Saved station references preserve the choices offline, independently of which
+reports were saved; switching among fetched alternatives needs no extra request. Cached observations and forecasts remain available
 offline with their timestamps and stale state visible. Only fetched weather is
 saved; regional chart downloads do not prefetch weather. Acquisition uses the shared AWC gateway by default; report normalization and offline
 caching remain in the app. There is no scheduled weather publisher.
 
 TAF text stays coded below METAR, with one colored line per forecast period and no
 separate decoded TAF panel. Cached, expired, cancelled, missing and failed-refresh
-states are explicit; an empty nearby search has a distinct status from a failed refresh.
+states are explicit; an empty reference range, unavailable reference catalog and
+missing or failed report are distinct states.
 The normalized `fcsts` entries retain the AWC-compatible contract: visibility in statute miles
 and cloud bases/vertical visibility in **feet**, unlike METAR GeoJSON cloud bases
 in hundreds of feet. Raw change groups are matched to the decoded periods by type
@@ -431,13 +436,19 @@ fields remain intact. These are interpretation limits, not source truncation.
   future/undated/NIL reports, hidden-state reconciliation and timer cleanup without
   changing saved observations. [Station browser tests](../../../test/e2e/metar.spec.ts)
   cover stale local defaults, manual nearby selection and offline restoration.
+- [Nearby station tests](../../../test/nearby-stations.test.ts) cover inclusive
+  radius boundaries, distance ties and the five-station cap.
+  [Station reference tests](../../../test/airport-stations.test.ts) check KPAO's
+  choices against captured AWC service references.
+  [Combined report browser tests](../../../test/e2e/metar-taf.spec.ts) verify that
+  a KOAK-only report cache still offers the fixed KPAO lists before weather
+  arrives, preserving selection through missing data, expiry and failures.
 - [Plugin browser regressions](../../../test/e2e/weather-plugins.spec.ts) cover
   independent weather/navigation activation, persisted disabled state, report and
   runway-wind removal, stopped refresh requests, and cached reports when re-enabled.
 
-Nearby requests coalesce by normalized area within each product. METAR nearby
-reads share the existing two admitted station-batch slots; TAF direct and nearby
-reads share two slots and duplicate station identifiers coalesce after normalization.
+METAR card requests share the existing two admitted station-batch slots with map
+demand. TAF batches share two slots and identical normalized ID sets coalesce.
 Each consumer cancels its own wait; the last consumer cancels queued/active work.
 METAR and TAF retain separate data, freshness and failure policies.
 

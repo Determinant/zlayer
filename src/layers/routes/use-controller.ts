@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ComponentProps } from 'react';
+import { DEFAULT_ROUTE_PROFILE } from '@zlayer/domain';
 import type { CatalogResponse } from '@zlayer/contracts';
 import type { GpsService } from '../../core/gps/service';
 import type { RouteBar } from './bar';
@@ -19,6 +20,9 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled, air
   gps: Pick<GpsService, 'subscribe' | 'getSnapshot'>; directToEnabled: boolean;
 }) {
   const [draft, update] = useRouteDraft();
+  const onCruiseAltitudeChange = useCallback((cruiseAltitudeFt: number) => update(current => ({ ...current,
+    profile: { ...(current.profile ?? DEFAULT_ROUTE_PROFILE), cruiseAltitudeFt },
+  })), [update]);
   const [focusNonce, setFocusNonce] = useState(0);
   const [recommendations, setRecommendations] = useState<RouteMapPreview>();
   const [approach, setApproach] = useState<RouteMapPreview>();
@@ -51,5 +55,5 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled, air
   } satisfies Omit<ComponentProps<typeof RouteBar>, 'catalog' | 'onOpenPlate'>;
   return { ...route, hasEntries: draft.entries.length > 0, preview, confirmation, barProps,
     featureRoute: { plan: route.plan, update, onDirectTo: directTo, navigationData: route.data, catalog, onIdentificationPreview: setApproach },
-    mapInput: { route: route.plan, routePreview: preview, displayedRoutes, focusNonce, actions } };
+    mapInput: { route: route.plan, routePreview: preview, displayedRoutes, focusNonce, actions, onCruiseAltitudeChange } };
 }

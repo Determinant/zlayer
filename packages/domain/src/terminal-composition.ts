@@ -77,7 +77,8 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
       }
       if (preview.extension) (plan.approachExtensions ??= []).push(preview.extension);
       if (preview.depictions.length) (plan.approachDepictions ??= []).push(...preview.depictions);
-      (plan.terminalPaths ??= []).push({ kind, owner, points: preview.points, spans: preview.spans, issues: preview.issues, policy: preview.policy });
+      (plan.terminalPaths ??= []).push({ kind, owner, airport, waypoints: children,
+        points: preview.points, spans: preview.spans, issues: preview.issues, policy: preview.policy });
     }
     return attachment;
   };

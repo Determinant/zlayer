@@ -140,6 +140,7 @@ points and responsibilities. Packaging products separately remains a design ques
 charts/cycles.json                # available edition dates
 charts/terrain/manifest.json      # feed-wide, versioned elevation packages
 charts/obstacles/manifest.json    # feed-wide FAA Daily DOF dataset
+charts/airspace/manifest.json     # feed-wide FAA B/C/D and SUA volumes
 charts/glide/manifest.json        # optional prepared off-airport candidate areas
 charts/<cycle>/
 ├── *.pdf

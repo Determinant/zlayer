@@ -63,6 +63,11 @@ depictions and do not advance the route to a different fix. A span may account f
 several adjacent source legs, but the interpreter must account for every selected
 leg. Revisited fixes remain distinct occurrences in the sequence.
 
+The [NavLog altitude profile](profile.md#procedure-geometry-and-holds) reuses these
+same spans and procedure planning connections for a separately labelled distance
+estimate, including one displayed circuit per hold. This does not change measured
+route distance, gap diagnostics or guidance eligibility.
+
 Diagnostics distinguish `missing-reference`, `unsupported-leg`,
 `inconsistent-constraints`, `no-forward-intersection`, `manual-termination`, and `geometry-review`. They identify the relevant leg and
 missing field or failed constraint. `manual-termination` is an expected open end,

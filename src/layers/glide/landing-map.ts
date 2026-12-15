@@ -15,11 +15,24 @@ import type { LandingDisplayWorker } from './landing-display';
 import { emptyAreas, type GlideAreas } from './types';
 import type { LandingHeatImage } from './landing-heat';
 import { createLandingHeatLayer } from './landing-heat-layer';
+import { nearbyGlideOrigin } from './coverage';
 
 export type LandingInput = { catalog?: CatalogReadSource | undefined; enabled: boolean; segments: Segment[]; ranges: GlideAreas; retry: number };
 const HEAT = 'glide-landing-shading', RASTER = 'glide-landing-detail-image';
 const SOURCE = 'glide-landing-areas', LAYERS = ['glide-landing-fill', 'glide-landing-trim', 'glide-landing-outline'];
 const colors: ExpressionSpecification = ['match', ['get', 'tier'], 2, '#53e52d', '#a23bff'];
+
+/** Only a nearby live range may retain completed detail during replacement.
+ * Compare against the displayed snapshot, so repeated fixes cannot extend it
+ * indefinitely. Manual points and other planning changes invalidate immediately. */
+function nearbyRanges(previous: GlideAreas, next: GlideAreas): boolean {
+  const a = previous.features.find(f => f.properties?.glideKind === 'ownship')?.properties;
+  const b = next.features.find(f => f.properties?.glideKind === 'ownship')?.properties;
+  return !!a && !!b && !b.glideIncomplete && a.glideRatio === b.glideRatio
+    && nearbyGlideOrigin(a.glideOrigin, b.glideOrigin, a.glideAltitudeFt, b.glideAltitudeFt, b.glideRatio)
+    && JSON.stringify(previous.features.filter(f => f.properties?.glideKind !== 'ownship'))
+      === JSON.stringify(next.features.filter(f => f.properties?.glideKind !== 'ownship'));
+}
 
 export function createLandingLayer(onStatus: (status: LandingStatus) => void): MapLayerModule<LandingInput> & { inspectAt(point: { x: number; y: number }): (() => Promise<LandingSelection | null>) | undefined } {
   const heatLayer = createLandingHeatLayer(HEAT, () => status(lastStatus));
@@ -32,23 +45,29 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
   let timer: ReturnType<typeof setTimeout> | undefined, stopInventory: (() => void) | undefined;
   let sources = landingSources(undefined, "http://localhost/"), sourceIdentity = "";
   let lastStatus: LandingStatus = { state: 'idle' };
+  let statusKey = '', retainedState: LandingStatus['state'] | undefined;
   const status = (next: LandingStatus) => {
-    lastStatus = next;
-    onStatus(input.enabled && (heatLayer.failed || submission?.failed) ? { ...next, state: 'error' } : next);
+    if (next.state !== 'loading') retainedState = undefined;
+    lastStatus = next.state === 'loading' && retainedState ? { ...next, state: retainedState } : next;
+    const visible = input.enabled && (heatLayer.failed || submission?.failed) ? { ...lastStatus, state: 'error' as const } : lastStatus;
+    const key = JSON.stringify(visible);
+    if (key !== statusKey) { statusKey = key; onStatus(visible); }
   };
   let submission: ReturnType<typeof createSourceSubmission> | undefined;
   let upload: AbortController | undefined;
-  let collection: FeatureCollection = emptyLandings(), retried = false;
+  let collection: FeatureCollection = emptyLandings(), collectionRevision = 0, retried = false;
+  let displayedRanges = emptyAreas();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingKey: { key: string; revision: number; status: LandingStatus } | undefined;
+  let pendingKey: { key: string; revision: number; status: LandingStatus; ranges: GlideAreas } | undefined;
   const acknowledgeDetail = (key: string) => { renderedKey = `${renderedKey?.split('/')[0] ?? ''}/${key}`; };
   const vectorVisibility = (visible: boolean) => {
     const value = visible ? 'visible' : 'none';
     for (const id of LAYERS) if (map?.getLayer(id) && map.getLayoutProperty(id, 'visibility') !== value) map.setLayoutProperty(id, 'visibility', value);
   };
   const renderCollection = async (data: FeatureCollection, retry = false) => {
+    if (retry && collectionRevision !== revision) return false;
     collection = data;
-    if (!retry) { retried = false; pendingKey = undefined; clearTimeout(retryTimer); retryTimer = undefined; }
+    if (!retry) { collectionRevision = revision; retried = false; pendingKey = undefined; clearTimeout(retryTimer); retryTimer = undefined; }
     if (!data.features.length) vectorVisibility(false);
     const active = submission;
     if (!active) return false;
@@ -60,6 +79,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
       if (accepted) {
         vectorVisibility(data.features.length > 0);
         if (retry && pendingKey?.revision === revision) {
+          displayedRanges = pendingKey.ranges;
           acknowledgeDetail(pendingKey.key); status(pendingKey.status); pendingKey = undefined;
         }
       }
@@ -68,6 +88,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
     finally { if (upload === pending) upload = undefined; }
   };
   const clearDetail = () => {
+    displayedRanges = emptyAreas(); retainedState = undefined;
     renderedKey = `${renderedKey?.split('/')[0] ?? ''}/`;
     void renderCollection(emptyLandings());
     detailImage = null;
@@ -95,7 +116,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
     if (map.isMoving() && !followingGps) { waitingForCamera = true; return; }
     waitingForCamera = false;
     if (running) { queued = true; return; }
-    const job = running = { revision, heatRevision }, bounds = map.getBounds(), zoom = map.getZoom();
+    const job = running = { revision, heatRevision }, bounds = map.getBounds(), zoom = map.getZoom(), ranges = input.ranges;
     const cachedOnly = reclip && !!client && !client.retired;
     reclip = false;
     let more = false;
@@ -103,6 +124,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
     const discover = map.getZoom() >= 7 && width <= 45 && height <= 25;
     const now = Date.now();
     const check = !cachedOnly && discover && (now < lastCheck || now >= refreshAfter && (revalidate || now - lastCheck >= 5 * 60_000));
+    if (displayedRanges.features.length && ['ready', 'partial', 'limited'].includes(lastStatus.state)) retainedState = lastStatus.state;
     status({ ...lastStatus, state: discover ? 'loading' : 'zoom' });
     try {
       if (!client || client.retired) {
@@ -111,7 +133,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
       }
       const result = await client.call(worker => worker.query({ id: job.revision,
         sources, manifestUrl: new URL(`${chartRoot()}/glide/manifest.json`, location.href).href,
-        bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], segments: input.segments, ranges: input.ranges, zoom,
+        bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()], segments: input.segments, ranges, zoom,
         discover, cachedOnly, heatTiles: heatLayer.keys(), revalidate: check, ...(renderedKey === undefined ? {} : { renderedKey }),
       }));
       if (!map || job.heatRevision !== heatRevision) return;
@@ -135,7 +157,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
       const submitted = result.collection ? renderCollection(result.collection) : undefined;
       // Retain the receipt before awaiting MapLibre: an error event can schedule
       // a successful retry while the original upload promise is still pending.
-      const receipt = pendingKey = { key: detailKey, revision, status: result.status };
+      const receipt = pendingKey = { key: detailKey, revision, status: result.status, ranges };
       if (result.raster !== undefined) {
         detailImage = result.raster;
         if (detailImage) {
@@ -148,7 +170,7 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
       }
       const accepted = submitted ? await submitted : !submission?.failed;
       if (!map || job.revision !== revision) return;
-      if (accepted) { acknowledgeDetail(detailKey); status(result.status); pendingKey = undefined; }
+      if (accepted) { displayedRanges = ranges; acknowledgeDetail(detailKey); status(result.status); pendingKey = undefined; }
       else if (pendingKey === receipt) {
         status({ ...result.status, state: 'error' });
       }
@@ -244,10 +266,10 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
         // A source error can precede setData settlement. Do not let that failed
         // vector upload hold the entire progressive heat job open.
         upload?.abort();
-        if (!pendingKey && renderedKey !== undefined) pendingKey = { key: renderedKey.split('/')[1] ?? '', revision, status: lastStatus };
+        if (!pendingKey && renderedKey !== undefined) pendingKey = { key: renderedKey.split('/')[1] ?? '', revision, status: lastStatus, ranges: displayedRanges };
         acknowledgeDetail(''); vectorVisibility(false);
         if (input.enabled) status({ ...lastStatus, state: 'error' });
-        if (!retried) {
+        if (!retried && collectionRevision === revision) {
           retried = true;
           retryTimer = setTimeout(() => { retryTimer = undefined; void renderCollection(collection, true); }, 100);
         }
@@ -274,7 +296,15 @@ export function createLandingLayer(onStatus: (status: LandingStatus) => void): M
       // all ranges, manual route changes and teardown still cancel obsolete demand.
       if (sourceChanged || routeChanged || toggle || retry || !next.ranges.features.length) cancel();
       else { revision++; reclip = true; }
-      if (sourceChanged || rangeChanged || toggle) clearDetail();
+      if (sourceChanged || rangeChanged || toggle) {
+        if (!sourceChanged && !routeChanged && !toggle && !retry && nearbyRanges(displayedRanges, next.ranges)) {
+          // Replace completed data directly. The worker's cached presentation
+          // pass supplies the exact new clip; no empty GPU/source upload first.
+          retainedState = ['ready', 'partial', 'limited'].includes(lastStatus.state) ? lastStatus.state : undefined;
+          submission?.invalidate(); upload?.abort(); pendingKey = undefined;
+          clearTimeout(retryTimer); retryTimer = undefined; acknowledgeDetail('');
+        } else clearDetail();
+      }
       if (sourceChanged || routeChanged || toggle) clearHeat();
       if (sourceChanged) heatLayer.clear();
       if (retry) heatLayer.retry();

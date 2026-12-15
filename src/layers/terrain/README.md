@@ -24,6 +24,7 @@ legs do not leave corridor coverage following a straight Mercator chord.
 ## Contents
 
 - [Route display](#route-display)
+- [Profile sampling](#profile-sampling)
 - [Viewport coverage](#viewport-coverage)
 - [Selected altitude and clearance](#selected-altitude-and-clearance)
 - [Elevation and precision](#elevation-and-precision)
@@ -108,6 +109,64 @@ legs do not leave corridor coverage following a straight Mercator chord.
   Below zoom 8, a prominent **Zoom in to see terrain contours** hint appears above
   both toolbox tabs; no elevation tiles are loaded and the hint disappears on zooming in.
 
+## Profile sampling
+
+Terrain exposes a scoped `sampleProfile` query and source-identity store through
+the existing plugin bridge. Routes supplies resolved path geometry and a 1–8 NM
+corridor half-width; Terrain returns distance bins with maximum available
+elevations in feet MSL and an explicit completeness flag. Each bin also includes
+`inner50` and `inner25`, each with its own maximum and completeness, for the
+central 50% and 25% of the requested corridor half-width. A separate `centerline`
+maximum and completeness flag cover only DEM footprints intersecting the route,
+for surface/AGL airspace cross-sections. The caller owns UI and
+flight-path calculation. The query works with the map overlay hidden and does
+not follow camera zoom. Plugin unload revokes the API and disposes its worker.
+
+The worker divides each leg into bins of at least 0.25 NM, targeting about 480
+bins across a route. Before budgeting and scanning, it coalesces redundant
+straight geometry subdivisions, including connected leg boundaries, only when
+their geometry-to-distance mapping agrees. Turns, reversals, gaps, bin ownership
+and distinct distance scales remain intact. It scans row strips around those segments,
+groups them by source tile, and assigns intersecting cell footprints to their
+along-route bins. A tile is read once per query, with at most four reads active.
+Square-cell/segment distance determines corridor membership instead of inflating
+every cell to its circumscribed circle. Round caps remain at open ends; connected
+segments and legs retain only the outside round-join sector. Subdividing a straight
+path therefore cannot smear a peak back to a geometry vertex. Aggregation retains maxima;
+missing cells or failed tiles mark the bin incomplete even if a known maximum
+exists. These are sampled elevations, not surveyed peak or clearance guarantees.
+
+Full-width, inner and centerline maxima share the same bin boundaries, DEM cells, resolution
+and worker pass. Cell footprints participate in every nested corridor they
+intersect. Centerline sampling uses zero lateral width and adds no tile requests.
+Missing outer terrain does not invalidate a complete inner corridor or centerline.
+The returned values represent lateral-width maxima, not statistical percentiles.
+
+The sampling zoom starts at 13 and decreases, if needed, to bound admission to
+eight million candidate-cell visits. The budget counts segment strips, avoiding
+the repeated overlapping squares around individual bins that previously forced
+unnecessarily coarse data. Redundant straight vertices cannot lower resolution
+by adding duplicate end caps. It uses the maximum 8 NM corridor for that decision,
+keeping resolution stable across slider values. Requests exceeding the budget
+at zoom 5, 2,000 paths or 10,000 input geometry segments fail visibly. Longitude wrapping
+follows the shortest world. Source acquisition uses the existing elevation
+provider, saved-source precedence and bounded decoded cache. The query adds no
+second decoded-tile cache. Numeric loops yield after an approximately 8 ms batch
+for cancellation, rather than waiting once per bin even when data is warm.
+
+Profile maxima and map contours are different comparisons: geographic Route
+contours interpolate the surface grid, while the profile retains maximum-height
+cells across a lateral corridor. Coarse maximum cells can include a ridge outside
+a narrow band; finer detail reduces that footprint ambiguity without averaging
+away real peaks. Along-route binning still produces an envelope rather than the
+precise location of a peak. In Route + Clearance, the map uses the route's default cruise altitude, while
+the profile compares the calculated climb/cruise/descent altitude at each bin.
+No map contour smoothing or opacity fade enters the profile maxima, and transparent
+map shading alone does not establish the profile's corridor clearance.
+
+[Routes](../routes/profile.md#terrain-bridge) owns corridor selection and demand.
+The existing map corridor width remains unchanged.
+
 ## Viewport coverage
 
 The **Route / Viewport** buttons in Layers and the terrain toolbox select coverage
@@ -171,7 +230,19 @@ set to 4,500 ft. Typed values apply on Enter or blur, rounded to the nearest 100
 and limited to that range; an empty field restores the current altitude. The slider
 shows the nearest 500 ft mark for typed values between steps. Switching tabs
 remembers the selected altitude. Active altitude/mode survives reloads.
-This is a manual comparison, never live aircraft altitude.
+This is a planning comparison, never live aircraft altitude.
+
+With Routes available, **Route + Clearance** instead reads the active route's
+default cruise altitude through the plugin bridge and labels the field **Cruise
+altitude**. Editing either this field or NavLog updates the same route-owned
+intent. The linked field accepts −1,500–18,000 ft, including fractional input;
+the slider keeps its 500 ft steps. The renderer uses that same cruise value.
+Entering the mode reads the route without overwriting it. Viewport retains
+Terrain's independent altitude and range; Elevation has no comparison. Routes
+unload removes the link, and reconnection reads its current plan. No reciprocal
+state-copy subscriptions or automatic route edits are used. The profile still
+compares calculated climb/descent and leg overrides, so its local clearance can
+differ from map coloring at the shared default cruise altitude.
 
 Clearance is **selected MSL altitude minus terrain MSL elevation**. Colors use
 the upper elevation of each 500/1,000 ft contour band in Route mode so the fill does not overstate
@@ -418,6 +489,11 @@ records VTF and unresolved-token coverage through the map and terrain worker.
 nodata inside/outside the rendered corridor, flat region colors/opacity, zoom work
 bounds, simplification, sampled highs, joined contour paths, closed peaks and
 outline fading.
+`test/terrain-profile.test.ts` covers nested corridor maxima and independent
+unknown coverage, narrow-band exclusion of a nearby ridge on a long route,
+resolution and single-read admission, connected subdivisions, dateline wrapping,
+and cancellation during cached numeric work. `test/e2e/route-profile.spec.ts`
+exercises the actual profile worker through the Routes/Terrain bridge.
 `test/terrain-elevation.test.ts` checks the four-download limit, shared download/decode,
 independent consumer cancellation, late bitmap cleanup, retry after cancellation
 and the 128-entry decoded LRU bound.

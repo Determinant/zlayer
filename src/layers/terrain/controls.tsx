@@ -96,9 +96,10 @@ function TerrainHelp({ coverage }: { coverage: TerrainCoverage }) {
   </div>;
 }
 
-export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeChange, coverage, onCoverageChange }: {
+export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeChange, coverage, onCoverageChange, routeCruise = false }: {
   enabled: boolean; onToggle: () => void;
   status: TerrainStatus; altitude: number | null; onAltitudeChange: (altitude: number | null) => void;
+  routeCruise?: boolean;
 } & CoverageProps) {
   const sliderId = useId();
   const altitudeRecord = pluginStorage.ui('terrain-last-altitude', altitude ?? DEFAULT_TERRAIN_ALTITUDE,
@@ -129,15 +130,16 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
   }, [flushAltitude]);
   const [altitudeDraft, setAltitudeDraft] = useState<string | null>(null);
   const selected = altitude ?? lastAltitude;
+  const minimumAltitude = routeCruise ? -1500 : 0, maximumAltitude = routeCruise ? 18000 : MAX_TERRAIN_ALTITUDE;
   const sliderAltitude = Math.round(selected / TERRAIN_SLIDER_STEP) * TERRAIN_SLIDER_STEP;
   const comparison = altitude !== null;
   const colorMode = comparison ? 'clearance' : 'elevation';
   const changeAltitude = (next: number) => {
-    rememberAltitude(next);
+    if (!routeCruise) rememberAltitude(next);
     onAltitudeChange(next);
   };
   const selectMode = (clearance: boolean) => {
-    if (altitude !== null) rememberAltitude(altitude);
+    if (altitude !== null && !routeCruise) rememberAltitude(altitude);
     flushAltitude();
     onAltitudeChange(clearance ? selected : null);
   };
@@ -166,16 +168,16 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
     </div>
     <div className="terrain-legend-panel" {...tabPanelProps(sliderId, 'clearance', colorMode)}>
       <div className="terrain-altitude-heading">
-        <label id={`${sliderId}-label`} htmlFor={`${sliderId}-input`}>Selected altitude</label>
+        <label id={`${sliderId}-label`} htmlFor={`${sliderId}-input`}>{routeCruise ? 'Cruise altitude' : 'Selected altitude'}</label>
         <span className="terrain-altitude-value">
           <input id={`${sliderId}-input`} className="ui-input ui-input--compact terrain-altitude-input" type="number" inputMode="numeric"
-            min="0" max={MAX_TERRAIN_ALTITUDE} step={TERRAIN_ALTITUDE_STEP} value={altitudeDraft ?? selected}
+            min={minimumAltitude} max={maximumAltitude} step={routeCruise ? 'any' : TERRAIN_ALTITUDE_STEP} value={altitudeDraft ?? selected}
             onChange={event => setAltitudeDraft(event.currentTarget.value)}
             onBlur={event => {
               const value = event.currentTarget.value.trim();
               setAltitudeDraft(null);
               if (value === '' || !Number.isFinite(Number(value))) return;
-              changeAltitude(Math.max(0, Math.min(MAX_TERRAIN_ALTITUDE,
+              changeAltitude(Math.max(minimumAltitude, Math.min(maximumAltitude, routeCruise ? Number(value) :
                 Math.round(Number(value) / TERRAIN_ALTITUDE_STEP) * TERRAIN_ALTITUDE_STEP)));
             }}
             onKeyDown={event => {
@@ -185,7 +187,7 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
           <span>ft MSL</span>
         </span>
       </div>
-      <input id={sliderId} className="terrain-altitude-slider" type="range" min="0" max={MAX_TERRAIN_ALTITUDE}
+      <input id={sliderId} className="terrain-altitude-slider" type="range" min={minimumAltitude} max={maximumAltitude}
         onPointerUp={flushAltitude} onKeyUp={flushAltitude} onBlur={flushAltitude}
         aria-labelledby={`${sliderId}-label`}
         step={TERRAIN_SLIDER_STEP} value={sliderAltitude} aria-valuetext={`${sliderAltitude.toLocaleString('en-US')} feet MSL`}
@@ -193,7 +195,7 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
           setAltitudeDraft(null);
           changeAltitude(Number(event.currentTarget.value));
         }} />
-      <div className="terrain-altitude-limits"><span>0 ft</span><span>{MAX_TERRAIN_ALTITUDE.toLocaleString('en-US')} ft</span></div>
+      <div className="terrain-altitude-limits"><span>{minimumAltitude.toLocaleString('en-US')} ft</span><span>{maximumAltitude.toLocaleString('en-US')} ft</span></div>
       <div className="terrain-clearance-key" aria-label="Clearance colors"
         title={coverage === 'viewport' ? 'Colors compare the selected altitude with sampled terrain elevations.'
           : 'Colors compare the selected altitude with the top of each terrain band.'}>

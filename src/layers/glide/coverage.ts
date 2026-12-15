@@ -1,7 +1,14 @@
 import clipping, { type MultiPolygon, type Polygon } from 'polygon-clipping';
 import { project, unproject, distanceToSegment, nmPerWorldUnit, type Point, type Segment } from '../../core/geo/route-corridor';
 import type { Bounds } from '@zlayer/contracts';
+import { distanceMeters } from '../../core/gps/position';
 export const GLIDE_CORRIDOR_NM = 20;
+export const GLIDE_RETAIN_METERS = 185.2;
+/** Bound the age of displayed geometry by position plus the still-air range
+ * change from altitude. This is retention of a completed result, not translation. */
+export function nearbyGlideOrigin(from: Point, to: Point, fromFt: number, toFt: number, ratio: number): boolean {
+  return distanceMeters(from, to) + Math.abs(toFt - fromFt) * .3048 * ratio <= GLIDE_RETAIN_METERS;
+}
 export type GlideViewport = Point[];
 export const viewportBounds = (viewport: GlideViewport): Bounds => {
   const xs = viewport.map(p => p[0]), ys = viewport.map(p => p[1]);

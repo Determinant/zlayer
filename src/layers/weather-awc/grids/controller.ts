@@ -220,6 +220,7 @@ export function createGridController(client: GridClient, changed: (state: GridSt
     retry() {
       for (const record of progress.values()) record.retry();
       for (const product of families) {
+        client.retryCatalog(product);
         const { storageError, ...record } = state.products[product];
         if (storageError) productState(product, record);
       }
@@ -234,8 +235,10 @@ export function createGridController(client: GridClient, changed: (state: GridSt
           for (const product of ids as AwcGridProduct[]) {
             productState(product, { ...state.products[product], loading: true }); reconcile();
             try {
-              const manifest = await client.refresh(product, signal); signal.throwIfAborted();
-              incoming.set(product, { manifest, checkedAt: Date.now(), loading: false });
+              const record = await client.catalog(product, signal); signal.throwIfAborted();
+              if (record.error || !record.manifest) throw new Error(record.error ?? 'Forecast unavailable');
+              const manifest = record.manifest;
+              incoming.set(product, record);
               progress.get(product)?.clearErrors();
               const { error: _old, ...current } = state.products[product];
               productState(product, { ...current, loading: false });

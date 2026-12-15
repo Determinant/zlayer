@@ -8,7 +8,7 @@ import { routeItemsForPoint } from './removal';
 export function identifyRoutePoint(draft: RouteDraft, plan: RoutePlan, point: RouteWaypoint, form: RoutePointForm | undefined): RouteDraft {
   if (!plan.waypoints.includes(point) || !sameRouteDraft(draft, plan)) return draft;
   const key = routeIdentificationKey(point);
-  return { entries: draft.entries.map(entry => {
+  return { ...draft, entries: draft.entries.map(entry => {
     if (entry.id !== point.source.entryId) return entry;
     const values = (entry.identifications ?? []).filter(value => value.key !== key);
     if (form) values.push({ key, form });
@@ -41,6 +41,6 @@ export function replaceIdentifiedPoint(draft: RouteDraft, plan: RoutePlan, point
 }
 
 export function selectRadialStation(draft: RouteDraft, expected: RouteEntry, position: RadialPosition): RouteDraft {
-  return !draft.entries.includes(expected) ? draft : { entries: draft.entries.map(entry => entry === expected
+  return !draft.entries.includes(expected) ? draft : { ...draft, entries: draft.entries.map(entry => entry === expected
     ? { ...entry, radialPosition: position } : entry) };
 }

@@ -8,17 +8,22 @@ import { pressureFixture } from './fixtures/global-pressure';
 import { GLOBAL_PRESSURE_PROCESSING } from '@zlayer/contracts';
 import { checkInfoApi } from '../tools/check-info-api';
 import { modelPath, SOURCE_ROOT, type NativeManifest } from '../src/layers/weather-awc/grids/native-source';
+import { NATIVE_CATALOG_PUBLICATION, type NativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
+import { windBlockGroups } from '../src/layers/weather-awc/grids/wind-blocks';
+import { windBlockResource } from '../tools/info-server/processing';
+import { windBlockRange } from '../tools/info-server/wind-blocks';
 import { digest, type Payload } from '../tools/info-server/upstream';
 import { resourceFor } from '../tools/info-server/weather-resources';
 import { fixtureWeather } from './fixtures/info-server';
 import { advisorySnapshot, WEATHER_NOW } from './fixtures/awc-advisories';
 import { radarFixture } from './fixtures/radar';
 import { notamSnapshot } from './fixtures/notams';
+import tfrConflict from './fixtures/tfr-validity-conflict.json' with { type: 'json' };
 
 const HOUR = 3600_000, MINUTE = 60_000;
-function shiftRun(manifest: NativeManifest, hours: number) {
+function shiftRun(manifest: NativeCatalog, hours: number) {
   manifest.runTime += hours * HOUR; manifest.generation = `${manifest.product}-${manifest.runTime}`;
-  for (const frame of manifest.frames) {
+  for (const frame of [...manifest.frames, ...manifest.surfaceFrames ?? []]) {
     frame.validTime += hours * HOUR;
     const lead = (frame.validTime - manifest.runTime) / HOUR;
     frame.sources = [modelPath(manifest.product, manifest.runTime, lead),
@@ -35,8 +40,17 @@ test('deployment readiness requires current weather as well as authenticated sav
   try {
     for (const product of ['clouds', 'icing', 'winds'] as const) {
       const catalog = await app.processing.catalog(product);
-      responses.set(`/api/weather/grids/${product}.json`, { ...catalog, headers: { 'x-weather-catalog': 'complete-native-v1' } });
+      responses.set(`/api/weather/grids/${product}.json`, { ...catalog, headers: { 'x-weather-catalog': NATIVE_CATALOG_PUBLICATION } });
     }
+    const winds = await app.warmForecast('winds', manifest => [manifest.frames.find(frame => frame.validTime === WEATHER_NOW && frame.pressureHpa === 800)!], true);
+    const group = windBlockGroups(winds).find(group => group.frames.some(frame => frame.validTime === WEATHER_NOW && frame.pressureHpa === 800))!;
+    const resource = windBlockResource(winds, group), saved = await app.cache.open(resource); assert.ok(saved);
+    try {
+      const range = await windBlockRange(saved.handle, saved.offset, saved.length, 45), chunks: Buffer[] = [];
+      for await (const chunk of saved.handle.createReadStream({ start: range.offset, end: range.offset + range.length - 1, autoClose: false })) chunks.push(chunk as Buffer);
+      responses.set(`${new URL(resource.url).pathname}/45.gz`, { body: Buffer.concat(chunks),
+        headers: { 'x-weather-artifact': `${saved.entry.headers['x-weather-artifact']}/45` } });
+    } finally { await saved.handle.close(); }
     await app.warmProgs();
     for (const product of ['analysis', 'forecast', 'coverage']) {
       const path = `/api/weather/progs/${product}.json`, saved = await app.cache.read(resourceFor(path)); assert.ok(saved);
@@ -80,7 +94,15 @@ test('deployment readiness requires current weather as well as authenticated sav
   json('/api/notams/regions?artccId=ZOA', { error: 'disabled' });
 
   type Edit = { path: string; update: (value: any) => void; error?: RegExp; warnings?: string[] };
+  const tfrIssue = { ...tfrConflict.index, reason: 'detail-invalid', retainedCheckedAt: null,
+    validityConflict: { ...tfrConflict.conflict, checkedAt: WEATHER_NOW } };
   const edits: Edit[] = [
+    ...[
+      { issues: [tfrIssue], warnings: ['tfr-source-validity-conflicts:1'] },
+      { issues: [{ ...tfrIssue, validityConflict: undefined }], error: /TFR snapshot unavailable or degraded/ },
+      { issues: [{ ...tfrIssue, validityConflict: { ...tfrIssue.validityConflict, checkedAt: WEATHER_NOW - 15 * MINUTE } }], error: /TFR snapshot unavailable or degraded/ },
+      { issues: [tfrIssue, { ...tfrIssue, id: '6/9999', reason: 'detail-unavailable', validityConflict: undefined }], error: /TFR snapshot unavailable or degraded/ },
+    ].map(({ issues, ...expected }) => ({ path: '/api/notams/tfrs', update: (v: any) => Object.assign(v, { issues, error: 'incomplete-details' }), ...expected })),
     { path: '/api/weather/airport-stations.json', update: v => { v.stations = []; }, error: /Invalid airport station catalog/ },
     { path: '/api/weather/airport-stations.json', update: v => { v.stations[0].coordinates = [0, 91]; }, error: /Invalid airport station catalog/ },
     { path: '/api/weather/airport-stations.json', update: v => { v.checkedAt -= 7 * HOUR; v.publishedAt -= 7 * HOUR; }, error: /Airport station source check: stale/ },

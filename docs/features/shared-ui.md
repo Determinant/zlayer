@@ -5,8 +5,11 @@
 This guide describes shared typography, controls, tabs, dialogs, scrolling and
 responsive layout, with checks for layout and interaction.
 
-Use these representative **CSS viewports** for layout checks. Test physical-device
-behavior separately; display scaling and browser chrome affect the available viewport.
+Use these representative **CSS viewports** for manual layout checks. Automated
+regressions concentrate on layout breakpoints and constrained viewports, as
+described under [automated coverage](#automated-regression-coverage).
+Test physical-device behavior separately; display scaling and browser chrome
+affect the available viewport.
 
 | Layout | Viewport |
 | --- | --- |
@@ -252,6 +255,8 @@ The feature identifier stays prominent at 24px; coordinate titles use 22px.
 Settings retains its larger dialog hierarchy above. NavLog and ruler captions
 follow the 11px metadata minimum. Fullscreen AHRS keeps 14px supporting prose
 and its specialized instrument scaling. Touch text-entry minimums still apply.
+On phone layouts, the left map toolboxes start below the NavLog handle's touch
+target so an expanded chart-status tab remains reachable.
 
 Use the shared font stacks and `--text-muted` for secondary labels, with explicit
 placeholder color and opacity. `src/core/ui/styles.css` owns the shared heading
@@ -306,6 +311,7 @@ Use the native heading, label, table or disclosure element for its semantics.
 | `ui-data-table` | 12px data, 11px column labels, aligned numbers and restrained row dividers |
 | `ui-badge` | Compact 11px status badge; the feature supplies meaningful status colors |
 | `ui-disclosure` | Consistent 12px summary, keyboard focus and 32px desktop / 44px touch minimum |
+| `ui-disclosure--slim` | Opt-in 32px summary on every device, 4px vertical padding and 4px separation from expanded content; used alongside slim NavLog controls |
 
 Use 4px for related content, 8px between groups and 12px between sections, via the
 shared spacing tokens. Keep descriptions and identifying names able to wrap.
@@ -316,6 +322,9 @@ explicit slim contract below.
 Runway numbers stay with their headings, while the Best Wind badge can wrap below
 that pair so ordinary phone layouts can show both wind components. The table's
 local scroller still handles longer content and enlarged text.
+Runway components and NavLog reuse `core/ui/wind-arrow.tsx` for the same SVG
+directions. Each view owns its compact sizing, accessible labels and component
+colors; tailwind remains amber and headwind blue-gray.
 
 These roles are used by airport weather and runway details, nearby navaids,
 plate lists, NOTAM controls, AHRS setup/recordings, Glide and AWC disclosures,
@@ -412,9 +421,19 @@ secondary rows, with 4px horizontal padding. The visible **ARTCC/FIR** label omi
 spaces around its slash so the area row fits narrow cards. Enlarged text can increase
 the height; do not clip labels to enforce a fixed height.
 Fields use 16px text; compact fields use the shared 14px/16px touch font size.
+`ui-input--slim` keeps that readable entry text in a 32px minimum-height field on
+every device. NavLog's profile toolbar and altitude/aircraft editors pair it with
+slim buttons and a single action row, following the weather toolbox's density.
 Native selects contain their internal painting so long values with expanded text
 spacing cannot widen an enclosing scroller in WebKit; their full option labels
 remain available in the native menu.
+The shared stylesheet removes browser-default focus outlines across HTML and SVG,
+including pointer-focused charts, canvases and scroll regions. `:focus-visible`
+provides a theme-colored keyboard cue; ordinary controls and specialized feature
+cues can override its low-specificity default. Keep elements focusable and retain
+keyboard navigation rather than blurring them after pointer interaction. Text
+fields may also match `:focus-visible` during pointer entry and retain their cue.
+
 Pressed/selected buttons follow their ARIA state. Preserve text-entry minimums and
 existing specialized geometry, including AHRS's compact bezel and 44px fullscreen
 buttons; see its [toolbox contract](../../src/layers/ahrs/README.md#toolbox-and-full-screen).
@@ -512,7 +531,10 @@ palettes. The compact route editor retains its intentionally hidden horizontal b
 
 `test/e2e/responsive.spec.ts` checks actual search text space after padding (at least
 140px), touch target dimensions, zoom hit testing, scrollable card and layer content,
-and the ability to scroll a plate target fully into view across all 17 sizes above.
+and the ability to scroll a plate target fully into view. Its viewport matrix
+covers 320×568 and short landscape, both sides of the 370px route-label, 600px
+phone, 640px detail-panel and 880px shell breakpoints, the 400px stacked-editor
+height boundary, and wide desktop.
 It checks the single header row and cycle selector inside Settings, plus returning
 from About to Settings with Escape and restored focus. Recommendations, Settings
 and About are checked against simulated portrait and landscape safe areas.

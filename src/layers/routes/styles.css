@@ -449,6 +449,21 @@
 }
 
 .route-summary:empty { display: none; }
+.route-overview { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.route-overview > .route-summary { flex: 1; }
+
+.route-totals {
+  display: flex; flex: 0 0 auto; align-items: center; gap: 9px; min-width: 0;
+  color: var(--text-muted); font-size: var(--ui-text-meta); font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.route-totals strong { color: var(--text-primary); font-weight: 500; }
+.route-totals small { font-size: inherit; }
+@media (max-width: 600px) {
+  .route-overview { gap: 4px; }
+  .route-totals { gap: 7px; }
+  .route-totals small { display: none; }
+}
 
 details.route-summary { display: block; }
 
@@ -558,18 +573,6 @@ details.route-summary { display: block; }
 .route-recommend-conditions dd { margin: 0; color: var(--text-c3d8e6); overflow-wrap: anywhere; }
 .route-recommend-more { display: block; width: calc(100% - 24px); margin: 4px 12px 8px; }
 .route-recommend-error { color: var(--text-ef8f89); overflow-wrap: anywhere; }
-
-.route-summary strong {
-  color: var(--text-d6e9f4);
-  font-size: var(--ui-text-compact);
-}
-
-.route-summary i {
-  width: 1px;
-  height: 12px;
-  margin: 0 5px;
-  background: var(--overlay-97c7e4-a200);
-}
 
 .route-summary.is-muted {
   color: var(--text-muted);

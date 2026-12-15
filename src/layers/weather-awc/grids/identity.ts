@@ -31,6 +31,6 @@ export function gridKey(manifest: ForecastManifest, frame: ForecastFrame): strin
 
 /** Identical in the browser and server; hashing remains environment-owned. */
 export function forecastPath(manifest: NativeManifest, frame: NativeFrame, identity: string): string {
-  const level = frame.pressureHpa ? `p${frame.pressureHpa}` : frame.altitudeFtMsl ?? 0;
+  const level = frame.heightAglM ? `agl${frame.heightAglM}` : frame.pressureHpa ? `p${frame.pressureHpa}` : frame.altitudeFtMsl ?? 0;
   return `${manifest.product}/${manifest.runTime}-${(frame.validTime - manifest.runTime) / 3600000}-${level}-${identity}.zwp.gz`;
 }

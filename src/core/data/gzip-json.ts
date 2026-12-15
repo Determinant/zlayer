@@ -10,7 +10,7 @@ export async function parseGzipJson(response: Response, expected: GzipJsonSize):
     .blob();
   const bytes = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
   if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
-    if (blob.size !== expected.bytes) throw new InvalidDataError('Compressed route history size does not match the manifest');
+    if (blob.size !== expected.bytes) throw new InvalidDataError('Compressed JSON size does not match the manifest');
     const decoded = boundedBlobStream(blob).pipeThrough(new DecompressionStream('gzip'))
       .pipeThrough(limitBytes(expected.uncompressedBytes, true));
     try { return JSON.parse(await new Response(decoded).text()) as unknown; }
@@ -18,7 +18,7 @@ export async function parseGzipJson(response: Response, expected: GzipJsonSize):
       if (cause instanceof InvalidDataError) throw cause;
       if (cause instanceof SyntaxError || cause instanceof TypeError ||
         (cause instanceof DOMException && cause.name === 'DataError')) {
-        throw new InvalidDataError('Invalid gzip route history', { cause });
+        throw new InvalidDataError('Invalid gzip JSON', { cause });
       }
       throw cause;
     }
@@ -27,11 +27,11 @@ export async function parseGzipJson(response: Response, expected: GzipJsonSize):
   if (blob.size === expected.uncompressedBytes) {
     try { return JSON.parse(await blob.text()) as unknown; }
     catch (cause) {
-      if (cause instanceof SyntaxError) throw new InvalidDataError('Invalid gzip route history', { cause });
+      if (cause instanceof SyntaxError) throw new InvalidDataError('Invalid gzip JSON', { cause });
       throw cause;
     }
   }
-  throw new InvalidDataError('Invalid gzip route history');
+  throw new InvalidDataError('Invalid gzip JSON');
 }
 
 function limitBytes(limit: number, exact = false) {
@@ -39,9 +39,9 @@ function limitBytes(limit: number, exact = false) {
   return new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       received += chunk.byteLength;
-      if (received > limit) throw new InvalidDataError('Route history exceeds its published size');
+      if (received > limit) throw new InvalidDataError('JSON exceeds its published size');
       controller.enqueue(chunk);
     },
-    flush() { if (exact && received !== limit) throw new InvalidDataError('Route history size does not match the manifest'); },
+    flush() { if (exact && received !== limit) throw new InvalidDataError('JSON size does not match the manifest'); },
   });
 }

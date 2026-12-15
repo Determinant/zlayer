@@ -3,11 +3,13 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, open, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
-import { isNativeManifest, type NativeManifest } from '../src/layers/weather-awc/grids/native-source';
+import type { NativeManifest } from '../src/layers/weather-awc/grids/native-source';
+import { isNativeCatalog, decodeNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
+import { windBlockGroups, type WindBlockGroup } from '../src/layers/weather-awc/grids/wind-blocks';
 import { createInfoServer } from './info-server/server';
 import { NotamStore } from './info-server/notams/store';
 import { readArchivedNotamBulk } from './info-server/notams/bulk-source';
-import { forecastResource, terrainResource } from './info-server/processing';
+import { forecastResource, terrainResource, windBlockResource } from './info-server/processing';
 import { sourceBlocks, sourceRecordKey } from './info-server/source-records';
 import { resourceFor, type Resource } from './info-server/weather-resources';
 import { workerJob, workerModule } from './info-server/worker-job';
@@ -79,16 +81,18 @@ const app = await createInfoServer({ directory: weather, maxBytes: marker.maxByt
     externalRequests++; throw new Error('Unexpected offline source request');
   },
 });
-const abort = new AbortController(), counts = { forecasts: 0, radar: 0, bulk: 0 }, started = performance.now();
+const abort = new AbortController(), counts = { forecasts: 0, windBlocks: 0, radar: 0, bulk: 0 }, started = performance.now();
 let sampler: Worker | undefined, peakRssBytes = 0;
 const memory = setInterval(() => { peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss); }, 1000).unref();
 const jobs: { manifest: NativeManifest; frame: NativeManifest['frames'][number]; terrain: boolean }[] = [];
+const regionalJobs: { manifest: NativeManifest; group: WindBlockGroup }[] = [];
 const sources: { product: string; catalogSha256: string; frames: number[] }[] = [];
 try {
   await app.notams.settled();
   for (const product of ['winds', 'icing', 'clouds'] as const) {
     const payload = await app.cache.read(resourceFor(`/api/weather/grids/${product}.json`)); assert.ok(payload);
-    const manifest: unknown = JSON.parse(payload.body.toString()); assert.ok(isNativeManifest(manifest));
+    const catalog: unknown = JSON.parse(payload.body.toString()); assert.ok(isNativeCatalog(catalog));
+    const manifest = decodeNativeCatalog(catalog);
     const blocks = sourceBlocks(manifest.frames.flatMap(frame => Object.values(frame.records)));
     const frames = manifest.frames.filter(frame => Object.values(frame.records).every(record => {
       const block = blocks.get(sourceRecordKey(record)); return block && app.cache.has(block.resource);
@@ -97,7 +101,16 @@ try {
     const selected = [...new Set([frames[0]!, frames.at(-1)!])];
     sources.push({ product, catalogSha256: payload.sha256, frames: selected.map(frame => frame.validTime) });
     for (const frame of selected) jobs.push({ manifest, frame, terrain: false });
-    if (product === 'winds') jobs.push({ manifest, frame: selected[0]!, terrain: true });
+    if (product === 'winds') {
+      jobs.push({ manifest, frame: selected[0]!, terrain: true });
+      // A pre-upgrade capture has no regional capability yet. Its prepared
+      // planes still exercise the new materialization without source requests.
+      const groups = windBlockGroups(manifest);
+      const pressure = groups.find(group => !group.terrain && group.frames.some(frame => frame.pressureHpa === 800) &&
+        group.frames.every(frame => app.cache.has(forecastResource(manifest, frame))));
+      assert.ok(pressure, 'A complete prepared regional wind group is required');
+      regionalJobs.push({ manifest, group: groups[0]! }, { manifest, group: pressure });
+    }
   }
   const radar = radarInputs.sort((a, b) => b.checkedAt - a.checkedAt).find(input => app.cache.has(input.resource));
   assert.ok(radar, 'Retained full CONUS MRMS source required');
@@ -122,10 +135,16 @@ try {
   void samples.catch(() => {});
   const finishAt = performance.now() + seconds * 1000;
   const forecasts = (async () => {
-    do { await Promise.all(jobs.map(async ({ manifest, frame, terrain }) => {
-      const payload = await app.processing.forecast(manifest, frame, terrain);
-      await app.cache.put(terrain ? terrainResource(manifest, frame) : forecastResource(manifest, frame), payload); counts.forecasts++;
-    })); } while (performance.now() < finishAt);
+    do {
+      await Promise.all(jobs.map(async ({ manifest, frame, terrain }) => {
+        const payload = await app.processing.forecast(manifest, frame, terrain);
+        await app.cache.put(terrain ? terrainResource(manifest, frame) : forecastResource(manifest, frame), payload); counts.forecasts++;
+      }));
+      await Promise.all(regionalJobs.map(async ({ manifest, group }) => {
+        const payload = await app.processing.windBlocks(manifest, group);
+        await app.cache.put(windBlockResource(manifest, group), payload); counts.windBlocks++;
+      }));
+    } while (performance.now() < finishAt);
   })();
   const radarWork = (async () => {
     do {
@@ -147,7 +166,8 @@ try {
   assert.deepEqual(await readFile(budgetPath), originalBudget);
   await writeFile(resolve(output), JSON.stringify({ outcome: 'passed', source: { marker, generation: sourceGeneration,
     admissionSha256: createHash('sha256').update(originalBudget).digest('hex'), bulk: archive.sha256,
-    native: sources, radar: radarPayload.sha256 }, durationSeconds: (performance.now() - started) / 1000, counts,
+    native: sources, regional: regionalJobs.map(({ manifest, group }) => windBlockResource(manifest, group).key),
+    radar: radarPayload.sha256 }, durationSeconds: (performance.now() - started) / 1000, counts,
     profile, peakRssBytes, runtime: app.metrics.status, externalRequests, fixtureRequests, originalAdmissionUnchanged: true,
     limitation: 'Captured production inputs, fixed source clock and synthetic bulk schedule; sustained offline overlap, not a live upstream soak.' }, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
   console.log(JSON.stringify({ output, counts, peakRssBytes, profile, externalRequests }));

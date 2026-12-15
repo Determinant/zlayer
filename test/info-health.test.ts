@@ -19,6 +19,21 @@ function healthy(): InfoHealthInput {
     advisories: { gairmet: published, sigmet: published, cwa: published }, notams: notamSnapshot().feed,
     pireps: published, tfrs: { ...published, unresolvedRecords: 0 }, notamReconciliation: { state: 'current', error: null, nextAttemptAt: NOTAM_NOW + 86400_000 } };
 }
+test('fresh qualified TFR conflicts warn without hiding coverage gaps or acquisition failures', () => {
+  const value = healthy();
+  value.tfrs = { ready: true, checkedAt: NOTAM_NOW, unresolvedRecords: 1, error: 'incomplete-details', sourceConflictOnly: true };
+  const result = assessInfoHealth(value, NOTAM_NOW);
+  assert.equal(result.ready, true); assert.equal(result.sources.tfrs?.coverage, 'partial');
+  assert.equal(result.sources.tfrs?.error, 'incomplete-details');
+  assert.deepEqual(result.warnings, [{ product: 'tfrs', reason: 'incomplete-details', severity: 'warning' }]);
+  for (const patch of [{ ready: false }, { checkedAt: NOTAM_NOW - INFO_FRESHNESS.tfrs },
+    { error: 'refresh-failed' }, { sourceConflictOnly: false }]) {
+    const failure = assessInfoHealth({ ...value, tfrs: { ...value.tfrs, ...patch } }, NOTAM_NOW);
+    assert.equal(failure.ready, false); assert.equal(failure.problems[0]!.product, 'tfrs'); assert.deepEqual(failure.warnings, []);
+  }
+  delete value.tfrs.sourceConflictOnly;
+  assert.equal(assessInfoHealth(value, NOTAM_NOW).ready, false, 'legacy status cannot claim qualified conflict evidence');
+});
 test('health distinguishes expected coverage gaps from source freshness and availability', () => {
   const value = healthy();
   value.radar.unavailable = ['TBWI', 'TFLL', 'TPIT', 'TSDF', 'TTPA', 'TTUL'];

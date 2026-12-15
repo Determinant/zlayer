@@ -1,8 +1,11 @@
 import { SaxesParser } from 'saxes';
 import { greatCircleCoordinates } from '@zlayer/domain';
-import { isTfrNotice, isTfrIndexEntry, TFR_MAX_NOTICES, type TfrArea, type TfrNotice, type TfrWindow, type TfrIndexEntry } from '@zlayer/contracts';
+import { isTfrNotice, isTfrIndexEntry, TFR_MAX_NOTICES, type TfrArea, type TfrNotice, type TfrWindow, type TfrIndexEntry, type TfrValidityConflict } from '@zlayer/contracts';
 
 export type { TfrIndexEntry } from '@zlayer/contracts';
+export class TfrValidityError extends Error {
+  constructor(readonly evidence: Omit<TfrValidityConflict, 'checkedAt'>) { super('TFR UTC validity mismatch'); }
+}
 /** FAA XML date fields are UTC; codeTimeZone controls the website's local display.
  * The supplied USNS UTC validity footer independently checks that interpretation. */
 function utc(value: string): number {
@@ -116,14 +119,13 @@ export function parseTfrDetail(text: string, entry: TfrIndexEntry): TfrNotice {
   if (field(identity, 'txtNameAcctFac') !== 'FDC' || !/^\d{4}$/.test(year) || !/^\d{1,4}$/.test(number) ||
     `${year.slice(-1)}/${number.padStart(4, '0')}` !== entry.id) throw new Error('TFR detail identity mismatch');
   const raw = field(n, 'txtDescrUSNS') || field(n, 'txtDescrTraditional');
-  const footer = /(\d{10})-(\d{10}|PERM)(?:\s+END PART \d+ OF \d+)?\s*$/.exec(raw);
+  const footer = /(\d{10})-(\d{10}|PERM)(?:\s+END PART \d+ OF \d+)?\.?\s*$/.exec(raw);
   const fromStamp = (s: string) => utc(`20${s.slice(0,2)}-${s.slice(2,4)}-${s.slice(4,6)}T${s.slice(6,8)}:${s.slice(8,10)}:00`);
   const start = field(n, 'dateEffective'), end = field(n, 'dateExpire');
   const immediate = /EFFECTIVE IMMEDIATELY UNTIL FURTHER NOTICE\./.test(raw);
   const startsAt = start ? utc(start) : footer ? fromStamp(footer[1]!) : immediate ? utc(field(identity, 'dateIssued')) : NaN;
   const endsAt = end ? utc(end) : footer && footer[2] !== 'PERM' ? fromStamp(footer[2]!) : null;
   const stamp = (t: number) => new Date(t).toISOString().replace(/\D/g, '').slice(2,12);
-  if (!Number.isFinite(startsAt) || !immediate && !raw.includes(`${stamp(startsAt)}-${endsAt === null ? 'PERM' : stamp(endsAt)}`)) throw new Error('TFR UTC validity mismatch');
   const areas = children(child(n, 'TfrNot'), 'TFRAreaGroup').map(group => {
     const area = child(group, 'aseTFRArea');
     return { id: field(child(area, 'AseUid'), 'codeId'), name: field(area, 'txtName'),
@@ -131,5 +133,12 @@ export function parseTfrDetail(text: string, entry: TfrIndexEntry): TfrNotice {
   });
   const result = { ...entry, startsAt, endsAt, text: raw, areas };
   if (!isTfrNotice(result)) throw new Error('Invalid normalized TFR');
+  if (!immediate && `${footer?.[1]}-${footer?.[2]}` !== `${stamp(startsAt)}-${endsAt === null ? 'PERM' : stamp(endsAt)}`) {
+    // Qualify only an otherwise valid, identified detail with both source windows.
+    // Neither the XML nor the text is allowed to silently win this disagreement.
+    if (start && (end || footer?.[2] === 'PERM') && footer)
+      throw new TfrValidityError({ startsAt, endsAt, rawValidity: `${footer[1]}-${footer[2]}`, text: raw });
+    throw new Error('TFR UTC validity mismatch');
+  }
   return result;
 }

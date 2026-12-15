@@ -129,6 +129,14 @@ requires NOTAMs or imports its implementation. Disabling NOTAMs removes its tab,
 counts and plate bar, releases demand and clears derived results without closing
 the PDF or removing the selected airport. Re-enabling reconnects those optional views.
 
+The optional Routes consumer uses the `tfrs` display store for its
+[airspace profile](../routes/airspace.md). This derives current/next windows,
+normalized altitude limits and source-review qualifications from the same national
+snapshot and clock as the map, independently of renderer acceptance. Ordinary
+clock/loading notifications retain area identities until a schedule or detail-age
+boundary; source geometry is shared by reference. Routes owns centerline
+intersections and drawing, with no second TFR acquisition, cache or timer.
+
 The [info server integration](#info-server-integration) uses the existing
 `tools/info-server/` process and deployment. Collection and query contracts
 below define its NMS responsibilities.
@@ -756,6 +764,30 @@ boundary. All affected notices remain
 available for source review in the Layers footer; retained areas show their older
 detail age and unconfirmed status in the details panel. Their old validity still
 limits rendering and does not establish the changed notice's timing or geometry.
+
+An otherwise valid XML detail with contradictory structured/text validity remains
+an issue, with both date representations and the original text preserved in
+`validityConflict`. The source-review disclosure shows **FAA validity dates
+disagree**, the XML interval, exact NOTAM footer and raw text. No conflicting
+interval becomes confirmed activation; only previously validated geometry/timing
+may remain as explicitly retained detail. This includes the captured 6/3083
+source, whose `2612172400-2812172400` footer disagrees with XML
+`2026-12-17T00:01:00`–`2028-12-18T00:01:00`; interpreting 24:00 as midnight
+does not reconcile the two. The regression fixture retains the original FAA XML
+and its digest at `test/fixtures/tfr-validity-conflict.json`.
+
+Readiness distinguishes this documented upstream contradiction from collector
+failure. When the index and all conflicting evidence are fresh, every issue has
+that evidence, and unaffected notices have fresh detail, `tfrs.sourceConflictOnly`
+is true and `incomplete-details` is a warning with partial coverage. The artifact
+probe independently checks the same conditions. Missing/invalid detail without
+proof, stale evidence, index failure and storage/admission errors remain blocking.
+Conflict retries use the existing detail/index schedule and durable budget.
+An index change discards the old revision's conflict qualification; an index
+check cannot renew its acquisition time. Same-index responses and stored tabs
+cannot replace newer conflict evidence with older conflicting/confirmed evidence.
+Successful reacquisition resolves the issue normally. Schema 1 and its error
+qualification stay compatible with older PWAs.
 
 `checkedAt` identifies the successful national index check. Any nonempty issue
 list also carries `error: incomplete-details`, so schema-1 clients without issue
