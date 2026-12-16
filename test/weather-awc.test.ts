@@ -14,7 +14,8 @@ import { gridFixture } from './fixtures/awc-grids';
 import { radarFixture } from './fixtures/radar';
 import { pirepFixture } from './fixtures/pireps';
 import { createWeatherController, forecastPreparation, type WeatherState } from '../src/layers/weather-awc/controller';
-import { createWeatherSelectors, forecastChanges } from '../src/layers/weather-awc/selection';
+import { createWeatherSelectors, forecastChanges, reconcileWeatherTime } from '../src/layers/weather-awc/selection';
+import { mountWeatherClock } from '../src/layers/weather-awc/clock';
 import { weatherAwcPreferences } from '../src/layers/weather-awc/preferences';
 import { createWeatherMap, ADVISORY_LAYERS } from '../src/layers/weather-awc/map';
 import { WEATHER_LAYER_ANCHOR, ROUTE_LINE_ANCHOR, MapLayerHost } from '../src/core/map/layer';
@@ -119,7 +120,7 @@ test('enabling winds preserves in-flight cloud saves and returning from temperat
   const started = new Promise<void>(resolve => { backgroundStarted = resolve; });
   const windDiscovery = new Promise<void>(resolve => { windStarted = resolve; });
   const jobs: { time: number; signal: AbortSignal }[] = [], requested: string[] = [];
-  t.mock.method(client, 'restore', (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest: fixture.manifest } : {}) }));
+  t.mock.method(client, 'restore', async (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest: fixture.manifest } : {}) }));
   t.mock.method(client, 'refresh', async (product: string, signal: AbortSignal) => {
     if (product === 'clouds') return fixture.manifest;
     windStarted(); return withAbort(new Promise<never>(() => {}), signal);
@@ -321,6 +322,51 @@ test('enabled weather offers inspection without a toolbox and only selects after
   assert.deepEqual(controller.contextActions(point), []);
 });
 
+test('typed departures accept future UTC minutes without inventing forecast stops and expire with overlays off', t => {
+  t.after(() => controller.detach());
+  const env = environment(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }),
+    refresh: async product => advisorySnapshot(product) } });
+  const input = { ...weatherAwcPreferences.select({ awcEnabled: false }), change() {} };
+  controller.configure(input); controller.attach();
+  const departure = WEATHER_NOW + 37 * 60_000;
+  controller.selectDepartureTime(departure);
+  assert.equal(controller.getSnapshot().selectedTime, departure);
+  assert.deepEqual(controller.forecastTimes(), [], 'a departure is not a source forecast');
+  for (const invalid of [WEATHER_NOW - 1, NaN, Infinity, 9e15]) {
+    controller.selectDepartureTime(invalid);
+    assert.equal(controller.getSnapshot().selectedTime, departure, 'invalid or past ETDs cannot change the selection');
+  }
+  controller.configure({ ...input, awcGridMode: 'temperature' });
+  assert.equal(controller.getSnapshot().selectedTime, departure, 'missing catalogs and field changes retain the typed time');
+  t.mock.timers.tick(37 * 60_000);
+  assert.equal(controller.getSnapshot().selectedTime, null, 'elapsed ETDs resume Now even with overlays off');
+  controller.selectDepartureTime(Date.now() + HOUR);
+  env.document.visibilityState = 'hidden'; env.document.dispatchEvent(new Event('visibilitychange'));
+  t.mock.timers.tick(2 * HOUR);
+  env.document.visibilityState = 'visible'; env.document.dispatchEvent(new Event('visibilitychange'));
+  assert.equal(controller.getSnapshot().selectedTime, null, 'resume cannot leave an ETD in the past');
+  controller.selectDepartureTime(Date.now() + 10 * 24 * HOUR);
+  assert.equal(controller.getSnapshot().selectedTime, Date.now() + 10 * 24 * HOUR, 'times outside source coverage remain explicit');
+  controller.selectDepartureTime(null);
+  assert.equal(controller.getSnapshot().selectedTime, null);
+  assert.equal(controller.getSnapshot().now, Date.now());
+});
+
+test('rescheduling at the departure boundary expires the selection immediately with weather off', t => {
+  t.after(() => clock.stop());
+  environment(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }),
+    refresh: async product => advisorySnapshot(product) } });
+  let state: WeatherState = { ...controller.getSnapshot(), selectedTime: WEATHER_NOW + 1, selectedTimeSource: 'departure' };
+  const clock = mountWeatherClock(() => state, () => { state = reconcileWeatherTime(state, Date.now()); });
+  t.mock.timers.setTime(WEATHER_NOW + 1);
+  clock.schedule(); t.mock.timers.tick(1);
+  assert.equal(state.selectedTime, null);
+});
+
 test('time selection requires a published frame and survives refresh only while that frame remains available', async t => {
   t.after(() => controller.detach());
   environment(t);
@@ -504,13 +550,13 @@ test('Now actions and page resume update the clock immediately while preserving 
   assert.equal(controller.getSnapshot(), stopped, 'detached controllers release resume listeners');
 });
 
-test('timeline steps follow displayed products and altitude while the shared selection survives changing fields', t => {
+test('timeline steps follow displayed products and altitude while the shared selection survives changing fields', async t => {
   environment(t);
   const clouds = gridFixture('clouds').manifest, icing = gridFixture('icing').manifest;
   const selected = WEATHER_NOW + HOUR;
   icing.frames = icing.frames.filter(frame => frame.validTime !== selected || frame.altitudeFtMsl === 12000);
   const grids = new GridClient('https://app.test/');
-  t.mock.method(grids, 'restore', (product: 'clouds' | 'icing') => ({ manifest: product === 'clouds' ? clouds : icing, loading: false }));
+  t.mock.method(grids, 'restore', async (product: 'clouds' | 'icing') => ({ manifest: product === 'clouds' ? clouds : icing, loading: false }));
   const controller = createWeatherController({ advisories: {
     restore: product => ({ snapshot: advisorySnapshot(product), loading: false }),
     refresh: async product => advisorySnapshot(product),
@@ -521,10 +567,12 @@ test('timeline steps follow displayed products and altitude while the shared sel
   assert.equal(controller.forecastTimes().includes(selected), false, 'an inactive grid must not add empty hourly steps to advisories');
   assert.ok(controller.forecastTimes().includes(WEATHER_NOW + 12 * HOUR));
   controller.configure({ ...input, awcGridMode: 'cloudCover' });
+  await flush();
   assert.ok(controller.forecastTimes().includes(selected));
   controller.selectTime(selected);
   for (const awcGridMode of ['cloudCover', 'icingSeverity', 'freezingHighest', 'none'] as const) {
     controller.configure({ ...input, awcGridMode, awcGridAltitude: 8000 });
+    await flush();
     assert.equal(controller.getSnapshot().selectedTime, selected);
     assert.equal(controller.forecastTimes().includes(selected), awcGridMode === 'cloudCover' || awcGridMode === 'freezingHighest');
   }
@@ -534,7 +582,7 @@ test('timeline steps follow displayed products and altitude while the shared sel
   assert.equal(controller.getSnapshot().selectedTime, selected, 'no synthetic intermediate stop is added');
 });
 
-test('timeline unions actual advisory validity boundaries and grid frames for enabled products only', t => {
+test('timeline unions actual advisory validity boundaries and grid frames for enabled products only', async t => {
   environment(t);
   const snapshots = { gairmet: advisorySnapshot('gairmet'), sigmet: advisorySnapshot('sigmet'), cwa: advisorySnapshot('cwa') };
   const convective = snapshots.sigmet.advisories.find(a => a.hazard === 'CONVECTIVE')!;
@@ -545,12 +593,13 @@ test('timeline unions actual advisory validity boundaries and grid frames for en
   cwa.validTo = WEATHER_NOW + 56 * 60_000;
   const clouds = gridFixture('clouds').manifest;
   const grids = new GridClient('https://app.test/');
-  t.mock.method(grids, 'restore', (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest: clouds } : {}) }));
+  t.mock.method(grids, 'restore', async (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest: clouds } : {}) }));
   const controller = createWeatherController({ advisories: { restore: product => ({ snapshot: snapshots[product], loading: false }),
     refresh: async product => snapshots[product] },
     grids: grids });
   const input = { ...weatherAwcPreferences.select({ awcEnabled: true, awcGridMode: 'cloudCover' }), change() {} };
   controller.configure(input);
+  await flush();
   assert.deepEqual(controller.forecastTimes(), [...new Set([
     ...snapshots.gairmet.frameTimes, ...clouds.frames.map(frame => frame.validTime),
     ...[17, 102, 31, 56, 120].map(minute => WEATHER_NOW + minute * 60_000),
@@ -633,7 +682,7 @@ for (const advisory of ['gairmet', 'sigmet', 'cwa'] as const) test(`all weather 
   };
   const catalog = { restore: () => ({ loading: false }), refresh: pending, load: async (): Promise<never> => { throw new Error('No image requested'); } };
   const grids = new GridClient('https://app.test/');
-  t.mock.method(grids, 'restore', () => ({ loading: false }));
+  t.mock.method(grids, 'restore', async () => ({ loading: false }));
   t.mock.method(grids, 'refresh', (_product: unknown, signal: AbortSignal) => pending(signal));
   const controller = createWeatherController({
     advisories: { restore: () => ({ loading: false }), refresh: async (product, signal) =>
@@ -951,7 +1000,7 @@ test('disabled weather does not restore catalogs; activation restores cached dat
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const restored: string[] = [];
   const grids = new GridClient('https://example.test/grids/');
-  t.mock.method(grids, 'restore', (product: string) => { restored.push(product); return { loading: false }; });
+  t.mock.method(grids, 'restore', async (product: string) => { restored.push(product); return { loading: false }; });
   const controller = createWeatherController({ grids, advisories: {
     restore: product => { restored.push(product); return { snapshot: advisorySnapshot(product), loading: false }; },
     refresh: async () => { throw new Error('No network'); },
@@ -981,7 +1030,7 @@ test('reduced forecast downloads save only neighboring cloud hours and expand wi
   Object.assign(environment(t).navigator, { locks }); cacheFixture(t);
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const fixture = gridFixture('clouds'), client = new GridClient('https://app.test/reduced-grids/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest: fixture.manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest: fixture.manifest }));
   t.mock.method(client, 'refresh', async () => fixture.manifest);
   const requested: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL, init?: RequestInit) => {

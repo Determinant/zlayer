@@ -17,23 +17,25 @@ async function loadFrame(product: AwcGridProduct, online: boolean, select: (mani
   const frame = select(manifest);
   if (!frame) throw new Error('No matching forecast frame');
   const data = await client.load(manifest, frame, signal, online);
-  if (online && client.saved(data)) client.remember(manifest);
+  if (online && client.saved(data)) await client.remember(manifest);
   const cell = gridCell(manifest, -100, 38)!;
   return { values: manifest.fields.map(field => gridValue(data, field, cell)), frames: manifest.frames.length };
 }
 const api = {
+  saveCatalog: (manifest: ForecastManifest) => client.remember(manifest),
+  async savedCatalog(product: AwcGridProduct) { return (await client.restore(product)).manifest; },
   routeWinds(altitudes: number[], time = Date.now()) {
     return routeWinds(altitudes.map(altitudeFt => ({ coordinate: [-100, 38], altitudeFt, time })), new AbortController().signal);
   },
   async timeline(product: AwcGridProduct, altitude: number, online: boolean) {
     const signal = new AbortController().signal;
-    const manifest = online ? await client.refresh(product, signal) : client.restore(product).manifest;
+    const manifest = online ? await client.refresh(product, signal) : (await client.restore(product, signal)).manifest;
     if (!manifest) throw new Error('No saved forecast metadata');
     const frames = product === 'winds' ? windFrames(manifest, altitude)
       : manifest.frames.filter(f => product === 'clouds' || f.altitudeFtMsl === altitude);
     const saved: boolean[] = [];
     for (const frame of frames) saved.push(client.saved(await client.load(manifest, frame, signal, online)));
-    if (online && saved.every(Boolean)) client.remember(manifest);
+    if (online && saved.every(Boolean)) await client.remember(manifest);
     return saved;
   },
   async fillDisposableInputs() {
@@ -44,7 +46,7 @@ const api = {
       create: async () => new Uint8Array([1, 2]).buffer, validate: async () => true });
   },
   async legacyCloud() {
-    const manifest = client.restore('clouds').manifest!;
+    const manifest = (await client.restore('clouds')).manifest!;
     if (!nativeManifest(manifest)) throw new Error('Expected native fixture');
     const frame = manifest.frames[1]!, data = await client.load(manifest, frame, new AbortController().signal, false);
     const count = manifest.grid.width * manifest.grid.height, raw = new ArrayBuffer(16 + count * manifest.fields.length * 4);

@@ -291,6 +291,19 @@ receipts. Optional save failure leaves live/nearby data usable, stops distant wo
 and reports **Offline save incomplete**. **Retry forecasts** retries file/catalog
 saves and failed renderers. Rendering failures clear the layer and report errors;
 ordinary status updates cannot trigger endless redraw retries.
+
+`catalog-storage.ts` saves catalog bodies in core's bounded `grid-catalogs` file
+cache. Settings hold only a small endpoint/source/check-time pointer and SHA-256
+digest: complete icing and wind catalogs together can exceed the origin's
+`localStorage` quota. Each product retains at most two 4 MiB catalog bodies.
+Saving serializes file publication and pointer replacement across consumers and
+windows. The previous body stays protected until the new body is saved and the
+pointer commits, including across endpoint migration; a failed save leaves the
+previous offline catalog usable.
+Legacy inline catalogs remain readable and migrate on the next successful save.
+Restore authenticates cached bytes without network access. Unload cancels pending
+restores/saves, and a late restore cannot replace a newer live catalog.
+
 Forecast image-source errors also clear displayed values and hide the failed
 image. Camera movement cannot restore it; explicit retry or a different forecast
 recreates the source before publishing another image.
@@ -313,6 +326,7 @@ both streams. Evictions notify controllers to release obsolete references.
 | Cloud/freezing forecast category | 19 files / 304 MiB across converted and archived namespaces |
 | Icing forecast category | 18 files / 288 MiB across converted and archived namespaces |
 | Wind/temperature forecast category | 19 files / 304 MiB across converted and archived namespaces |
+| Forecast catalogs | Separate cloud, icing and wind categories, each 2 files / 8 MiB; 4 MiB per file |
 | Progs charts / Progs coverage | Separate 64-file / 32 MiB and 32-file / 8 MiB categories; full validated catalogs fit |
 | Radar / storm motion | Separate 24-file / 64 MiB and 24-file / 16 MiB categories; one-hour unused expiry |
 | Disposable inputs, images and unclassified compatibility files | Shared 96-file / 256 MiB default pool; 48-hour unused expiry |

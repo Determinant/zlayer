@@ -8,6 +8,8 @@ import { usePluginState } from '../../core/ui/use-persistent-state';
 import { SettingsIcon } from '../../core/ui/settings-icon';
 import { pluginStorage } from './storage';
 import { AircraftDialog } from './aircraft-dialog';
+import { NavLogDeparture } from './navlog-departure';
+import type { DepartureSelection } from './use-route-flight';
 import { ProfileChart } from './profile-chart';
 import { ProfileAirspaceStatus, ProfileTfrStatus } from './profile-airspace-view';
 import { useTerrainProfile } from './use-terrain-profile';
@@ -34,9 +36,10 @@ export function useNavLogProfile(profile: FlightProfile, active: boolean, terrai
     airspaceSource: expanded && showAirspace ? airspace.data : undefined };
 }
 
-export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, onProfileFocus }: {
+export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, onProfileFocus, departure }: {
   plan: RoutePlan; profile: FlightProfile; active: boolean; view: ReturnType<typeof useNavLogProfile>;
   onProfileFocus?: ProfileFocus | undefined;
+  departure?: DepartureSelection | undefined;
   onEdit: ProfileEdit; onPoint(point: RouteWaypoint): void;
 }) {
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
@@ -57,9 +60,10 @@ export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, on
         aria-expanded={expanded} aria-label={expanded ? 'Collapse altitude profile' : 'Expand altitude profile'} onClick={() => setExpanded(!expanded)}>
         <span aria-hidden="true">{expanded ? '▾' : '▸'}</span> Profile
       </button>
-      <label className="profile-cruise">Cruise <input className="ui-input ui-input--slim" type="number" min={-1500} max={18000}
+      <label className="profile-cruise"><span>Cruise</span><input className="ui-input ui-input--slim" type="number" min={-1500} max={18000}
         step="any" aria-label="Default cruise altitude ft MSL" value={altitude} onChange={event => setAltitude(event.target.value)} onBlur={saveAltitude}
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} /><small>ft</small></label>
+      <NavLogDeparture selection={departure} active={active} />
       <button type="button" className="ui-button ui-button--quiet ui-button--slim profile-aircraft" aria-label="Aircraft Performance"
         title={intent.aircraft?.name ?? 'Set aircraft performance'} onClick={() => setAircraftOpen(true)}>
         <SettingsIcon size={17} />

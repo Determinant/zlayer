@@ -20,6 +20,147 @@ async function open(page: Page, { unloaded = false, panel = false } = {}) {
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 }
 
+test.describe('ETD editing', () => {
+  test.use({ timezoneId: 'America/Los_Angeles', hasTouch: true });
+
+  test('NavLog ETD keeps arbitrary UTC minutes, interpolates winds and shares the Weather timeline', async ({ page, request }) => {
+    await request.post('/__test/reset');
+    await request.post('/__test/awc-grids', { data: { products: [gridFixture('clouds'), gridFixture('winds')] } });
+    await seed(page, 6500); await page.clock.install({ time: WEATHER_NOW });
+    await page.goto('/');
+    await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+    await page.getByRole('button', { name: 'Show AWC Weather toolbox', exact: true }).click();
+    await page.getByRole('switch', { name: 'Show AWC weather', exact: true }).click();
+    await page.getByRole('tab', { name: 'Cloud', exact: true }).click();
+    await page.getByRole('combobox', { name: 'Forecast overlay', exact: true }).selectOption('cloudCover');
+    await expect(page.locator('.awc-grid-status')).toContainText('Valid ');
+    await page.getByRole('button', { name: 'Route actions', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+    const etd = page.getByLabel('Estimated departure time UTC');
+    const timeline = page.getByRole('slider', { name: 'Weather forecast time' });
+    const now = page.getByRole('button', { name: 'Set departure to Now' });
+    await expect(etd).toHaveValue('2026-09-22 21:00');
+    await expect(now).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('UTC · Synced with Weather', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
+    const speeds = await page.locator('.navlog-speed-cell').allTextContents();
+    await etd.fill('2026-09-22T21:37'); await etd.press('Enter');
+    await expect(timeline).toHaveAttribute('aria-valuetext', 'Sep 22 · 21:37Z');
+    await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
+    await expect(page.locator('.route-navlog-heading [role="status"]')).toHaveAttribute('title', /Departure 2026-09-22 21:37Z/);
+    expect(await page.locator('.navlog-speed-cell').allTextContents()).not.toEqual(speeds);
+    await page.locator('.awc-time-controls').getByRole('button', { name: 'Now', exact: true }).click();
+    await expect(etd).toHaveValue('2026-09-22 21:00');
+    await page.getByRole('button', { name: 'Next weather time', exact: true }).click();
+    await expect(etd).toHaveValue('2026-09-22 22:00');
+    await now.click();
+    await expect(timeline).toHaveAttribute('aria-valuetext', /Now · Sep 22 · 21:00Z/);
+    await expect(now).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('ETD controls align with Cruise and stay usable on compact screens', async ({ page }, testInfo) => {
+    const time = Date.UTC(2026, 8, 21, 12);
+    await page.clock.install({ time }); await open(page);
+    const etd = page.getByLabel('Estimated departure time UTC'), now = page.getByRole('button', { name: 'Set departure to Now' });
+    for (const size of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 393, height: 852 }, { width: 430, height: 932 }, { width: 568, height: 320 },
+      { width: 599, height: 700 }, { width: 600, height: 700 }, { width: 601, height: 700 }, { width: 640, height: 700 },
+      { width: 744, height: 1133 }, { width: 832, height: 906 }, { width: 852, height: 393 }, { width: 1440, height: 900 }]) {
+      await page.setViewportSize(size);
+      await expect(etd).toBeVisible(); await expect(etd).toBeEnabled();
+      await etd.fill('2026-09-21T13:17'); await etd.press('Enter');
+      await expect(etd).toHaveValue('2026-09-21 13:17');
+      await expect(etd).toBeInViewport(); await expect(now).toBeInViewport();
+      expect(await page.locator('.profile-toolbar').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      expect(await etd.evaluate(element => getComputedStyle(element).fontSize)).toBe('16px');
+      const bounds = (await etd.boundingBox())!, button = (await now.boundingBox())!;
+      const cruise = (await page.getByLabel('Default cruise altitude ft MSL').boundingBox())!;
+      const aircraft = (await page.getByRole('button', { name: 'Aircraft Performance', exact: true }).boundingBox())!;
+      const disclosure = (await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).boundingBox())!;
+      const profile = (await page.locator('.navlog-profile').boundingBox())!;
+      expect(aircraft.y).toBeCloseTo(disclosure.y, 0);
+      expect(bounds.x).toBeGreaterThanOrEqual(0); expect(button.x + button.width).toBeLessThanOrEqual(size.width);
+      expect(bounds.y).toBeCloseTo(cruise.y, 0); expect(bounds.height).toBeCloseTo(cruise.height, 0);
+      expect(bounds.height).toBeCloseTo(button.height, 0);
+      if (profile.width <= 640) {
+        expect(disclosure.y + disclosure.height).toBeLessThanOrEqual(cruise.y);
+        expect(button.y + button.height).toBeLessThanOrEqual(bounds.y);
+      } else {
+        expect(bounds.y).toBeCloseTo(button.y, 0); expect(aircraft.y).toBeCloseTo(cruise.y, 0);
+      }
+      expect(await etd.evaluate((element: HTMLInputElement) => {
+        const style = getComputedStyle(element), context = document.createElement('canvas').getContext('2d')!;
+        context.font = style.font;
+        return context.measureText(element.value).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) <= element.clientWidth;
+      })).toBe(true);
+      if ([320, 393, 568, 601, 744, 1440].includes(size.width)) await page.screenshot({ path: testInfo.outputPath(`navlog-etd-${size.width}.png`) });
+      if (size.height === 320) {
+        await page.locator('.route-navlog-row').first().scrollIntoViewIfNeeded();
+        await expect(page.locator('.route-navlog-row').first()).toBeInViewport();
+      }
+      await now.click(); await expect(etd).toHaveValue('2026-09-21 12:00');
+    }
+    // The live visual viewport can shrink without changing layout media queries.
+    await page.setViewportSize({ width: 393, height: 852 });
+    await page.evaluate(() => document.documentElement.style.setProperty('--viewport-height', '450px'));
+    const panel = (await page.locator('.route-navlog-panel').boundingBox())!;
+    expect(panel.height).toBeGreaterThanOrEqual(220); expect(panel.y + panel.height).toBeLessThanOrEqual(450);
+    await expect(etd).toBeInViewport();
+    await page.locator('.route-navlog-row').first().scrollIntoViewIfNeeded();
+    await expect(page.locator('.route-navlog-row').first()).toBeInViewport();
+    await page.evaluate(() => document.documentElement.style.removeProperty('--viewport-height'));
+    await page.evaluate(time => window.windProbe.time(time + 3600000), time);
+    await expect(etd).toHaveValue('2026-09-21 13:00');
+    await page.evaluate(() => window.windProbe.connection.deactivate());
+    await expect(etd).toBeDisabled(); await expect(now).toBeDisabled();
+    await expect(page.getByText('Enable AWC Weather', { exact: true })).toBeVisible();
+    await page.evaluate(() => window.windProbe.connection.activate());
+    await expect(etd).toBeEnabled(); await expect(etd).toHaveValue('2026-09-21 13:00');
+    await page.setViewportSize({ width: 320, height: 568 });
+    await etd.fill('invalid'); await etd.press('Enter');
+    await expect(page.getByRole('alert')).toBeInViewport();
+    expect(await page.locator('.profile-toolbar').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath('navlog-etd-error-320.png') });
+  });
+
+  test('ETD rejects past or incomplete input, preserves drafts, and Now uses the current instant', async ({ page }) => {
+    await page.clock.install({ time: Date.UTC(2026, 8, 21, 12, 2, 13) }); await open(page);
+    const etd = page.getByLabel('Estimated departure time UTC'), now = page.getByRole('button', { name: 'Set departure to Now' });
+    const calls = await page.evaluate(() => window.windProbe.calls.length);
+    await etd.fill('2026-09-21T12:01'); await etd.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText('ETD cannot be in the past. Use Now or a future time.');
+    await expect(etd).toHaveAttribute('aria-invalid', 'true');
+    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    await etd.fill(''); await etd.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText('Enter a valid UTC time as YYYY-MM-DD HH:mm.');
+    await etd.fill('2027-02-30 13:17'); await etd.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText('Enter a valid UTC time as YYYY-MM-DD HH:mm.');
+    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    await etd.focus(); await etd.press('Escape');
+    await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
+    await expect(etd).toHaveValue('2026-09-21 12:00');
+    await etd.fill('2026-09-22T03:19');
+    await page.evaluate(() => window.windProbe.republish());
+    await expect(etd).toHaveValue('2026-09-22T03:19');
+    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    await etd.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.windProbe.calls.length)).toBeGreaterThan(calls);
+    expect(await page.evaluate(() => window.windProbe.calls.at(-1)!.points[0]!.time)).toBeGreaterThanOrEqual(Date.UTC(2026, 8, 22, 3, 19));
+    await now.click();
+    await expect(etd).toHaveValue('2026-09-21 12:02'); await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(now).toHaveAttribute('aria-pressed', 'true');
+    await page.clock.fastForward(73_000);
+    await expect(etd).toHaveValue('2026-09-21 12:03');
+    const editedAt = await page.evaluate(() => Date.now());
+    const cruise = page.getByLabel('Default cruise altitude ft MSL');
+    await cruise.fill('12000'); await cruise.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.windProbe.calls.at(-1)!.points[0]!.time)).toBeGreaterThanOrEqual(editedAt);
+    await page.clock.fastForward(5000);
+    const clickedAt = await page.evaluate(() => Date.now());
+    await now.click();
+    await expect.poll(() => page.evaluate(() => window.windProbe.calls.at(-1)!.points[0]!.time)).toBeGreaterThanOrEqual(clickedAt);
+  });
+});
+
 test('wind bridge updates headings, GS and shared totals; unload and stale responses are safe', async ({ page }) => {
   await open(page);
   const totals = page.getByLabel('Route totals'), heading = page.getByRole('columnheader', { name: 'MH/TC', exact: true });

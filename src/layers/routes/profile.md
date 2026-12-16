@@ -20,11 +20,26 @@ The altitude button fills its cell. Waypoint rows remain 32px high. The existing
 On narrow screens,
 the table scrolls horizontally; heading, GS and metric values stay on one line.
 The profile and footer stay within the viewport while the table moves. The
-aircraft button shows only the shared settings icon on phones, keeping the toolbar on one line.
+aircraft button shows only the shared settings icon when the profile is at most
+720px wide. At 640px and below, Profile and aircraft settings share the first
+row. Cruise and ETD inputs align side by side below, with labels above them;
+Now sits beside the ETD label. These choices follow the panel's
+available width, including on tablets. NavLog reserves at least 220px of height
+when space allows, bounded by the live workspace height. Its content scrolls
+vertically in short landscape windows and when the keyboard reduces that space.
 
 **Profile** above the table expands the graph; it starts collapsed and remembers
-the choice. The default cruise altitude and aircraft settings stay accessible
+the choice. The default cruise altitude, ETD and aircraft settings stay accessible
 while collapsed. The aircraft button shares the application's settings glyph.
+**ETD** accepts a UTC date and 24-hour time as `YYYY-MM-DD HH:mm`; Enter or leaving the field
+applies it. Invalid or past input shows an error without changing the flight.
+The separate **Now** button resets to the current instant and resumes the live
+clock. Typed departures return to Now when they elapse, including after app
+suspension. The controls align with Cruise, with **UTC · Synced with Weather**
+below them: changing ETD updates Weather's timeline, and changing the timeline
+updates ETD. A typed time survives field changes and unavailable forecast data;
+route winds interpolate within coverage. Unloading AWC disables the controls with
+**Enable AWC Weather**.
 When Terrain uses **Route + Clearance**, its **Cruise altitude** control and the
 NavLog edit the same route-owned default cruise altitude through the plugin
 bridge. Entering that mode reads the current route value; it never replaces the

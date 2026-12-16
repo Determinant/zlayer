@@ -31,7 +31,7 @@ test('batched queries interpolate forecast time and arbitrary MSL; each source l
   const manifest = gridFixture('winds').manifest, departure = manifest.runTime;
   const points: FlightWindPoint[] = [
     { coordinate: [-120, 37], altitudeFt: 6000, time: departure },
-    { coordinate: [-120, 37], altitudeFt: 7000, time: departure + 1800_000 },
+    { coordinate: [-120, 37], altitudeFt: 7000, time: departure + 17 * 60_000 },
     { coordinate: [-120, 37], altitudeFt: 18000, time: departure + 3600_000 },
     { coordinate: [-120, 37], altitudeFt: 7000, time: departure - 1 },
     { coordinate: [-120, 37], altitudeFt: 7000, time: departure + 3 * 3600_000 }, // between retained forecast hours
@@ -48,7 +48,7 @@ test('batched queries interpolate forecast time and arbitrary MSL; each source l
     return Float32Array.from(points.flatMap(() => [high ? 18000 : 6000, high ? 30 + hour * 10 : 10 + hour * 10, -20, 0]));
   }, new AbortController().signal);
   assert.deepEqual(result[0], { eastKt: 10, northKt: -20 });
-  assert.ok(Math.abs(result[1]!.eastKt - (10 + 20 / 12 + 5)) < 1e-6);
+  assert.ok(Math.abs(result[1]!.eastKt - (10 + 20 / 12 + 10 * 17 / 60)) < 1e-6);
   assert.deepEqual(result[2], { eastKt: 40, northKt: -20 });
   assert.equal(result[3], null);
   assert.ok(Math.abs(result[4]!.eastKt - (10 + 20 / 12 + 30)) < 1e-6);

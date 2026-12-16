@@ -37,6 +37,8 @@ export type WeatherState = {
   preferences: WeatherAwcPreferences;
   now: number;
   selectedTime: number | null;
+  /** Typed ETDs survive catalog changes and return to Now when they elapse. */
+  selectedTimeSource: 'timeline' | 'departure';
   selectedIds: string[];
   gridPoint?: { longitude: number; latitude: number } | undefined;
   grid: GridState;
@@ -108,7 +110,7 @@ export function createWeatherController(clients: WeatherClients) {
   const windController = gridClient && createGridController(gridClient, wind => acceptGrid({ wind }), ['winds']);
   const emptyGrid = (): GridState => ({ products: { clouds: { loading: false }, icing: { loading: false }, winds: { loading: false } }, loading: false });
   const store = createLayerStore<WeatherState>({ preferences: weatherAwcPreferences.select({}), now: Date.now(),
-    selectedTime: null, selectedIds: [], forecastRetry: 0, advisoryRetry: 0, advisoryDisplay: { loading: false, ids: [] },
+    selectedTime: null, selectedTimeSource: 'timeline', selectedIds: [], forecastRetry: 0, advisoryRetry: 0, advisoryDisplay: { loading: false, ids: [] },
     grid: gridController?.getSnapshot() ?? emptyGrid(), wind: windController?.getSnapshot() ?? emptyGrid(),
     pireps: { loading: false }, pirepRetry: 0, pirepView: [], pirepSelection: null, pirepDisplay: { loading: false },
     radar: { loading: false }, radarRetry: 0, radarDisplay: { loading: false, sites: [] },
@@ -305,8 +307,17 @@ export function createWeatherController(clients: WeatherClients) {
     },
     selectTime(time: number | null) {
       if (time !== store.getSnapshot().selectedTime) interaction.pause();
-      if (time === null || selectors.forecastTimes(store.getSnapshot()).includes(time)) reconcileAndPublish({ selectedTime: time, selectedIds: [], gridPoint: undefined });
+      if (time === null || selectors.forecastTimes(store.getSnapshot()).includes(time)) {
+        reconcileAndPublish({ selectedTime: time, selectedTimeSource: 'timeline', selectedIds: [], gridPoint: undefined });
+        clock?.schedule();
+      }
       syncGrid();
+    },
+    selectDepartureTime(time: number | null) {
+      if (time !== null && (!Number.isFinite(time) || !Number.isFinite(new Date(time).getTime()) || time < Date.now())) return;
+      if (time !== store.getSnapshot().selectedTime) interaction.pause();
+      reconcileAndPublish({ selectedTime: time, selectedTimeSource: 'departure', selectedIds: [], gridPoint: undefined });
+      clock?.schedule(); syncGrid();
     },
     clearSelection() { reconcileAndPublish({ selectedIds: [], gridPoint: undefined }); },
     setLocator(next: typeof locate) { locate = next; },

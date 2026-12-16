@@ -8,6 +8,8 @@ export type WeatherAwcApi = {
   primaryAction?(point: { x: number; y: number }): MapContextAction | undefined;
   contextActions(point: { x: number; y: number }): MapContextAction[];
   readonly routeWindContext: LayerStore<RouteWindContext>;
+  /** Shares Weather's selection; accepts any future departure, or null for Now. */
+  selectDepartureTime(time: number | null): void;
   /** Batched MSL samples, independent of displayed wind altitude/overlay. Missing coverage stays null. */
   sampleRouteWinds(points: readonly FlightWindPoint[], signal: AbortSignal): Promise<RouteWinds>;
   /** Explicit retry expires the shared catalog check/backoff; immutable inputs remain reusable. */

@@ -121,6 +121,14 @@ time gets no invented tick. Next skips elapsed forecast stops; enabled radar add
 retained observation stops before Now. Now remains a separate action and, with
 radar history, a stop between observations and forecasts.
 
+NavLog's **ETD** edits the same time through a UTC date/time field and a separate
+Now button. Typed departures may lie between published stops or outside current
+coverage; they do not add source ticks or get rounded to an hour. Route U/V samples
+interpolate between enclosing forecast times, while map/advisory products retain
+their own frame-selection rules and explicit source times. Past ETD input is
+rejected. A typed departure survives catalog and overlay changes, then returns to
+Now when it elapses, including with overlays off or after app suspension.
+
 G-AIRMET uses the last 0/3/6/9/12-hour snapshot at or before selection, within its
 package and less than one three-hour cadence old. It never shows a future snapshot
 or carries polygons past the last one. The actual snapshot time remains explicit;

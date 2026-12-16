@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import type { AwcGridManifest } from '@zlayer/contracts';
 import type { ImageSource } from 'maplibre-gl';
 import { gridFixture } from '../fixtures/awc-grids';
 import { WEATHER_NOW, advisorySource } from '../fixtures/awc-advisories';
@@ -16,6 +17,17 @@ test.beforeEach(async ({ request, context }) => {
 });
 async function selectTab(page: Page, name: 'Cloud' | 'Icing' | 'Advisories') {
   await page.getByRole('tab', { name, exact: true }).click();
+}
+async function savedCatalog(page: Page, product: 'clouds' | 'icing'):
+  Promise<(Pick<AwcGridManifest, 'frames' | 'runTime' | 'generation'> & { encoding?: string }) | undefined> {
+  return page.evaluate(async product => {
+    const pointer = JSON.parse(localStorage.getItem(`zlayer-plugin:weather-awc:grid-${product}`) ?? 'null');
+    if (!pointer) return undefined;
+    const url = new URL(`${product}.json`, pointer.endpoint);
+    url.searchParams.append('zlayer-file-identity', JSON.stringify([`catalog-v1/${pointer.sha256}`, 'derived']));
+    const response = await (await caches.open('zlayers-plugin-files-v1:weather-awc:grid-catalogs')).match(url.href);
+    return response ? await response.json() : undefined;
+  }, product);
 }
 async function enable(page: Page, mode = 'cloudCover', waitForDisplay = true) {
   await page.clock.install({ time: WEATHER_NOW });
@@ -200,7 +212,8 @@ test('combined timeline keeps each layer on its own frame at irregular advisory 
   expect(await products('Sep 22 · 22:00Z')).toEqual(['clouds']);
   expect(await products('Sep 23 · 00:00Z')).toEqual(['gairmet', 'clouds']);
   // Every tick is an actual data boundary. No evenly sampled filler times.
-  const catalog = await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:weather-awc:grid-clouds')!).manifest);
+  await expect.poll(() => savedCatalog(page, 'clouds')).toBeDefined();
+  const catalog = (await savedCatalog(page, 'clouds'))!;
   const expected = [...new Set<number>([
     ...catalog.frames.map((frame: { validTime: number }) => frame.validTime),
     ...[0, 3, 6, 9, 12].map(hour => WEATHER_NOW + hour * 3600000),
@@ -272,9 +285,7 @@ test('full toolbox steps only displayed forecasts through their entire horizon w
     }
     await expect.poll(() => page.evaluate(product =>
       !!localStorage.getItem(`zlayer-plugin:weather-awc:grid-${product}`), product)).toBe(true);
-    const catalog = await page.evaluate(product => JSON.parse(localStorage.getItem(`zlayer-plugin:weather-awc:grid-${product}`)!).manifest as {
-      encoding?: string; runTime: number; frames: { validTime: number; altitudeFtMsl: number | null }[];
-    }, product);
+    const catalog = (await savedCatalog(page, product))!;
     const available = catalog.frames.filter(frame => product === 'clouds' || frame.altitudeFtMsl === 8000).map(frame => frame.validTime);
     const times = [...new Set([...available.filter(time => time > WEATHER_NOW), ...advisoryTimes])].sort((a, b) => a - b);
     await expect.poll(marks).toEqual(['Now', ...times.map(time => formatTimestamp(time))]);
@@ -577,14 +588,14 @@ test('background preparation shows progress while selected frames and source upd
   try {
     await expect(progress).toHaveAttribute('value', '2');
     await expect(page.locator('.awc-grid-status')).toContainText('Valid Sep 22 · 21:00Z');
-    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:weather-awc:grid-clouds')!).manifest.generation)).toBe('clouds-synthetic-2');
+    await expect.poll(async () => (await savedCatalog(page, 'clouds'))?.generation).toBe('clouds-synthetic-2');
     details = await inspect(page); await expect(details).toContainText('76%');
     await page.getByLabel('Close weather details').click();
     await page.screenshot({ path: testInfo.outputPath('forecast-update-preparation.png') });
   } finally { await request.post('/__test/awc-grids', { data: { releaseFrame: true } }); }
   await expect(progress).toHaveCount(0);
   details = await inspect(page); await expect(details).toContainText('76%');
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:weather-awc:grid-clouds')!).manifest.generation)).toBe('clouds-synthetic-2');
+  await expect.poll(async () => (await savedCatalog(page, 'clouds'))?.generation).toBe('clouds-synthetic-2');
 });
 
 test('prepared cloud/icing timelines survive refresh and reopen offline', async ({ page, request }) => {
@@ -612,7 +623,9 @@ test('prepared cloud/icing timelines survive refresh and reopen offline', async 
   await page.getByRole('combobox', { name: 'Forecast overlay', exact: true }).selectOption('cloudCover');
   await expect(page.locator('.awc-grid-status')).toContainText('Valid Sep 23 · 00:00Z');
   await page.clock.fastForward(5 * 60_000 + 1000);
-  await expect.poll(async () => (await (await request.get('/__test/awc-counts')).json()).grids).toBeGreaterThanOrEqual(before.grids + 2);
+  // Returning to a fresh product reuses its shared catalog; only the demanded
+  // cloud catalog refreshes when the five-minute interval expires.
+  await expect.poll(async () => (await (await request.get('/__test/awc-counts')).json()).grids).toBe(before.grids + 1);
   expect((await (await request.get('/__test/awc-counts')).json()).gridFiles).toBe(before.gridFiles);
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
   // WebKit's offline emulation also rejects service-worker responses. Disconnect

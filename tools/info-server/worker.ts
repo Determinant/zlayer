@@ -55,19 +55,16 @@ async function convert(job: ConversionJob) {
     if (terrainOnly) return compressGrid(prepared.buffer);
     converter.init(manifest); converter.terrain(prepared);
   } else converter.init(manifest);
-  const readLevel = async (level: NativeFrame) => {
-    const sourceFields = surfaceWindFrame(level) ? SURFACE_WIND_FIELDS : manifest.fields;
-    if (surfaceWindFrame(level)) converter.surfaceWind();
-    for (let start = 0; start < sourceFields.length; start += 2) {
-      const fields = sourceFields.slice(start, start + 2), records = await Promise.all(fields.map(field => read(level.records[field]!)));
-      for (const [index, field] of fields.entries()) {
-        const identity = fieldIdentity(field, level);
-        decodeRecord(level.records[field]!, () => converter.field(field, records[index]!,
-          { ...identity, runTime: manifest.runTime, lead: (frame.validTime - manifest.runTime) / 3600000 }));
-      }
+  const sourceFields = surfaceWindFrame(frame) ? SURFACE_WIND_FIELDS : manifest.fields;
+  if (surfaceWindFrame(frame)) converter.surfaceWind();
+  for (let start = 0; start < sourceFields.length; start += 2) {
+    const fields = sourceFields.slice(start, start + 2), records = await Promise.all(fields.map(field => read(frame.records[field]!)));
+    for (const [index, field] of fields.entries()) {
+      const identity = fieldIdentity(field, frame);
+      decodeRecord(frame.records[field]!, () => converter.field(field, records[index]!,
+        { ...identity, runTime: manifest.runTime, lead: (frame.validTime - manifest.runTime) / 3600000 }));
     }
-  };
-  await readLevel(frame);
+  }
   const { buffer } = converter.finish();
   const result = await compressGrid(buffer);
   converter.reset();

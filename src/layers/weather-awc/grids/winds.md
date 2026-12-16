@@ -243,7 +243,10 @@ VFR/IFR charts, touch/keyboard behavior and WebGL recovery remain release checks
 ## Route sampling
 
 The public `routeWindContext` snapshot supplies selected time and a source/retry
-revision. `sampleRouteWinds` accepts at most 8,192 position/MSL-altitude/time points
+revision. `selectDepartureTime` lets NavLog's ETD control set any future UTC instant
+on that shared selection; `null` selects Now. It rejects past or invalid timestamps.
+Typed departures survive catalog/overlay changes and expire into Now. `sampleRouteWinds`
+accepts at most 8,192 position/MSL-altitude/time points
 and returns matching earth-relative U/V vectors or explicit missing samples,
 plus run/check freshness. All route altitudes, including 18,000 ft, remain MSL;
 the map's flight-level selector is not involved. Cancellation combines caller
@@ -272,7 +275,8 @@ format, cache limits and the distinction between the two delivery views.
 Neither cold nor warm route queries wait for a complete map interpolation.
 Aborted or superseded geometry cannot populate its replacement.
 Successful catalog persistence is remembered per immutable catalog, avoiding repeated
-serialization during solver iterations. Freshness uses the same offline and
+serialization during solver iterations; cancelled queries cannot publish a late
+save result. Freshness uses the same offline and
 clock-rollback rules as the toolbox.
 
 A failed input read rejects the calculation so Routes can offer **Retry winds**.

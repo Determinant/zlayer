@@ -13,8 +13,15 @@ in Settings stops wind demand and shows **No wind data · still-air estimate**.
 Routes never loads the provider automatically. A loaded AWC provider can answer
 route queries with its toolbox closed or overlays off.
 
-AWC's selected forecast time is departure time. In **Now**, departure uses the
-current five-minute planning interval. Queries advance forecast time with the
+AWC's selected forecast time is departure time. The NavLog profile header's **ETD**
+control accepts any future UTC date/time to the minute, including between published
+forecast hours. Invalid or past entry cannot change the plan. Its separate **Now**
+button restores the current instant; elapsed typed departures also return to Now.
+Both controls update the same selection; **Synced with Weather** states that relationship.
+ETD has no separate route persistence. In **Now**, each new calculation request uses
+the current instant, including after route or cruise edits and source revisions.
+The five-minute refresh does not round departure back to the interval boundary.
+Explicit Now also refreshes an already-live departure. Queries advance forecast time with the
 calculated ETA along the route. Visible planning refreshes every five minutes and
 on resume, even with weather overlays off. Routes and overlays share AWC's lazy
 catalog checks, five-minute freshness window and explicit Retry. Concurrent

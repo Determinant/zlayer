@@ -6,14 +6,19 @@ export function mountWeatherClock(read: () => WeatherState, publish: () => void)
   let stopped = false;
   const schedule = () => {
     clearTimeout(timer);
-    const p = read().preferences;
+    const state = read(), p = state.preferences;
+    const departure = state.selectedTimeSource === 'departure' ? state.selectedTime : null;
     const active = p.awcGairmet || p.awcFreezing || p.awcSigmet || p.awcConvective || p.awcCwa ||
       p.awcPireps || p.awcRadar || p.awcProgs || p.awcWindBarbs || p.awcGridMode !== 'none';
-    if (stopped || !p.awcEnabled || !active || document.visibilityState === 'hidden') return;
+    const live = p.awcEnabled && active;
+    if (stopped || departure === null && !live || document.visibilityState === 'hidden') return;
     const now = Date.now();
-    const boundaries = Object.values(read().products).flatMap(product =>
-      product.snapshot?.advisories.flatMap(a => [a.validFrom, ...(a.validTo === null ? [] : [a.validTo])]) ?? []);
-    const next = Math.min(now + 15_000, ...boundaries.filter(time => time > now));
+    const boundaries = live ? Object.values(state.products).flatMap(product =>
+      product.snapshot?.advisories.flatMap(a => [a.validFrom, ...(a.validTo === null ? [] : [a.validTo])]) ?? []) : [];
+    // A route-only departure needs just its expiry timer, bounded to the native
+    // timeout range; it does not start a background weather clock or acquisition.
+    const next = Math.min(now + (live ? 15_000 : 2_147_483_647),
+      ...(departure !== null ? [Math.max(now, departure)] : []), ...boundaries.filter(time => time > now));
     timer = setTimeout(tick, next - now);
   };
   const tick = () => { if (!stopped) { publish(); schedule(); } };

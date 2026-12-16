@@ -2,6 +2,7 @@ import { test as base, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { WEATHER_NOW } from '../fixtures/awc-advisories';
 import { FORECAST_REQUESTS, RAW_WEATHER_REQUESTS } from './weather-requests';
+import { nativeCatalogFixture } from '../fixtures/native-catalog';
 
 // Exercise durable storage in a fresh real profile. WebKit's ephemeral context
 // can drop CacheStorage bodies when its final document unloads.
@@ -16,6 +17,19 @@ const test = base.extend({
 test.beforeEach(async ({ request, context }) => {
   await request.post('/__test/reset');
   await context.route(RAW_WEATHER_REQUESTS, route => route.abort());
+});
+
+test('full native catalogs save with a nearly full settings store and reopen offline', async ({ page }) => {
+  await page.clock.install({ time: WEATHER_NOW });
+  await page.goto('/test/browser/weather-native.html');
+  await page.evaluate(() => localStorage.setItem('test-settings-pressure', 'x'.repeat(2400000)));
+  const manifests = ['clouds', 'icing', 'winds'].map(product => nativeCatalogFixture(product as 'clouds' | 'icing' | 'winds'));
+  for (const manifest of manifests) expect(await page.evaluate(manifest => window.nativeWeather.saveCatalog(manifest), manifest)).toBe(true);
+  expect(await page.evaluate(() => ['clouds', 'icing', 'winds'].reduce((bytes, product) =>
+    bytes + localStorage.getItem(`zlayer-plugin:weather-awc:grid-${product}`)!.length * 2, 0))).toBeLessThan(2048);
+  await page.reload(); await page.route(FORECAST_REQUESTS, route => route.abort());
+  for (const manifest of manifests) expect(await page.evaluate(product => window.nativeWeather.savedCatalog(product), manifest.product)).toEqual(manifest);
+  expect(await page.evaluate(() => localStorage.getItem('test-settings-pressure')!.length)).toBe(2400000);
 });
 
 test('prepared HRRR grids require the requested identity and never fetch raw NOAA in the browser', async ({ page }) => {

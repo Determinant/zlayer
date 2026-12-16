@@ -13,7 +13,8 @@
 .route-navlog-panel {
   display: flex; flex-direction: column;
   visibility: hidden; transition: visibility 0s linear 180ms;
-  max-height: min(350px, calc(var(--workspace-height) * .55), max(0px, calc(var(--workspace-height) - 52px)));
+  /* Keep usable scroll space on short screens, bounded by the live workspace. */
+  max-height: min(350px, max(220px, calc(var(--workspace-height) * .55)), max(0px, calc(var(--workspace-height) - 52px)));
   overflow: hidden; border: 1px solid var(--border-345168); border-top: 0; border-radius: 0 0 9px 9px;
   background: var(--surface-101f30); color: var(--text-d6e9f4);
 }

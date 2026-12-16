@@ -32,6 +32,8 @@ export function createGridController(client: GridClient, changed: (state: GridSt
   const restored = new Set<AwcGridProduct>();
   const incoming = new Map<AwcGridProduct, GridProductState>();
   const savedCatalogs = new Map<AwcGridProduct, ForecastManifest>();
+  const restoring = new Map<AwcGridProduct, AbortController>();
+  const catalogSaves = new Map<AwcGridProduct, { manifest: ForecastManifest; task: AbortController }>();
   const progress = new Map<AwcGridProduct, GridReceipts>();
   const saves = new Map<string, AbortController>();
   let input: GridInput | undefined, scheduler: OnDemandRefresh | undefined;
@@ -56,12 +58,19 @@ export function createGridController(client: GridClient, changed: (state: GridSt
   const persistCatalog = (manifest: ForecastManifest, receipts: GridReceipts) => {
     const record = state.products[manifest.product];
     if (record.manifest !== manifest || savedCatalogs.get(manifest.product) === manifest || record.storageError ||
-      ![...receipts.frames.values()].some(receipt => receipt.saved)) return;
+      catalogSaves.get(manifest.product)?.manifest === manifest || ![...receipts.frames.values()].some(receipt => receipt.saved)) return;
     // Display readiness does not prove persistence. Keep the previous offline
     // catalog until this catalog has at least one successful file receipt.
-    const saved = client.remember(manifest);
-    if (saved) savedCatalogs.set(manifest.product, manifest);
-    else productState(manifest.product, { ...record, storageError: 'Forecasts could not be saved for reopening offline.' });
+    catalogSaves.get(manifest.product)?.task.abort();
+    const task = new AbortController(); catalogSaves.set(manifest.product, { manifest, task });
+    void client.remember(manifest, task.signal).catch(() => false).then(saved => {
+      if (task.signal.aborted || state.products[manifest.product].manifest !== manifest) return;
+      if (saved) savedCatalogs.set(manifest.product, manifest);
+      else productState(manifest.product, { ...state.products[manifest.product], storageError: 'Forecasts could not be saved for reopening offline.' });
+    }).finally(() => {
+      if (catalogSaves.get(manifest.product)?.task !== task) return;
+      catalogSaves.delete(manifest.product); reconcile();
+    });
   };
   const progressFor = (product: AwcGridProduct, horizon: readonly PlannedFrame[]) => {
     let record = progress.get(product);
@@ -203,9 +212,15 @@ export function createGridController(client: GridClient, changed: (state: GridSt
       const product = awcGridProduct(next.mode);
       if (next.enabled && product && families.includes(product) && !restored.has(product)) {
         restored.add(product);
-        const record = client.restore(product);
-        if (record.manifest) savedCatalogs.set(product, record.manifest);
-        productState(product, record);
+        const task = new AbortController(); restoring.set(product, task);
+        void client.restore(product, task.signal).then(record => {
+          if (task.signal.aborted || !record.manifest || state.products[product].manifest || incoming.has(product)) return;
+          savedCatalogs.set(product, record.manifest);
+          productState(product, { ...state.products[product], manifest: record.manifest });
+        }).catch(() => { /* Restoration is optional; live acquisition retains its own status. */ }).finally(() => {
+          if (restoring.get(product) !== task) return;
+          restoring.delete(product); reconcile();
+        });
       }
       if (input && (Object.keys({ ...input, ...next }) as (keyof GridInput)[]).every(key => input![key] === next[key])) {
         // The parent's clock still ticks while a past hour is selected. Browser
@@ -255,6 +270,10 @@ export function createGridController(client: GridClient, changed: (state: GridSt
       reconcile();
     },
     detach() {
+      for (const [product, task] of restoring) { task.abort(); restored.delete(product); }
+      restoring.clear();
+      for (const { task } of catalogSaves.values()) task.abort();
+      catalogSaves.clear();
       stopMemory?.(); stopMemory = undefined;
       stopFiles?.(); stopFiles = undefined;
       clearTimeout(inventoryTimer); inventoryTimer = undefined; inventoryTask?.abort(); inventoryTask = undefined; inventoryDirty = true;

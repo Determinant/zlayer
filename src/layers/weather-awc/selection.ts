@@ -74,6 +74,13 @@ export function reconcileWeatherTime(state: WeatherState, now: number, times = f
   // Mobile timers can remain suspended after a source request completes.
   // Source publications and explicit Now actions use the actual wall clock.
   const next = { ...state, now };
+  if (next.selectedTimeSource === 'departure') {
+    if (next.selectedTime !== null && next.selectedTime <= now) {
+      next.selectedTime = null;
+      next.selectedIds = []; next.gridPoint = undefined;
+    }
+    return next;
+  }
   // A field/altitude change preserves the absolute selection even without
   // matching coverage. Inactive catalogs validate that selection, but must
   // not populate Next/Prev with steps that change nothing on the map.

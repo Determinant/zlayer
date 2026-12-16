@@ -106,7 +106,11 @@ export function createRouteWindClient(client: GridClient) {
     }, signal);
     const samples = await sampleRouteWindGrid(manifest, points, stencils, terrain, load, signal);
     signal.throwIfAborted();
-    if (samples.some(Boolean) && remembered !== manifest && client.remember(manifest)) remembered = manifest;
+    if (samples.some(Boolean) && remembered !== manifest) {
+      const saved = await client.remember(manifest, signal);
+      signal.throwIfAborted();
+      if (saved) remembered = manifest;
+    }
     return result(samples);
   };
 }

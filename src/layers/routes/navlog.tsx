@@ -70,7 +70,7 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
           {flight.retryWinds && <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={flight.retryWinds}>Retry winds</button>}
         </div>
         <div ref={scroll} className="route-navlog-scroll panel-scroll" tabIndex={0} aria-label="NavLog rows">
-          {rows.length > 0 && <NavLogProfile plan={plan} profile={profile} active={open} view={profileView} onEdit={onEditDraft} onPoint={setSelected} onProfileFocus={onProfileFocus} />}
+          {rows.length > 0 && <NavLogProfile plan={plan} profile={profile} active={open} view={profileView} onEdit={onEditDraft} onPoint={setSelected} onProfileFocus={onProfileFocus} departure={flight.departureSelection} />}
           {rows.length > 0 ? <table aria-label="Route navigation log" style={metricsStyle}>
             <colgroup><col /><col className="navlog-altitude-column" /><col className="navlog-course-column" /><col className="navlog-speed-column" /><col className="navlog-leg-column" /><col className="navlog-total-column" /></colgroup>
             <thead><tr>

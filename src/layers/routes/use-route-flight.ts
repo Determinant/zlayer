@@ -15,7 +15,9 @@ type Snapshot = { request: FlightRequest; flight: RouteFlight; forecast?: RouteW
 type Result = { request: FlightRequest; snapshot?: Snapshot; error?: string; timedOut?: boolean };
 const matches = (snapshot: Snapshot | undefined, input: FlightInput) => snapshot?.request.input.key === input.key &&
   snapshot.request.input.api === input.api && snapshot.request.input.selectedTime === input.selectedTime;
-export type RouteFlightState = RouteFlight & { windStatus: string; windError?: string; departureTime?: number; forecast?: RouteWinds; retryWinds?: () => void };
+export type DepartureSelection = { time: number | null; select(time: number | null): void };
+export type RouteFlightState = RouteFlight & { windStatus: string; windError?: string; departureTime?: number;
+  departureSelection?: DepartureSelection; forecast?: RouteWinds; retryWinds?: () => void };
 
 /** One calculation feeds the always-visible totals, NavLog and terrain profile. */
 export function useRouteFlight(plan: RoutePlan, provider?: LayerStore<WeatherAwcApi | undefined>): RouteFlightState {
@@ -46,8 +48,7 @@ export function useRouteFlight(plan: RoutePlan, provider?: LayerStore<WeatherAwc
     document.addEventListener('visibilitychange', update); update();
     return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', update); };
   }, [api, enabled]);
-  const departureTime = selectedTime ?? tick * 300_000;
-  const request = useMemo<FlightRequest>(() => ({ input, departureTime, revision, tick }), [input, departureTime, revision, tick]);
+  const request = useMemo<FlightRequest>(() => ({ input, departureTime: input.selectedTime ?? Date.now(), revision, tick }), [input, revision, tick]);
   useEffect(() => {
     const { api, plan, baseline } = input;
     if (!api || !enabled) return;
@@ -99,6 +100,10 @@ export function useRouteFlight(plan: RoutePlan, provider?: LayerStore<WeatherAwc
           : `${covered ? complete ? 'Forecast winds' : '* Partial winds · still air outside coverage' : 'Still air · outside wind coverage'}${snapshot?.forecast?.stale ? ' · outdated forecast' : ''}`;
   return { ...(flight ?? baseline), windStatus: `${windStatus}${flight && current?.error ? ' · refresh failed' : flight && !current ? ' · refreshing winds' : ''}`,
     ...(current?.error && api && enabled ? { windError: current.error, retryWinds: () => { api.retryRouteWinds(); setAttempt(value => value + 1); } } : {}),
-    ...(api ? { departureTime: snapshot?.request.departureTime ?? departureTime } : {}),
+    ...(api ? { departureTime: snapshot?.request.departureTime ?? request.departureTime,
+      departureSelection: { time: selectedTime, select: time => {
+        api.selectDepartureTime(time);
+        if (time === null) setAttempt(value => value + 1);
+      } } } : {}),
     ...(snapshot?.forecast ? { forecast: snapshot.forecast } : {}) };
 }

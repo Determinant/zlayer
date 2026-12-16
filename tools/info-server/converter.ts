@@ -2,7 +2,7 @@ import { GRID_BELOW_GROUND, GRID_MISSING, GRID_OUTSIDE, type AwcGridField } from
 import { decodeGrib, lambertGeometrySignature, type GribIdentity, type LambertGrid } from '../../src/layers/weather-awc/grids/grib';
 import { samplingMap, projectField, windRotation, convertValue } from '../../src/layers/weather-awc/grids/conversion';
 import type { NativeManifest } from '../../src/layers/weather-awc/grids/native-source';
-import { packGridBands } from '../../src/layers/weather-awc/grids/packed';
+import { packGrid } from '../../src/layers/weather-awc/grids/packed';
 import { weatherTiming } from '../../src/layers/weather-awc/grids/performance';
 
 type PreparedTerrain = { buffer: ArrayBuffer; signature: string; values: Float32Array };
@@ -12,7 +12,7 @@ export function createConverter() {
   let terrain: Float32Array | undefined;
   let windGrid: LambertGrid | undefined;
   let rotation: { gridRelative: boolean | undefined; apply: ReturnType<typeof windRotation> } | undefined;
-  const received = new Set<string>();
+  const received = new Set<AwcGridField>();
   let mappingKey = '';
   function mapping(source: LambertGrid, target: NativeManifest['grid']) {
     const key = lambertGeometrySignature(source.signature) + JSON.stringify(target);
@@ -40,13 +40,13 @@ export function createConverter() {
     },
     terrain(prepared: PreparedTerrain) {
       if (prepared.values.length !== manifest.grid.width * manifest.grid.height) throw new Error('Model terrain dimensions do not match');
-      signature = prepared.signature; terrain = prepared.values; received.add('terrain');
+      signature = prepared.signature; terrain = prepared.values;
     },
     init(value: Pick<NativeManifest, 'grid' | 'fields' | 'product'>) {
       manifest = value;
       const { width, height } = value.grid;
       values = new Float32Array(width * height * value.fields.length);
-      received.clear(); if (terrain) received.add('terrain'); windGrid = undefined;
+      received.clear(); windGrid = undefined;
     },
     surfaceWind() {
       if (manifest.product !== 'winds' || !terrain) throw new Error('Surface winds require model terrain');
@@ -94,9 +94,9 @@ export function createConverter() {
       if (manifest.fields.some(field => !received.has(field))) throw new Error('Incomplete converted forecast');
       const done = weatherTiming('pack');
       try {
-        const { buffer, bands } = packGridBands(values, manifest);
+        const buffer = packGrid(values, manifest);
         values = new Float32Array(0);
-        return { buffer, bands };
+        return { buffer };
       } finally { done(); }
     },
   };

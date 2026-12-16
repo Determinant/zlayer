@@ -48,6 +48,7 @@ export function createWeatherAwcPlugin() {
     definition: { id: 'weather-awc', title: 'AWC Weather' },
     storage: pluginStorage, preferences: weatherAwcPreferences, input, controller,
     publicApi: scope => ({ routeWindContext: scope.store(routeWindContext),
+      selectDepartureTime: scope.command(controller.selectDepartureTime),
       sampleRouteWinds: scope.command((points, signal) => sampleRouteWinds(points, AbortSignal.any([signal, scope.signal]))),
       retryRouteWinds: scope.command(() => grids.retryCatalog('winds')),
       primaryAction: scope.command(point => {

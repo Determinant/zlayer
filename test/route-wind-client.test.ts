@@ -13,7 +13,7 @@ function fixture(t: TestContext) {
   const client = new GridClient('https://app.test/');
   const record = { manifest: gridFixture('winds').manifest, checkedAt: WEATHER_NOW, loading: false };
   t.mock.method(client, 'catalog', async () => record);
-  const remember = t.mock.method(client, 'remember', () => true);
+  const remember = t.mock.method(client, 'remember', async () => true);
   const load = t.mock.method(client, 'load', async (manifest: ForecastManifest, frame: ForecastFrame) => {
     const count = manifest.grid.width * manifest.grid.height;
     const high = frame.pressureHpa === 700, hour = (frame.validTime - manifest.runTime) / 3600_000;
@@ -124,6 +124,19 @@ test('cancelling one route consumer preserves a shared input for the other', asy
   controller.abort(); await cancelled; release();
   assert.ok((await second).samples[0]);
   assert.equal(load.mock.callCount(), 2);
+});
+
+test('cancelling during a catalog save rejects late results and lets a replacement retry persistence', async t => {
+  const { sample, point, client } = fixture(t);
+  let enter!: () => void, release!: () => void;
+  const entered = new Promise<void>(resolve => { enter = resolve; });
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const remember = t.mock.method(client, 'remember', async () => { enter(); await gate; return true; });
+  const controller = new AbortController(), pending = sample([point], controller.signal);
+  const cancelled = assert.rejects(pending, { name: 'AbortError' });
+  await entered; controller.abort(); release(); await cancelled;
+  assert.ok((await sample([point], signal())).samples[0]);
+  assert.equal(remember.mock.callCount(), 2, 'an obsolete completion cannot mark the replacement catalog as saved');
 });
 
 test('cached route freshness includes offline state and clock rollback', async t => {

@@ -15,6 +15,7 @@ export function createWindProbe() {
   };
   const plugin: PluginExports<WeatherAwcApi> = { publicApi: scope => ({
     routeWindContext: scope.store(context), contextActions: () => [],
+    selectDepartureTime: scope.command(time => probe.time(time)),
     retryRouteWinds: scope.command(() => { probe.retries++; }),
     sampleRouteWinds: scope.command(async (points, signal) => {
       const wind = probe.wind;

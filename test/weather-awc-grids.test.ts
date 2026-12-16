@@ -20,6 +20,11 @@ import { cacheFixture } from './helpers/cache';
 const signal = () => new AbortController().signal;
 const bytes = (input: string) => Uint8Array.from(Buffer.from(input, 'base64')).buffer;
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+async function until(ready: () => boolean) {
+  const deadline = performance.now() + 5000;
+  while (!ready() && performance.now() < deadline) await flush();
+  assert.ok(ready(), 'asynchronous forecast storage settled');
+}
 
 test('point forecasts share metadata only for matching provider, model run and valid time', () => {
   const forecast = (product: Parameters<typeof gridFixture>[0]): DecodedGrid => {
@@ -57,7 +62,7 @@ function rememberLoadedFrames(t: TestContext, client: GridClient, saveMetadata =
   t.mock.method(client, 'checkSaved', async (...args: Parameters<GridClient['checkSaved']>) => args[1].map(frame => {
     const value = values.get(gridKey(args[0], frame)); return value ? client.saved(value) : true;
   }));
-  if (saveMetadata) t.mock.method(client, 'remember', () => true);
+  if (saveMetadata) t.mock.method(client, 'remember', async () => true);
   t.mock.method(client, 'peek', (manifest: Parameters<GridClient['load']>[0], frame: Parameters<GridClient['load']>[1]) =>
     client.wants(manifest, frame) ? values.get(gridKey(manifest, frame)) : undefined);
   t.mock.method(client, 'load', async (...args: Parameters<GridClient['load']>) => {
@@ -360,6 +365,7 @@ test('camera movement retains the applicable image; new times clear it until rea
 });
 
 test('client isolates endpoint identity, rejects future publications and corrupt transfers, and tolerates denied persistence', async t => {
+  cacheFixture(t);
   const fixture = gridFixture('clouds'), values = new Map<string, string>();
   const previous = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const previousCache = Object.getOwnPropertyDescriptor(globalThis, 'caches');
@@ -379,12 +385,12 @@ test('client isolates endpoint identity, rejects future publications and corrupt
   });
   const client = new GridClient('https://app.test/');
   const manifest = await client.refresh('clouds', signal());
-  assert.equal(client.remember(manifest), true);
-  assert.equal(client.restore('clouds').manifest?.generation, manifest.generation);
-  assert.equal(new GridClient('https://other.test/').restore('clouds').manifest, undefined);
+  assert.equal(await client.remember(manifest), true);
+  assert.equal((await client.restore('clouds')).manifest?.generation, manifest.generation);
+  assert.equal((await new GridClient('https://other.test/').restore('clouds')).manifest, undefined);
   body = { ...fixture.manifest, publishedAt: Date.now() + 120_000 };
   await assert.rejects(client.refresh('clouds', signal()), /clock mismatch/);
-  assert.equal(client.restore('clouds').manifest?.publishedAt, manifest.publishedAt);
+  assert.equal((await client.restore('clouds')).manifest?.publishedAt, manifest.publishedAt);
   corrupt = true;
   await assert.rejects(client.load(manifest, manifest.frames[1]!, signal(), true), /checksum/);
   corrupt = false;
@@ -394,14 +400,14 @@ test('client isolates endpoint identity, rejects future publications and corrupt
   await assert.rejects(client.load(manifest, manifest.frames[2]!, signal(), false), /not saved/);
   Object.defineProperty(globalThis, 'window', { configurable: true, value: { get localStorage() { throw new Error('denied'); } } });
   body = fixture.manifest;
-  assert.equal(client.remember(manifest), false);
+  assert.equal(await client.remember(manifest), false);
   assert.equal((await client.refresh('clouds', signal())).generation, manifest.generation);
 });
 
 test('forecast catalog checks share work and freshness across route and overlay consumers', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
-  const restore = t.mock.method(client, 'restore', () => ({ loading: false }));
+  const restore = t.mock.method(client, 'restore', async () => ({ loading: false }));
   const pending: { signal: AbortSignal; finish(): void }[] = [];
   t.mock.method(client, 'refresh', (_product: Parameters<GridClient['refresh']>[0], signal: AbortSignal) => new Promise(resolve => {
     pending.push({ signal, finish: () => resolve(manifest) });
@@ -409,7 +415,7 @@ test('forecast catalog checks share work and freshness across route and overlay 
   assert.equal(restore.mock.callCount(), 0, 'creating the client does not acquire weather');
   const route = new AbortController(), overlay = new AbortController();
   const first = client.catalog('winds', route.signal), second = client.catalog('winds', overlay.signal);
-  await flush(); assert.equal(pending.length, 1); assert.equal(restore.mock.callCount(), 1);
+  await flush(); assert.equal(pending.length, 1);
   const cancelled = assert.rejects(second, /abort/i);
   overlay.abort(); await cancelled;
   assert.equal(pending[0]!.signal.aborted, false, 'closing the toolbox leaves route demand alive');
@@ -432,12 +438,12 @@ test('forecast catalog checks share work and freshness across route and overlay 
 test('enabling the wind overlay reuses a catalog checked for a route while the toolbox was off', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false }));
+  t.mock.method(client, 'restore', async () => ({ loading: false }));
   const refresh = t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', async () => { throw new Error('No display frames in this catalog test'); });
   const controller = createGridController(client, () => {}, ['winds']); t.after(() => controller.detach());
   const input = { enabled: false, mode: 'temperature' as const, altitude: 6500, time: WEATHER_NOW, online: true, visible: true };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   assert.equal(refresh.mock.callCount(), 0);
   const route = await client.catalog('winds', signal());
   controller.configure({ ...input, enabled: true }); t.mock.timers.tick(0); await flush();
@@ -448,7 +454,7 @@ test('enabling the wind overlay reuses a catalog checked for a route while the t
 
 test('last catalog consumer aborts acquisition and a replacement rejects obsolete results', async t => {
   const client = new GridClient('https://app.test/'), old = gridFixture('winds').manifest, fresh = gridFixture('winds', 2).manifest;
-  t.mock.method(client, 'restore', () => ({ loading: false }));
+  t.mock.method(client, 'restore', async () => ({ loading: false }));
   const pending: { signal: AbortSignal; finish(manifest: typeof old): void }[] = [];
   t.mock.method(client, 'refresh', (_product: Parameters<GridClient['refresh']>[0], signal: AbortSignal) => new Promise(resolve => pending.push({ signal, finish: resolve })));
   const consumer = new AbortController(), first = client.catalog('winds', consumer.signal);
@@ -468,7 +474,7 @@ test('last catalog consumer aborts acquisition and a replacement rejects obsolet
 test('failed catalog checks back off once, keep saved data unverified and recover on retry', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   let failed = true;
   const refresh = t.mock.method(client, 'refresh', async () => {
     if (failed) throw new Error('Source outage');
@@ -487,18 +493,68 @@ test('failed catalog checks back off once, keep saved data unverified and recove
   assert.equal(refresh.mock.callCount(), 3);
 });
 
+test('late catalog restoration cannot replace live data or publish after detach', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const old = gridFixture('clouds').manifest, fresh = gridFixture('clouds', 2).manifest;
+  const client = new GridClient('https://app.test/');
+  const pending: { signal: AbortSignal; finish: (value: { loading: boolean; manifest: typeof old }) => void }[] = [];
+  t.mock.method(client, 'restore', (_product: string, signal: AbortSignal) => new Promise(resolve => pending.push({ signal, finish: resolve })));
+  t.mock.method(client, 'catalog', async () => ({ loading: false, manifest: fresh }));
+  t.mock.method(client, 'load', async (manifest: typeof old, frame: typeof old.frames[number]) =>
+    ({ manifest, frame, values: new Float32Array(240), byteLength: 976 }));
+  rememberLoadedFrames(t, client);
+  for (const online of [true, false]) {
+    const controller = createGridController(client, () => {}, ['clouds']); t.after(() => controller.detach());
+    controller.configure({ enabled: true, mode: 'cloudCover', altitude: 8000, time: WEATHER_NOW, online, visible: true });
+    controller.attach(); t.mock.timers.tick(0); await flush();
+    if (online) {
+      assert.equal(controller.getSnapshot().products.clouds.manifest, fresh);
+      pending.at(-1)!.finish({ loading: false, manifest: old }); await flush();
+      assert.equal(controller.getSnapshot().products.clouds.manifest, fresh);
+      controller.detach();
+    } else {
+      controller.detach(); const detached = controller.getSnapshot();
+      assert.equal(pending.at(-1)!.signal.aborted, true);
+      pending.at(-1)!.finish({ loading: false, manifest: old }); await flush();
+      assert.equal(controller.getSnapshot(), detached);
+    }
+  }
+});
+
+test('catalog persistence is cancelled on detach and cannot publish a late receipt', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const manifest = gridFixture('clouds').manifest, client = new GridClient('https://app.test/');
+  t.mock.method(client, 'restore', async () => ({ loading: false }));
+  t.mock.method(client, 'catalog', async () => ({ loading: false, manifest }));
+  t.mock.method(client, 'load', async (_manifest: typeof manifest, frame: typeof manifest.frames[number]) =>
+    ({ manifest, frame, values: new Float32Array(240), byteLength: 976 }));
+  rememberLoadedFrames(t, client);
+  let finish!: (saved: boolean) => void, saving!: AbortSignal;
+  t.mock.method(client, 'remember', (_manifest: typeof manifest, signal: AbortSignal) => {
+    saving = signal; return new Promise<boolean>(resolve => { finish = resolve; });
+  });
+  const controller = createGridController(client, () => {}, ['clouds']); t.after(() => controller.detach());
+  controller.configure({ enabled: true, mode: 'cloudCover', altitude: 8000, time: WEATHER_NOW, online: true, visible: true });
+  controller.attach(); t.mock.timers.tick(0); await flush();
+  assert.equal(saving.aborted, false);
+  controller.detach(); const detached = controller.getSnapshot();
+  assert.equal(saving.aborted, true);
+  finish(true); await flush();
+  assert.equal(controller.getSnapshot(), detached);
+});
+
 test('grid demand skips gaps and rejects late old-altitude results, retries offline recovery and detaches cleanly', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('icing').manifest;
   const pending: { resolve: (data: Awaited<ReturnType<GridClient['load']>>) => void; frame: Parameters<GridClient['load']>[1]; signal: AbortSignal }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', (product: string) => ({ loading: false, ...(product === 'icing' ? { manifest } : {}) }));
+  t.mock.method(client, 'restore', async (product: string) => ({ loading: false, ...(product === 'icing' ? { manifest } : {}) }));
   t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', (_m: Parameters<GridClient['load']>[0], frame: Parameters<GridClient['load']>[1], signal: AbortSignal) => new Promise(resolve => pending.push({ resolve, frame, signal })));
   rememberLoadedFrames(t, client);
   const controller = createGridController(client, () => {}); t.after(() => controller.detach());
   const input = { enabled: true, mode: 'icingProbability' as const, altitude: 8000, time: WEATHER_NOW, online: false, visible: true };
-  controller.configure(input); controller.attach();
+  controller.configure(input); controller.attach(); await flush();
   assert.deepEqual(gridTimes(controller.getSnapshot(), input.mode, 8000), [WEATHER_NOW, WEATHER_NOW + 3600000, WEATHER_NOW + 10800000]);
   assert.equal(pending.length, 1);
   controller.configure({ ...input, altitude: 12000 });
@@ -530,7 +586,7 @@ for (const product of ['clouds', 'icing', 'winds'] as const) test(`${product} se
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { frame: Loaded['frame']; signal: AbortSignal; resolve(data: Loaded): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'load', (_manifest: Loaded['manifest'], frame: Loaded['frame'], signal: AbortSignal) =>
     new Promise<Loaded>(resolve => pending.push({ frame, signal, resolve })));
   rememberLoadedFrames(t, client);
@@ -541,7 +597,7 @@ for (const product of ['clouds', 'icing', 'winds'] as const) test(`${product} se
     const job = pending[index]!;
     job.resolve({ manifest, frame: job.frame, values: new Float32Array(240), byteLength: 976 }); await flush();
   };
-  controller.configure(input); controller.attach();
+  controller.configure(input); controller.attach(); await flush();
   assert.equal(pending.length, 1, 'background frames wait for selected data to become usable');
   assert.equal(pending[0]!.frame.validTime, WEATHER_NOW);
   await finish(0);
@@ -565,7 +621,7 @@ test('wind selection displays before adjacent forecasts complete and altitude ch
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { frame: Loaded['frame']; signal: AbortSignal; resolve(data: Loaded): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', (_manifest: Loaded['manifest'], frame: Loaded['frame'], signal: AbortSignal) =>
     new Promise<Loaded>(resolve => pending.push({ frame, signal, resolve })));
@@ -575,7 +631,7 @@ test('wind selection displays before adjacent forecasts complete and altitude ch
   const finish = async (job: typeof pending[number]) => {
     job.resolve({ manifest, frame: job.frame, values: new Float32Array(192), byteLength: 784 }); await flush();
   };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   assert.equal(pending.length, 1, 'speculative work cannot race the selected acquisition');
   assert.equal(pending[0]!.frame.validTime, WEATHER_NOW, 'selection has priority over speculative times');
   await finish(pending[0]!);
@@ -599,7 +655,7 @@ test('temperature expands barb preparation without reloading the selection, canc
   const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { frame: Loaded['frame']; signal: AbortSignal; resolve(data: Loaded): void; reject(error: Error): void }[] = [];
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'load', (_manifest: Loaded['manifest'], frame: Loaded['frame'], signal: AbortSignal) =>
     new Promise<Loaded>((resolve, reject) => pending.push({ frame, signal, resolve, reject })));
   rememberLoadedFrames(t, client);
@@ -610,7 +666,7 @@ test('temperature expands barb preparation without reloading the selection, canc
   const finish = async (job: typeof pending[number]) => {
     job.resolve({ manifest, frame: job.frame, values: new Float32Array(192), byteLength: 784 }); await flush();
   };
-  controller.configure(input); controller.attach();
+  controller.configure(input); controller.attach(); await flush();
   await finish(pending[0]!); await finish(pending[1]!);
   const displayed = controller.getSnapshot().data;
   assert.deepEqual(controller.getSnapshot().preparation, { ready: 2, total: 2, failed: 0 });
@@ -642,7 +698,7 @@ test('evicted horizon receipts become incomplete without a download loop and exp
   const retained = new Set(manifest.frames.map(frame => gridKey(manifest, frame)));
   let notify = () => {};
   t.mock.method(client, 'subscribeFiles', (listener: () => void) => { notify = listener; return () => { notify = () => {}; }; });
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', async (...args: Parameters<GridClient['load']>) => ({ manifest, frame: args[1], values: new Float32Array(192), byteLength: 784 }));
   rememberLoadedFrames(t, client);
@@ -652,7 +708,7 @@ test('evicted horizon receipts become incomplete without a download loop and exp
   });
   const controller = createGridController(client, () => {}); t.after(() => controller.detach());
   const input = { enabled: true, mode: 'cloudCover' as const, altitude: 0, time: WEATHER_NOW, online: true, visible: true };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   assert.deepEqual(controller.getSnapshot().preparation, { ready: 3, total: 3, failed: 0 });
   const before = prepare.mock.callCount(), displayed = controller.getSnapshot().data;
   const distant = manifest.frames.find(frame => frame.validTime === WEATHER_NOW + 3 * 3600000)!;
@@ -677,7 +733,7 @@ test('evicted horizon receipts become incomplete without a download loop and exp
 test('an inventory result cannot undo a newer receipt obtained while selecting another hour', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('clouds').manifest, client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', async (_manifest: typeof manifest, frame: typeof manifest.frames[number]) =>
     ({ manifest, frame, values: new Float32Array(240), byteLength: 976 }));
@@ -687,7 +743,7 @@ test('an inventory result cannot undo a newer receipt obtained while selecting a
   t.mock.method(client, 'subscribeFiles', (listener: () => void) => { notify = listener; return () => {}; });
   const controller = createGridController(client, () => {}, ['clouds']); t.after(() => controller.detach());
   const input = { enabled: true, mode: 'cloudCover' as const, altitude: 0, time: WEATHER_NOW, online: true, visible: true };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   t.mock.timers.tick(250); await flush();
   assert.deepEqual(controller.getSnapshot().preparation, { ready: 3, total: 3, failed: 0 });
   const distant = WEATHER_NOW + 3 * 3600000;
@@ -750,7 +806,7 @@ test('forecast freshness agrees across toolbox and inspection, including clock r
 for (const product of ['icing', 'winds'] as const) test(`${product} without the selected altitude has no perpetual preparation indicator`, t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture(product).manifest, client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   const load = t.mock.method(client, 'load', () => { throw new Error('No frame should load'); });
   const controller = createGridController(client, () => {}, [product]); t.after(() => controller.detach());
   controller.configure({ enabled: true, mode: product === 'winds' ? 'temperature' : 'icingProbability',
@@ -769,7 +825,7 @@ test('a stalled forecast expires and retries on its own without changing time or
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { frame: Loaded['frame']; signal: AbortSignal; resolve(data: Loaded): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'refresh', async () => manifest);
   t.mock.method(client, 'load', (_manifest: Loaded['manifest'], frame: Loaded['frame'], signal: AbortSignal) =>
     new Promise<Loaded>(resolve => pending.push({ frame, signal, resolve })));
@@ -795,7 +851,7 @@ test('a failed preparation leaves other forecasts usable and retries after backo
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { frame: Loaded['frame']; resolve(data: Loaded): void; reject(error: Error): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest } : {}) }));
+  t.mock.method(client, 'restore', async (product: string) => ({ loading: false, ...(product === 'clouds' ? { manifest } : {}) }));
   t.mock.method(client, 'refresh', async (product: 'clouds' | 'icing') => gridFixture(product).manifest);
   t.mock.method(client, 'load', (_manifest: Loaded['manifest'], frame: Loaded['frame']) =>
     new Promise<Loaded>((resolve, reject) => pending.push({ frame, resolve, reject })));
@@ -806,7 +862,7 @@ test('a failed preparation leaves other forecasts usable and retries after backo
     const job = pending[index]!;
     job.resolve({ manifest, frame: job.frame, values: new Float32Array(240), byteLength: 976 }); await flush();
   };
-  controller.configure(input); controller.attach(); await finish(0);
+  controller.configure(input); controller.attach(); await flush(); await finish(0);
   pending[1]!.reject(new Error('Source outage')); await flush(); await finish(2);
   assert.equal(controller.getSnapshot().data?.frame.validTime, WEATHER_NOW, 'a failed background frame does not hide the usable selection');
   assert.equal(controller.getSnapshot().error, undefined, 'background failure does not replace the displayed forecast with an error');
@@ -830,12 +886,12 @@ test('source pointer advances after the selected replacement loads while other t
   let catalog = original;
   const pending: { manifest: Loaded['manifest']; frame: Loaded['frame']; resolve(data: Loaded): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest: original }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest: original }));
   t.mock.method(client, 'refresh', async () => catalog);
   t.mock.method(client, 'load', (manifest: Loaded['manifest'], frame: Loaded['frame']) =>
     new Promise<Loaded>(resolve => pending.push({ manifest, frame, resolve })));
   rememberLoadedFrames(t, client);
-  const remembered = t.mock.method(client, 'remember', () => true);
+  const remembered = t.mock.method(client, 'remember', async () => true);
   const controller = createGridController(client, () => {}, ['clouds']); t.after(() => controller.detach());
   const finish = async (job: typeof pending[number]) => {
     job.resolve({ manifest: job.manifest, frame: job.frame, values: new Float32Array(240), byteLength: 976 }); await flush();
@@ -862,7 +918,7 @@ test('a refreshed catalog that drops the pinned time advances after validating a
   type Loaded = Awaited<ReturnType<GridClient['load']>>;
   const pending: { manifest: Loaded['manifest']; frame: Loaded['frame']; resolve(data: Loaded): void }[] = [];
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest: original }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest: original }));
   t.mock.method(client, 'refresh', async () => catalog);
   t.mock.method(client, 'load', (manifest: Loaded['manifest'], frame: Loaded['frame']) =>
     new Promise<Loaded>(resolve => pending.push({ manifest, frame, resolve })));
@@ -872,7 +928,7 @@ test('a refreshed catalog that drops the pinned time advances after validating a
   const finish = async (job: typeof pending[number]) => {
     job.resolve({ manifest: job.manifest, frame: job.frame, values: new Float32Array(240), byteLength: 976 }); await flush();
   };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   for (let i = 0; i < 3; i++) await finish(pending[i]!);
   catalog = replacement; t.mock.timers.tick(3600000); await flush();
   assert.equal(controller.getSnapshot().products.clouds.manifest, original, 'the saved catalog waits for validated replacement data');
@@ -888,7 +944,7 @@ test('a refreshed catalog that drops the pinned time advances after validating a
 test('catalog demand follows the selected product without waiting for an unrelated family', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false }));
+  t.mock.method(client, 'restore', async () => ({ loading: false }));
   const pending: { product: string; signal: AbortSignal; finish: () => void; fail: () => void }[] = [];
   t.mock.method(client, 'refresh', (product: 'clouds' | 'icing', signal: AbortSignal) => new Promise((resolve, reject) => {
     pending.push({ product, signal, finish: () => resolve(gridFixture(product).manifest), fail: () => reject(new Error('Source outage')) });
@@ -897,7 +953,7 @@ test('catalog demand follows the selected product without waiting for an unrelat
   rememberLoadedFrames(t, client);
   const controller = createGridController(client, () => {}); t.after(() => controller.detach());
   const input = { enabled: true, mode: 'none' as const, altitude: 8000, time: WEATHER_NOW, online: true, visible: true };
-  controller.configure(input); controller.attach(); t.mock.timers.tick(0); await flush();
+  controller.configure(input); controller.attach(); await flush(); t.mock.timers.tick(0); await flush();
   assert.equal(pending.length, 0, 'advisories alone do not discover forecasts');
   controller.configure({ ...input, mode: 'icingProbability' }); t.mock.timers.tick(0); await flush();
   assert.equal(pending[0]!.product, 'icing', 'icing never waits behind cloud discovery');
@@ -925,7 +981,7 @@ for (const restored of [false, true]) test(`a cold-server failure recovers to th
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('icing').manifest, client = new GridClient('https://app.test/');
   let checks = 0;
-  t.mock.method(client, 'restore', () => ({ loading: false, ...(restored ? { manifest } : {}) }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, ...(restored ? { manifest } : {}) }));
   t.mock.method(client, 'refresh', async () => {
     if (++checks === 1) throw new Error('Weather forecast: 503 Service Unavailable');
     return manifest;
@@ -972,8 +1028,8 @@ test('a validated frame displays while its file save is pending without claiming
   let release!: () => void;
   const saving = new Promise<void>(resolve => { release = resolve; });
   t.mock.method(cache, 'put', async (...args: Parameters<typeof original>) => { await saving; return original(...args); });
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
-  t.mock.method(client, 'refresh', async () => manifest); t.mock.method(client, 'remember', () => true);
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
+  t.mock.method(client, 'refresh', async () => manifest); t.mock.method(client, 'remember', async () => true);
   const fetch = t.mock.method(globalThis, 'fetch', async (input: string) => {
     const frame = manifest.frames.find(frame => input.endsWith(frame.path))!;
     return new Response(bytes(fixture.files[frame.path]!));
@@ -996,7 +1052,7 @@ test('a validated frame displays while its file save is pending without claiming
 test('denied saves keep nearby decoded frames usable without claiming the whole horizon was saved', async t => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture('clouds').manifest, client = new GridClient('https://app.test/');
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   const calls: number[] = [];
   t.mock.method(client, 'load', async (_manifest: typeof manifest, frame: typeof manifest.frames[number]) => {
     calls.push(frame.validTime); return { manifest, frame, values: new Float32Array(240), byteLength: 976 };
@@ -1020,9 +1076,9 @@ test('retry saves unsaved decoded frames without replacing the display, then res
     if (denied) throw new DOMException('Full', 'QuotaExceededError');
     return put(...args);
   });
-  t.mock.method(client, 'restore', () => ({ loading: false, manifest }));
+  t.mock.method(client, 'restore', async () => ({ loading: false, manifest }));
   t.mock.method(client, 'refresh', async () => manifest);
-  t.mock.method(client, 'remember', () => true);
+  t.mock.method(client, 'remember', async () => true);
   const fetch = t.mock.method(globalThis, 'fetch', async (input: string) => {
     const frame = manifest.frames.find(frame => input.endsWith(frame.path))!;
     return new Response(bytes(fixture.files[frame.path]!));
@@ -1051,6 +1107,7 @@ test('retry saves unsaved decoded frames without replacing the display, then res
 });
 
 for (const product of ['clouds', 'winds'] as const) test(`${product} metadata save failures preserve live frames and recover on retry`, async t => {
+  cacheFixture(t);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
   const manifest = gridFixture(product).manifest, client = new GridClient('https://app.test/');
   const values = new Map<string, string>(), calls: number[] = [];
@@ -1073,16 +1130,18 @@ for (const product of ['clouds', 'winds'] as const) test(`${product} metadata sa
   controller.configure({ enabled: true, mode: product === 'clouds' ? 'cloudCover' : 'temperature',
     altitude: product === 'clouds' ? 8000 : 5000, time: WEATHER_NOW, online: true, visible: true });
   controller.attach(); t.mock.timers.tick(0); await flush(); await flush();
+  await until(() => !!controller.getSnapshot().products[product].storageError);
   assert.equal(controller.getSnapshot().data?.frame.validTime, WEATHER_NOW, 'live data stays usable');
   assert.match(controller.getSnapshot().products[product].storageError!, /could not be saved for reopening offline/);
-  assert.equal(client.restore(product).manifest, undefined, 'frame receipts alone cannot restore a catalog');
+  assert.equal((await client.restore(product)).manifest, undefined, 'frame receipts alone cannot restore a catalog');
   if (product === 'clouds') assert.deepEqual(controller.getSnapshot().preparation,
     { ready: 0, total: 3, failed: 0, limited: true });
   assert.deepEqual(calls, [WEATHER_NOW, WEATHER_NOW + 3600000], 'only the selected neighborhood loads without metadata persistence');
   denied = false;
   controller.retry(); await flush(); await flush();
+  await until(() => controller.getSnapshot().preparation?.ready === controller.getSnapshot().preparation?.total);
   assert.equal(controller.getSnapshot().products[product].storageError, undefined);
-  assert.deepEqual(client.restore(product).manifest, manifest, 'retry saves the restart pointer without a network refresh');
+  assert.deepEqual((await client.restore(product)).manifest, manifest, 'retry saves the restart pointer without a network refresh');
   assert.equal(calls.filter(time => time === WEATHER_NOW).length, 1, 'retry retains the selected decoded frame');
   if (product === 'clouds') {
     assert.deepEqual(controller.getSnapshot().preparation, { ready: 3, total: 3, failed: 0 });

@@ -1,9 +1,16 @@
-.navlog-profile { --profile-slider-label-width: calc(4 * var(--ui-text-meta)); position: sticky; left: 0; border-bottom: 1px solid var(--border-control); color: var(--text-primary); }
+.navlog-profile { --profile-slider-label-width: calc(4 * var(--ui-text-meta)); container: navlog-profile / inline-size; position: sticky; left: 0; border-bottom: 1px solid var(--border-control); color: var(--text-primary); }
 .profile-toolbar, .profile-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px var(--navlog-inset); }
+.profile-toolbar { align-items: flex-start; }
 .profile-disclosure { padding-inline: 4px; }
 .profile-cruise { display: flex; align-items: center; gap: 5px; font-size: var(--ui-text-compact); }
-.profile-cruise input { width: 85px; padding-inline: 6px; font-variant-numeric: tabular-nums; }
+.profile-cruise input { width: 85px; padding-inline: 6px; font-variant-numeric: tabular-nums; appearance: textfield; }
+.profile-cruise input::-webkit-inner-spin-button, .profile-cruise input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .profile-cruise small { color: var(--text-muted); font-size: var(--ui-text-meta); }
+.profile-departure { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 5px; width: 310px; max-width: 100%; }
+.profile-departure label { font-size: var(--ui-text-compact); }
+.profile-departure input { min-width: 0; font-variant-numeric: tabular-nums; }
+.profile-departure small { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--ui-text-meta); }
+.profile-departure-error { grid-column: 1 / -1; color: var(--text-tag-danger); font-size: var(--ui-text-meta); }
 .profile-aircraft { display: inline-flex; align-items: center; margin-left: auto; min-width: 0; max-width: 180px; gap: 5px; }
 .profile-aircraft span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-aircraft svg { flex-shrink: 0; }
@@ -124,9 +131,18 @@
 .navlog-altitude-button { position: absolute; inset: 0; min-height: 0; width: 100%; height: 100%; padding-block: 2px; padding-inline: var(--navlog-inset); text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .navlog-altitude-button.is-authored { color: var(--text-primary); }
 .navlog-leg-override { color: var(--focus-ring); margin-left: 2px; }
-@media (max-width: 600px) {
-  .profile-toolbar { gap: 3px; }
-  .profile-aircraft { max-width: 120px; }
+@container navlog-profile (max-width: 720px) {
   .profile-aircraft span { display: none; }
-  .profile-cruise input { width: 77px; }
+}
+@container navlog-profile (max-width: 640px) {
+  .profile-toolbar { display: grid; grid-template-columns: 77px minmax(0, 1fr); gap: 3px 6px; }
+  .profile-disclosure { grid-column: 1; grid-row: 1; justify-self: start; }
+  .profile-aircraft { grid-column: 2; grid-row: 1; }
+  .profile-cruise { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 32px 32px; gap: 2px 5px; }
+  .profile-cruise small { grid-column: 2; grid-row: 1; }
+  .profile-cruise input { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
+  .profile-departure { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
+  .profile-departure label { grid-column: 1; grid-row: 1; }
+  .profile-departure button { grid-column: 2; grid-row: 1; }
+  .profile-departure input { grid-column: 1 / -1; grid-row: 2; }
 }
