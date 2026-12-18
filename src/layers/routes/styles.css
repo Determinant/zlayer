@@ -458,6 +458,7 @@
   white-space: nowrap;
 }
 .route-totals strong { color: var(--text-primary); font-weight: 500; }
+.route-totals .navlog-warning { color: var(--text-tag-caution); }
 .route-totals small { font-size: inherit; }
 @media (max-width: 600px) {
   .route-overview { gap: 4px; }

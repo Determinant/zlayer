@@ -1,53 +1,79 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { DEFAULT_ROUTE_PROFILE, profilePointKey, routePointLabel, type ProfileConsumption, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
+import { DEFAULT_ROUTE_PROFILE, isRouteProfileIntent, routePointLabel, type ProfileConsumption, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
 import { formatWaypointLabel } from '../../core/format/coordinates';
-import { useMagneticModel } from '../../core/geo/use-magnetic-model';
 import { useBackDismiss } from '../../core/ui/pwa-back';
-import { fetchMagneticModel } from '../../workspace/catalog/catalog';
-import { navLogRows } from './navlog-rows';
+import { elapsedTime } from './navlog-rows';
 import { NavLogWind, NavLogWindDetails } from './navlog-wind';
 import { routeWaypointClass } from './waypoint-style';
 import type { RouteLoadStatus } from './use-plan';
 import { NavLogProfile, useNavLogProfile, type ProfileEdit } from './navlog-profile';
 import { ProfileAirspaceSource } from './profile-airspace-view';
 import { AltitudeDialog } from './altitude-dialog';
+import { altitudeRows, crossingLabel, editAltitudes, type AltitudeRow } from './altitude-edit';
 import type { LayerStore } from '../../core/layers/store';
 import type { TerrainApi } from '../terrain/public';
 import type { NotamsApi } from '../notams/public';
+import type { WeatherAwcApi } from '../weather-awc/public';
 import type { RouteFlightState } from './use-route-flight';
 import type { ProfileFocus } from './profile-inspection';
 import './navlog.css';
 
-export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan, status, revision, onEditDraft, terrain, notams, flight, onProfileFocus }: {
-  id: string; open: boolean; onToggle: () => void; plan: RoutePlan; status: RouteLoadStatus; revision: string;
+function AltitudeButton({ point, row, onSelect }: { point: RouteWaypoint; row: AltitudeRow; onSelect(point: RouteWaypoint): void }) {
+  const { crossing, leg, override, planned, position } = row;
+  const required = crossing && crossingLabel(crossing);
+  const feet = (ft: number) => Math.round(ft).toLocaleString('en-US');
+  const both = crossing && crossing.relation !== 'at' && crossing.relation !== 'level' && planned !== undefined &&
+    (crossing.relation === 'between' || Math.abs(planned - crossing.altitudeFt) > 1e-6);
+  const description = [required && `Required ${required} ft`,
+    position.reachableFt !== undefined ? `Reachable ${feet(position.reachableFt)} ft` :
+      planned !== undefined ? `Planned ${feet(planned)} ft` : 'Crossing unresolved',
+    crossing?.relation === 'level' && !position.ground && 'Maintain after crossing',
+    override?.altitudeFt !== undefined && `Saved leg cruise ${feet(override.altitudeFt)} ft`,
+    leg?.minimumAltitudeFt !== undefined && `leg minimum ${leg.minimumAltitudeFt.toLocaleString('en-US')} ft`,
+    leg?.maximumAltitudeFt !== undefined && `leg maximum ${leg.maximumAltitudeFt.toLocaleString('en-US')} ft`, leg?.issue].filter(Boolean).join(' · ');
+  const altitude = position.altitudeFt;
+  const label = required && !both ? required : altitude === undefined ? '—' : feet(altitude);
+  return <button type="button" className={`ui-button ui-button--quiet ui-button--slim navlog-altitude-button${crossing ? ' is-authored' : ''}`}
+    aria-label={`Edit altitude at ${point.ident}`} title={description} aria-description={description} onClick={() => onSelect(point)}>
+    <span>{label}{override && <span className="navlog-leg-override" aria-label="Leg override">·</span>}</span>
+    {both && <small>{required}</small>}
+  </button>;
+}
+
+export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan, status, onEditDraft, terrain, notams, flight, weather, onProfileFocus }: {
+  id: string; open: boolean; onToggle: () => void; plan: RoutePlan; status: RouteLoadStatus;
   flight: RouteFlightState;
+  weather?: LayerStore<WeatherAwcApi | undefined> | undefined;
   onProfileFocus?: ProfileFocus | undefined;
   onEditDraft: ProfileEdit; terrain?: LayerStore<TerrainApi | undefined> | undefined;
   notams?: LayerStore<NotamsApi | undefined> | undefined;
 }) {
   const root = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
-  const model = useMagneticModel(revision, open, fetchMagneticModel);
-  const { profile } = flight;
-  const { rows, incomplete, metricsStyle } = useMemo(() => {
-    const log = navLogRows(plan, model, flight.departureTime ?? Date.now(), profile, flight.legs);
+  const { profile, log } = flight;
+  const { rows, incomplete, landing, metricsStyle } = useMemo(() => {
     const rows = log.rows.map(row => ({ ...row, legValues: metricValues(row.distanceNm, row.legConsumption),
       totalValues: metricValues(row.totalNm, row.totalConsumption) }));
     const leg = metricLayout(rows.map(row => row.legValues), 124), total = metricLayout(rows.map(row => row.totalValues), 136);
-    return { rows, incomplete: log.incomplete, metricsStyle: {
+    return { rows, incomplete: log.incomplete, landing: rows[log.landingIndex]?.waypoint, metricsStyle: {
       '--navlog-leg-tracks': leg.tracks, '--navlog-total-tracks': total.tracks,
       '--navlog-leg-width': leg.width, '--navlog-total-width': total.width,
     } as CSSProperties };
-  }, [plan, model, flight.departureTime, profile, flight.legs]);
-  const profileView = useNavLogProfile(profile, open && rows.length > 0, terrain, notams);
+  }, [log]);
+  // Plot the same trip the totals describe. A trailing missed approach stays
+  // available in the table and on the map, including its procedure labels.
+  const plot = useMemo(() => {
+    const endpoint = log.landingIndex;
+    if (endpoint < 0) return profile;
+    const endLeg = profile.points[endpoint]!.incomingIndex ?? -1;
+    return { ...profile, points: profile.points.slice(0, endpoint + 1), legs: profile.legs.slice(0, endLeg + 1) };
+  }, [profile, log.landingIndex]);
+  const profileView = useNavLogProfile(plot, open && rows.length > 0, terrain, notams);
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
   const [selected, setSelected] = useState<RouteWaypoint>();
   useEffect(() => setSelected(undefined), [plan, open]);
-  const selectedLeg = profile.legs.find(leg => leg.to === selected && !leg.hold);
-  const pointKey = selected ? profilePointKey(selected) : '';
-  const crossing = intent.crossings.find(c => c.point === pointKey);
-  const override = selectedLeg ? intent.legs.find(l => l.from === profilePointKey(selectedLeg.from) && l.to === pointKey) : undefined;
-  const partial = incomplete || status === 'partial' || status === 'error' || status === 'loading';
+  const altitudes = useMemo(() => altitudeRows(profile, intent), [profile, intent]);
+  const edit = selected && altitudes.get(selected);
   const close = () => { onToggle(); returnFocus.current?.focus({ preventScroll: true }); };
   useBackDismiss(open, root, close, 0);
   useEffect(() => {
@@ -70,16 +96,16 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
           {flight.retryWinds && <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={flight.retryWinds}>Retry winds</button>}
         </div>
         <div ref={scroll} className="route-navlog-scroll panel-scroll" tabIndex={0} aria-label="NavLog rows">
-          {rows.length > 0 && <NavLogProfile plan={plan} profile={profile} active={open} view={profileView} onEdit={onEditDraft} onPoint={setSelected} onProfileFocus={onProfileFocus} departure={flight.departureSelection} />}
+          {rows.length > 0 && <NavLogProfile plan={plan} flight={flight} weather={weather} active={open} view={profileView} onEdit={onEditDraft} onPoint={setSelected} onProfileFocus={onProfileFocus} />}
           {rows.length > 0 ? <table aria-label="Route navigation log" style={metricsStyle}>
-            <colgroup><col /><col className="navlog-altitude-column" /><col className="navlog-course-column" /><col className="navlog-speed-column" /><col className="navlog-leg-column" /><col className="navlog-total-column" /></colgroup>
+            <colgroup><col /><col className={intent.crossings.some(c => c.relation === 'between') ? 'navlog-altitude-column is-window' : 'navlog-altitude-column'} /><col className="navlog-course-column" /><col className="navlog-speed-column" /><col className="navlog-leg-column" /><col className="navlog-total-column" /></colgroup>
             <thead><tr>
               <th scope="col">Waypoint</th>
               <th scope="col" title="Planned crossing altitude in feet MSL. Click a value to edit this fix and its incoming leg.">Alt <small>MSL</small></th>
               <th scope="col" title="Wind-corrected magnetic heading / original true course. Heading is explicitly true when the magnetic reference is unavailable. Curved paths vary.">MH/TC</th>
               <th scope="col" className="navlog-speed-cell" title="Average groundspeed and headwind/tailwind component, in knots.">GS/Wind</th>
               <th scope="col" title="Incoming leg: time (hours:minutes), nautical miles, US gallons.">Leg (Time/NM/G)</th>
-              <th scope="col" title="Cumulative time (hours:minutes), nautical miles, US gallons. Unknown time or fuel remains a dash after a gap.">{partial ? 'Known' : 'Total'} (Time/NM/G)</th>
+              <th scope="col" title="Cumulative time (hours:minutes), nautical miles, US gallons. Unknown time or fuel remains a dash after a gap.">{incomplete ? 'Known' : 'Total'} (Time/NM/G)</th>
             </tr></thead>
             <tbody>{rows.map((row, index) => <Fragment key={`${row.waypoint.source.entryId}:${index}`}>
               {row.section && <tr className="route-navlog-section"><td colSpan={6}>{row.section}</td></tr>}
@@ -93,19 +119,9 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
                     </small>}
                   </span>
                 </th>
-                <td className="navlog-altitude-cell">{(() => {
-                  const constraint = intent.crossings.find(c => c.point === profilePointKey(row.waypoint));
-                  const calculated = profile.points.find(p => p.point === row.waypoint)?.altitudeFt;
-                  const leg = profile.legs.find(l => l.to === row.waypoint && !l.hold);
-                  const hasTarget = leg && intent.legs.some(l => l.from === profilePointKey(leg.from) && l.to === profilePointKey(leg.to));
-                  return <button type="button" className={`ui-button ui-button--quiet ui-button--slim navlog-altitude-button${constraint ? ' is-authored' : ''}`}
-                    aria-label={`Edit altitude at ${row.waypoint.ident}`} title={`${constraint ? 'Crossing constraint' : 'Estimated crossing altitude'}${leg ? ` · ${leg.from.ident} → ${leg.to.ident} cruise ${leg.targetFt.toLocaleString('en-US')} ft${leg.minimumAltitudeFt === undefined ? '' : ` · leg minimum ${leg.minimumAltitudeFt.toLocaleString('en-US')} ft`}${leg.issue ? ` · ${leg.issue}` : ''}` : ''}`}
-                    onClick={() => setSelected(row.waypoint)}>
-                    {constraint ? `${constraint.relation === 'above' ? '≥' : constraint.relation === 'below' ? '≤' : ''}${constraint.altitudeFt.toLocaleString('en-US')}`
-                      : calculated === undefined ? '—' : (Math.round(calculated / 10) * 10).toLocaleString('en-US')}
-                    {hasTarget && <span className="navlog-leg-override" aria-label="Leg override">·</span>}
-                  </button>;
-                })()}</td>
+                <td className="navlog-altitude-cell">
+                  <AltitudeButton point={row.waypoint} row={altitudes.get(row.waypoint)!} onSelect={setSelected} />
+                </td>
                 <td className="navlog-course-cell" title={`True course ${row.course} · leg-average wind-corrected heading${row.performance?.blocked ? ' · wind exceeds aircraft capability' : ''}`}>
                   <span>{row.heading}</span><span className="navlog-course-separator"> / </span>
                   <span>{row.course}</span>
@@ -121,6 +137,8 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
           </table> : <p className="route-navlog-empty ui-note" role="status">{!plan.entries.length ? 'Add waypoints to build a NavLog.'
             : status === 'loading' ? 'Resolving route waypoints…' : 'No resolved waypoints.'}</p>}
           <div className="route-navlog-notes ui-panel-content">
+            {rows.length > 0 && <p className="ui-meta">Altitude in ft MSL · Muted values are automatic · Dot marks an incoming leg edit</p>}
+            {landing && <p className="ui-meta">Route totals and profile end at {landing.ident}. The log continues through the missed approach.</p>}
             {rows.length > 0 && <p className="ui-meta">Time h:mm · Fuel US gal · GS/Wind kt · ↑ tailwind / ↓ headwind</p>}
             {(status === 'error' || status === 'partial') && <p className="ui-note navlog-warning" role="status">Some route data is unavailable. Only known legs are counted.</p>}
             {plan.unresolved.length > 0 && status !== 'loading' && <details className="ui-disclosure ui-disclosure--slim navlog-route-issues">
@@ -136,17 +154,13 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
           </div>
         </div>
       </section>
-      {selected && open && <AltitudeDialog point={selected} leg={selectedLeg} crossing={crossing} legOverride={override}
-        aircraft={intent.aircraft} defaultCruiseAltitudeFt={intent.cruiseAltitudeFt}
-        onClose={() => setSelected(undefined)} onSave={(nextCrossing, nextLeg) => onEditDraft(draft => {
-          if (draft.entries !== plan.entries) return draft;
-          const previous = draft.profile ?? DEFAULT_ROUTE_PROFILE;
-          return { ...draft, profile: { ...previous,
-            crossings: [...previous.crossings.filter(c => c.point !== pointKey), ...(nextCrossing ? [{ point: pointKey, ...nextCrossing }] : [])],
-            legs: selectedLeg ? [...previous.legs.filter(l => l.from !== profilePointKey(selectedLeg.from) || l.to !== pointKey),
-              ...(nextLeg === undefined ? [] : [{ from: profilePointKey(selectedLeg.from), to: pointKey, ...nextLeg }])] : previous.legs,
-          } };
-        })} />}
+      {selected && edit && open && <AltitudeDialog row={edit} aircraft={intent.aircraft}
+        onClose={() => setSelected(undefined)} onSave={(nextCrossing, climb, reset) => {
+          const profile = editAltitudes(intent, edit, nextCrossing, climb, reset);
+          if (!isRouteProfileIntent(profile)) return false;
+          onEditDraft(draft => draft.entries === plan.entries ? { ...draft, profile } : draft);
+          return true;
+        }} />}
       <button type="button" className="route-navlog-bezel" aria-label={open ? 'Hide NavLog' : 'Show NavLog'} title={open ? 'Hide NavLog' : 'Show NavLog'}
         aria-expanded={open} aria-controls={id} onClick={open ? close : onToggle}>
         <svg viewBox="0 0 24 16" aria-hidden="true"><path d={open ? 'M7 3h10m-10 9 5-5 5 5' : 'M7 3h10m-10 4 5 5 5-5'} /></svg>
@@ -159,8 +173,7 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
 
 type MetricValues = readonly [string, string, string];
 function metricValues(distanceNm: number | null, consumption: ProfileConsumption): MetricValues {
-  const minutes = consumption.minutes === null ? null : Math.round(consumption.minutes);
-  return [minutes === null ? '—' : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`,
+  return [elapsedTime(consumption.minutes),
     distanceNm === null ? '—' : distanceNm.toFixed(1), consumption.gallons === null ? '—' : consumption.gallons.toFixed(1)];
 }
 

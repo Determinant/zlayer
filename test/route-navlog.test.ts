@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isTerminalProceduresData, type FeatureCollectionResponse } from '@zlayer/contracts';
-import { calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, routeDraftFromText } from '@zlayer/domain';
+import { calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, profilePointKey, routeDraftFromText } from '@zlayer/domain';
 import { isMagneticModel } from '../src/core/geo/magnetic-model';
 import { navLogRows, type NavLogRow } from '../src/layers/routes/navlog-rows';
 import { setRouteApproach } from '../src/layers/routes/draft';
 
 const resolve = createRouteResolver([]);
+const profile = { ...DEFAULT_ROUTE_PROFILE, aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120, cruiseFuelGph: 8,
+  climb: { cruise: { iasKt: 80, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } } };
 const time = Date.UTC(2026, 8, 21);
 const model: unknown = JSON.parse(readFileSync(new URL('./fixtures/magnetic-model.json', import.meta.url), 'utf8'));
 assert.ok(isMagneticModel(model));
@@ -51,11 +53,33 @@ test('NavLog keeps true course separate from heading, including without a magnet
   assert.equal(navLogRows(resolve('000000N0000000E 000000N1800000E'), model, time).rows[1]!.course, '—');
 });
 
+test('still air, unavailable winds and calm forecasts agree on average heading and initial true course', async () => {
+  const plan = resolve({ ...routeDraftFromText('630000N1450000W 630000N1350000W'), profile });
+  const still = navLogRows(plan, null, time).destination!;
+  assert.equal(still.course, '086°T');
+  assert.equal(still.heading, '090°T');
+  for (const wind of [null, { eastKt: 0, northKt: 0 }]) {
+    const flight = await calculateWindFlight(plan, time, async points => points.map(() => wind), new AbortController().signal);
+    const row = navLogRows(plan, null, time, flight.profile, flight.legs).destination!;
+    assert.equal(row.course, still.course);
+    assert.equal(row.heading, still.heading);
+    assert.deepEqual(row.totalConsumption, still.totalConsumption);
+  }
+});
+
+test('beyond the wind sample budget, NavLog retains analytical still-air totals without inventing an average heading', async () => {
+  const plan = resolve({ ...routeDraftFromText('000000N0000000E 000000N1500000E'), profile });
+  const row = navLogRows(plan, null, time).destination!;
+  assert.equal(row.course, '090°T');
+  assert.equal(row.heading, '—');
+  assert.ok(Math.abs(row.totalConsumption.minutes! - plan.distanceNm / 2) < 1e-8);
+  assert.ok(Math.abs(row.totalConsumption.gallons! - plan.distanceNm * 8 / 120) < 1e-8);
+  await assert.rejects(calculateWindFlight(plan, time, async () => assert.fail('oversized query'), new AbortController().signal),
+    /sample limit/);
+});
+
 test('wind changes MH and GS while preserving the original TC, even on an unflyable leg', async () => {
-  const plan = resolve({ ...routeDraftFromText('370000N1220000W 370000N1210000W'), profile: {
-    ...DEFAULT_ROUTE_PROFILE, aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120, cruiseFuelGph: 8,
-      climb: { cruise: { iasKt: 80, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } },
-  } });
+  const plan = resolve({ ...routeDraftFromText('370000N1220000W 370000N1210000W'), profile });
   const calm = navLogRows(plan, model, time).rows[1]!;
   for (const wind of [{ eastKt: 20, northKt: 30 }, { eastKt: -20, northKt: -30 }, { eastKt: 0, northKt: 200 }]) {
     const flight = await calculateWindFlight(plan, time, async points => points.map(() => wind), new AbortController().signal);
@@ -73,8 +97,6 @@ test('wind changes MH and GS while preserving the original TC, even on an unflya
 });
 
 test('NavLog totals add unrounded phase consumption and remain unknown after a gap', () => {
-  const profile = { ...DEFAULT_ROUTE_PROFILE, aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120, cruiseFuelGph: 8,
-    climb: { cruise: { iasKt: 80, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } } };
   const plan = resolve({ ...routeDraftFromText('000000N0000000E 000000N0010000E 000000N0020000E'), profile });
   const { rows } = navLogRows(plan, null, time);
   assert.deepEqual(rows[0]!.totalConsumption, { minutes: 0, gallons: 0 });
@@ -86,6 +108,13 @@ test('NavLog totals add unrounded phase consumption and remain unknown after a g
   assert.deepEqual(partial[1]!.legConsumption, { minutes: null, gallons: null });
   assert.ok(partial[2]!.legConsumption.minutes! > 0);
   assert.deepEqual(partial[2]!.totalConsumption, { minutes: null, gallons: null });
+  const repeated = resolve({ ...routeDraftFromText('000000N0000000E UNKNOWN 000000N0000000E 000000N0020000E'), profile });
+  const interrupted = navLogRows(repeated, null, time).rows;
+  assert.equal(interrupted[1]!.gap, 'Unmeasured segment');
+  assert.deepEqual(interrupted[2]!.totalConsumption, { minutes: null, gallons: null });
+  assert.ok(interrupted[2]!.legConsumption.minutes! > 0);
+  const duplicate = resolve({ ...routeDraftFromText('000000N0000000E 000000N0000000E 000000N0020000E'), profile });
+  assert.ok(navLogRows(duplicate, null, time).destination!.totalConsumption.minutes! > 0);
   const { cruiseFuelGph: _fuel, ...aircraft } = profile.aircraft;
   const noFuel = navLogRows({ ...plan, profile: { ...profile, aircraft } }, null, time).rows;
   assert.equal(noFuel[2]!.totalConsumption.gallons, null);
@@ -99,6 +128,34 @@ const airports: FeatureCollectionResponse = { type: 'FeatureCollection',
   features: [{ type: 'Feature', id: 'KSFO', properties: { ident: 'KSFO' },
     geometry: { type: 'Point', coordinates: [-122.375, 37.619] } }],
 };
+
+test('same-fix approach join preserves totals only when connected and vertically feasible', () => {
+  const fixes: FeatureCollectionResponse = { type: 'FeatureCollection', meta: { ...airports.meta, layer: 'fixes' },
+    features: [{ type: 'Feature', id: 'ARCHI', properties: { ident: 'ARCHI' },
+      geometry: { type: 'Point', coordinates: [-121.87554166666666, 37.49079722222222] } }] };
+  const resolveApproach = createRouteResolver([airports, fixes], undefined, terminal);
+  function approach(text: string) {
+    const route = routeDraftFromText(text);
+    return resolveApproach({ ...setRouteApproach(route, route.entries.at(-1)!, { kind: 'approach', source: 'chart',
+      airportId: 'KSFO', procedureId: 'ils', name: 'ILS OR LOC RWY 28R', cycle: '2609',
+      entry: { routeId: 'KSFO:I28R', transitionId: 'transition:ARCHI', name: 'ARCHI', effectiveDate: '2026-09-03' },
+    }), profile });
+  }
+  const plan = approach('370000N1220000W ARCHI KSFO');
+  const rows = navLogRows(plan, null, time).rows;
+  assert.equal(rows[2]!.gap, '');
+  assert.ok(rows[1]!.totalConsumption.minutes! > 0);
+  assert.deepEqual(rows[2]!.totalConsumption, rows[1]!.totalConsumption);
+  const crossings = rows.slice(1, 3).map(({ waypoint }, i) =>
+    ({ point: profilePointKey(waypoint), relation: 'level' as const, altitudeFt: 3000 + 1000 * i }));
+  const conflict = navLogRows({ ...plan, profile: { ...profile, crossings } }, null, time).rows;
+  assert.deepEqual(conflict[2]!.totalConsumption, { minutes: null, gallons: null });
+  assert.ok(conflict[3]!.legConsumption.minutes! > 0);
+  assert.equal(conflict[3]!.totalConsumption.minutes, null);
+  const gap = navLogRows(approach('370000N1220000W ARCHI UNKNOWN KSFO'), null, time).rows;
+  assert.equal(gap[2]!.gap, 'Unmeasured segment');
+  assert.equal(gap[2]!.totalConsumption.minutes, null);
+});
 
 for (const transitionId of ['transition:ARCHI', 'vectors']) test(`NavLog follows approach occurrences and separates missed legs (${transitionId})`, () => {
   const route = routeDraftFromText('370000N1220000W KSFO 380000N1220000W');

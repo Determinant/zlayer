@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './route-test';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import { ROUTE_SOURCE_ID } from '../../src/layers/routes/map-contract';
 import catalog from '../fixtures/route-approaches.json' with { type: 'json' };

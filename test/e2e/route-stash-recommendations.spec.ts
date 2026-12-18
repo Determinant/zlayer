@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './route-test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 const stashKey = 'zlayer-plugin:routes:stash', draftKey = 'zlayer-plugin:routes:draft';

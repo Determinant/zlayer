@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './route-test';
 import type { Map as MapLibreMap, GeoJSONSource } from 'maplibre-gl';
 import { terrainMeters, terrainPng } from './terrain-fixture.mjs';
 import { terrainPointLocation } from '../../src/layers/terrain/point-elevation';

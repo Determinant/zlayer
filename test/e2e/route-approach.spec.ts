@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './route-test';
 import catalog from '../fixtures/route-approaches.json' with { type: 'json' };
 import legs from '../fixtures/route-approach-legs.json' with { type: 'json' };
 import moffett from '../fixtures/route-approach-nuq.json' with { type: 'json' };

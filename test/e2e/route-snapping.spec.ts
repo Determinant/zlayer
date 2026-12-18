@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './route-test';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 
 declare global { interface Window {

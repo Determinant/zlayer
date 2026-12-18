@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './route-test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
 test.use({ hasTouch: true });

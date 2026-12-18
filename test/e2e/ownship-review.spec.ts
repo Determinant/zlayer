@@ -197,7 +197,7 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
     for (const label of ['Center aircraft', 'Retry GPS']) {
       if (label === 'Retry GPS') await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-gps-error', { detail: 1 })));
       const button = page.getByRole('button', { name: label, exact: true });
-      await expect(button).toBeVisible();
+      await expect(button).toBeInViewport({ ratio: 1 });
       const box = (await button.boundingBox())!;
       expect(box.height).toBeGreaterThanOrEqual(44);
       expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height);

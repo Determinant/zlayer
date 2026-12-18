@@ -16,7 +16,9 @@ test('published wind pressure slices serve both windows, mask terrain and reopen
   await second.clock.install({ time: WEATHER_NOW });
   await second.goto('/test/browser/weather-native.html');
   const results = await Promise.all([page, second].map(tab => tab.evaluate(() => window.nativeWeather.load('winds', true, 850))));
-  expect(results[0]).toEqual(results[1]); expect(results[0]!.frames).toBe(703);
+  expect(results[0]).toEqual(results[1]);
+  // F000–F018 each have 37 pressure levels and one 10 m route wind anchor.
+  expect(results[0]!.frames).toBe(19 * (37 + 1));
   expect(results[0]!.values[0]).toBe(5940); expect(results[0]!.values[3]).toBe(10);
   expect(Math.hypot(results[0]!.values[1]!, results[0]!.values[2]!)).toBeCloseTo(Math.hypot(10, 5) * 1.94384, 0);
   expect((await (await request.get('/__test/awc-counts')).json()).gridFiles).toBe(1);

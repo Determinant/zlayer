@@ -454,6 +454,8 @@
 }
 
 @container workspace (max-height: 300px) {
+  .procedure-group .ui-item-copy { display: flex; flex-wrap: wrap; column-gap: var(--ui-panel-gap); }
+  .procedure-group .ui-item-copy > strong { flex-basis: 100%; }
   .procedure-panel { top: 0; bottom: 0; }
   .procedure-viewer:not(.is-fullscreen) .procedure-download p { display: none; }
 }

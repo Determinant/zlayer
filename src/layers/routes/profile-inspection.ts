@@ -3,6 +3,26 @@ import type { PointGeometry } from '@zlayer/contracts';
 import type { TerrainProfile } from '../terrain/public';
 
 type Coordinate = PointGeometry['coordinates'];
+/** Changes of vertical phase, including those at a shared fix. */
+export function profileTransitions(profile: FlightProfile) {
+  const marks: { distanceNm: number; altitudeFt: number; label: string }[] = [];
+  let previous: number | undefined, end: number | undefined;
+  for (const { path } of profile.legs) {
+    if (!path.length || path[0]!.distanceNm !== end) previous = undefined;
+    for (let i = 1; i < path.length; i++) {
+      const start = path[i - 1]!, next = path[i]!;
+      if (next.distanceNm - start.distanceNm < 1e-8) continue;
+      const delta = next.altitudeFt - start.altitudeFt;
+      const phase = Math.abs(delta) < 1e-6 ? 0 : Math.sign(delta);
+      if (previous === 1 && phase !== 1 || previous === 0 && phase === -1)
+        marks.push({ ...start, label: phase === 0 ? 'TOC' : previous === 0 ? 'TOD' : 'TOC/TOD' });
+      previous = phase;
+    }
+    end = path.at(-1)?.distanceNm;
+  }
+  return marks;
+}
+
 export type ProfileFocus = (coordinate: Coordinate | undefined) => void;
 export type ProfileInspection = {
   distanceNm: number; coordinate: Coordinate; altitudeFt: number | null; terrainFt: number | null;

@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from './route-test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import { countWatches, mockGps, sendFix } from './ownship-fixture';
 import published from '../fixtures/route-approach-published.json' with { type: 'json' };

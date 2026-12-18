@@ -236,7 +236,8 @@ With Routes available, **Route + Clearance** instead reads the active route's
 default cruise altitude through the plugin bridge and labels the field **Cruise
 altitude**. Editing either this field or NavLog updates the same route-owned
 intent. The linked field accepts −1,500–18,000 ft, including fractional input;
-the slider keeps its 500 ft steps. The renderer uses that same cruise value.
+the slider keeps its 500 ft steps. The legend identifies the cruise target as
+the reference for map shading. The renderer uses that same cruise value.
 Entering the mode reads the route without overwriting it. Viewport retains
 Terrain's independent altitude and range; Elevation has no comparison. Routes
 unload removes the link, and reconnection reads its current plan. No reciprocal

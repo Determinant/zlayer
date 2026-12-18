@@ -27,6 +27,14 @@ for (const layout of ['rail', 'compact']) {
     await expect(input).toHaveValue('Left draft');
     await expect(page.getByLabel('right-a value')).toHaveValue('Right draft');
     await expect(page.locator('.edge-panel.is-open')).toHaveCount(2);
+    // Move focus before the stowed panel's deferred focus restoration runs.
+    await leftTab.evaluate((tab: HTMLButtonElement) => {
+      tab.focus();
+      tab.click();
+      document.querySelector<HTMLInputElement>('[aria-label="right-a value"]')!.focus();
+    });
+    await settled(left, null);
+    await expect(page.getByLabel('right-a value')).toBeFocused();
   });
 
   test(`registered layers share lifecycle on either edge with ${layout} tabs`, async ({ page }) => {

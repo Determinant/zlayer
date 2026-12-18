@@ -93,7 +93,8 @@ for (const delayed of ['fixes.geojson', 'preferred-routes.json']) {
       await assertRoute();
       await page.screenshot({ path: testInfo.outputPath('route-with-pending-reference.png') });
     } finally { await held.continue(); }
-    await expect(page.locator('#route-summary')).not.toContainText('Loading');
+    await expect(page.locator('#route-summary')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: 'Route totals' })).toContainText('73.3 NM');
     await expect(page.locator('.route-token.is-airports')).toHaveCount(2);
   });
 }

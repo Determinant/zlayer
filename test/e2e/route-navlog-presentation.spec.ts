@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator } from '@playwright/test';
+import { test, expect, type Page, type Locator } from './route-test';
 import type {} from '../browser/profile-probe';
 import type {} from '../browser/wind-probe';
 
@@ -153,18 +153,20 @@ for (const layout of layouts) {
       await altitude.getByLabel('Leg climb rate ft/min').fill('6000');
       await fits(altitude);
       await expect(altitude.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport();
-      await altitude.getByLabel('Crossing altitude ft MSL').fill('19000');
+      await altitude.getByLabel('Crossing minimum ft MSL').fill('19000');
       await activate(altitude.getByRole('button', { name: 'Apply', exact: true }));
-      await expect(altitude.getByLabel('Crossing altitude ft MSL')).toBeFocused();
-      expect(await altitude.getByLabel('Crossing altitude ft MSL').evaluate((el: HTMLInputElement) => el.validity.rangeOverflow)).toBe(true);
+      await expect(altitude.getByLabel('Crossing minimum ft MSL')).toBeFocused();
+      expect(await altitude.getByLabel('Crossing minimum ft MSL').evaluate((el: HTMLInputElement) => el.validity.rangeOverflow)).toBe(true);
       await page.screenshot({ path: info.outputPath('altitude-validation.png') });
       if (phone) {
         await altitude.getByLabel('Leg climb speed KIAS', { exact: true }).fill('80');
         await altitude.getByLabel('Leg climb rate ft/min', { exact: true }).fill('600');
-        await altitude.getByLabel('Crossing condition').selectOption('above');
-        await altitude.getByLabel('Crossing altitude ft MSL').fill('3500');
+        await altitude.getByLabel('Crossing minimum ft MSL').fill('3500');
+        await expect(altitude.getByLabel('Crossing maximum ft MSL')).toHaveValue('3500');
+        await altitude.getByLabel('Crossing maximum ft MSL').fill('');
         await activate(altitude.getByRole('button', { name: 'Apply', exact: true }));
-        await expect(editAltitude).toHaveText('≥3,500·');
+        await expect(editAltitude).toContainText('6,500·');
+        await expect(editAltitude.locator('small')).toHaveText('≥3,500');
       } else await page.keyboard.press('Escape');
 
       await page.evaluate(() => localStorage.setItem('zlayer-plugin:routes:aircraft', JSON.stringify({ version: 999 })));

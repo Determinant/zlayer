@@ -42,8 +42,12 @@ for (const touch of [false, true]) test.describe(`selection focus (${touch ? 'to
       await page.mouse.up();
     };
     if (touch) {
-      await pan(bounds.x + 48, bounds.y + 400, 0, -(bounds.height / 2 - 36));
-      await pan(bounds.x + 150, bounds.y + 36, -(bounds.width / 2 - 100), 0);
+      // Pan through the exposed strip between the NavLog handle and the card.
+      const card = (await page.locator('.feature-card').boundingBox())!;
+      const handle = (await page.getByRole('button', { name: 'Show NavLog', exact: true }).boundingBox())!;
+      const y = (handle.y + handle.height + card.y) / 2;
+      await pan(bounds.x + 48, bounds.y + 400, 0, y - click.y);
+      await pan(bounds.x + 150, y, 100 - bounds.width / 2, 0);
     } else await pan(bounds.x + 90, bounds.y + 110, 0, -90);
     await expect.poll(async () => (await marker(page).boundingBox())!.y).toBeLessThan(centered.y - 50);
     await expect(marker(page).locator('.selection-marker-label')).toBeVisible();

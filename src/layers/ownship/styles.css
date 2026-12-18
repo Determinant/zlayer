@@ -7,3 +7,10 @@
 .ownship-status.is-off { color: var(--text-muted); border-color: var(--border-d8effa-a180); }
 .ownship-heading { display: flex; align-items: center; justify-content: space-between; gap: var(--ui-panel-gap); width: 100%; }
 .ownship-summary { min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+
+/* Keep both touch controls above the wrapped status below the NavLog handle. */
+@container workspace (max-height: 300px) {
+  .ownship-status { padding-block: 2px; }
+  .ownship-heading { width: auto; flex: 1; }
+  .ownship-summary { order: 1; flex-basis: 100%; }
+}

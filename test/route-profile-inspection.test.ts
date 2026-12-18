@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateFlightProfile, createRouteResolver, distanceNm, interpolateProfileAltitude, type FlightProfile } from '@zlayer/domain';
-import { createProfileInspector } from '../src/layers/routes/profile-inspection';
+import { createProfileInspector, profileTransitions } from '../src/layers/routes/profile-inspection';
 import type { TerrainProfile, TerrainProfileBin } from '../src/layers/terrain/public';
 
 const base = calculateFlightProfile(createRouteResolver([])('000000N0000000E 000000N0010000E'));
@@ -14,6 +14,18 @@ const bin = (startNm: number, endNm: number, elevationFt: number | null, complet
   centerline: { elevationFt: 0, complete: true },
 });
 const ground = (...bins: TerrainProfileBin[]): TerrainProfile => ({ bins, halfWidthNm: 4, sourceKey: 'test' });
+
+test('phase markers follow the solved path across fixes and stop at unsolved legs', () => {
+  const point = (distanceNm: number, altitudeFt: number) => ({ distanceNm, altitudeFt });
+  const profile = flight([point(0, 0), point(3, 5000)]);
+  const leg = profile.legs[0]!;
+  profile.legs.push({ ...leg, path: [point(3, 5000), point(5, 5000), point(10, 0)] });
+  assert.deepEqual(profileTransitions(profile), [{ ...point(3, 5000), label: 'TOC' }, { ...point(5, 5000), label: 'TOD' }]);
+  profile.legs[1]!.path.splice(1, 1);
+  assert.deepEqual(profileTransitions(profile), [{ ...point(3, 5000), label: 'TOC/TOD' }]);
+  profile.legs.splice(1, 0, { ...leg, path: [] });
+  assert.deepEqual(profileTransitions(profile), []);
+});
 
 test('inspection uses the chosen distance, interpolated climb/descent and three local terrain bands, including endpoints', () => {
   const inspect = createProfileInspector(flight([{ distanceNm: 0, altitudeFt: 0 }, { distanceNm: 4, altitudeFt: 6000 }, { distanceNm: 10, altitudeFt: 3000 }]));

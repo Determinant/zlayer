@@ -2,19 +2,34 @@
 
 [Routes](README.md) / Altitude planning
 
-The NavLog keeps its compact waypoint rows and adds a single-line **Alt MSL**
-column. Click a value to edit the crossing altitude at that occurrence and the
-cruise target and minimum altitude for its explicitly named incoming leg (`A → B`).
-The first point has only a crossing field. Exact, at-or-above and at-or-below crossings use
-`at`, `above` and `below` in saved intent. Empty fields restore automatic planning;
-Reset removes the fix crossing and the incoming-leg choices. Authored crossings
-use primary text; calculated crossings use muted text. A dot indicates an
-incoming-leg altitude or climb override.
-The leg minimum applies throughout that leg, including its starting and ending
-fixes. A waypoint's at-or-above crossing applies only at that fix. To keep
-`CAINS → 374151N1190040W` at or above 11,500 ft, open the coordinate's altitude
-editor and set the **incoming leg minimum altitude** to 11,500. Other legs retain
-automatic planning. Constraint conflicts remain visible even with the graph collapsed.
+Choose an **Alt MSL** cell or a graph label to edit a waypoint. All heights
+are in feet MSL.
+
+| Control | Effect |
+| --- | --- |
+| Cruise | Initial cruise altitude, also used after a ground stop. |
+| Min / Max | Enter Min to fill both fields. Equal values set an exact altitude and the onward level at an enroute fix. Clear Max for a floor, clear Min for a ceiling, or enter different values for an inclusive window. These limits apply only at this fix. Clear both for automatic planning. |
+| Timing | **Start at A** begins the change at A. **Finish at C** reaches the new level at C. The default is Start for a climb and Finish for a descent. The buttons appear only for a change between distinct known levels. |
+| Climb | Cruise, Vy, Vx or Custom for the named incoming leg only. The aircraft supplies descent performance. |
+
+For example, set A to 5,500 and C to 7,500 with an automatic fix B in between.
+Timing in C's editor covers A to C. The climb preset in that editor covers
+only B to C. Automatic fixes and crossing windows do not restart the change.
+After C the planner holds 7,500 until the next change or descent to land.
+To resume the initial cruise altitude, enter it at a later fix.
+
+The table shows manual requirements in primary text and automatic crossings
+in muted text. For a window or a differing calculated altitude, the planned
+value appears above the requirement. A dot marks an incoming leg edit.
+The editor shows the calculated crossing and the incoming leg's achieved range.
+When the path is unavailable, an exact requirement or known field elevation
+can still appear. **Reachable** reports a performance limit and shortfall
+where one can be calculated.
+
+**Reset** removes this crossing, its timing and the named incoming leg's
+saved settings. Older point-only crossings and leg limits keep their original
+meaning until edited or reset. The editor identifies those saved settings.
+Conflicts remain visible while the graph is collapsed.
 The altitude button fills its cell. Waypoint rows remain 32px high. The existing
 **Leg** and **Total** columns share compact [time, distance and fuel values](#time-and-fuel).
 On narrow screens,
@@ -49,7 +64,17 @@ and preserves fractional input. Viewport clearance keeps Terrain's independent
 altitude, and Elevation mode has no altitude comparison. If Routes is unloaded,
 Terrain returns to its independent control; reconnecting uses the current route.
 Submitting an unchanged cruise altitude from either control leaves route identity
-and the completed wind solution intact.
+and the completed wind solution intact. Invalid NavLog cruise input shows the
+target still in use.
+
+With an aircraft selected, **Compare cruise targets** in the expanded profile
+shows the current route and supported targets 2,000 ft above and below it. Each
+alternative runs the same calculation with the same aircraft, pilot constraints,
+leg overrides and departure selection. Check the wind status, elapsed minutes,
+fuel and first planning issue for each. Opening the comparison starts its
+forecast requests. Closing it, the graph or NavLog cancels preview demand.
+Only **Use** changes the default cruise target. These comparisons provide no
+directional, regulatory or terrain screening.
 Dialogs use core's native modal lifecycle and shared buttons/fields. Escape
 closes the editor first and returns to the still-open NavLog.
 The toolbar and editors use slim 32px controls, including on touch screens. The
@@ -92,8 +117,11 @@ refreshes retain the completed profile until its replacement is ready; see
 
 ## Altitude calculation
 
-Routes owns the UI and user intent; `packages/domain/src/route-profile.ts` owns
-the framework-free calculation used by both the table and graph.
+Routes owns the UI and user intent. In `packages/domain/src`, `route-profile.ts`
+matches pilot edits to the route and diagnoses the completed solution.
+`route-profile-bounds.ts` combines crossings and leg limits and checks static conflicts.
+`route-profile-solver.ts` calculates reachable intervals and paths for both
+the table and graph. Advisory messages cannot change a solved path.
 `route-profile-geometry.ts` adapts the existing map geometry into ordered profile
 distances, without changing the route's measured legs.
 
@@ -105,46 +133,57 @@ calculation. Background refreshes retain the completed solution; route edits and
 provider changes follow the same invalidation rules as the displayed flight.
 Consumers share the domain's altitude interpolation and preserve unsolved gaps.
 
-- The default cruise target applies to legs without an explicit override.
-  A leg override begins at its starting fix and does not propagate to other legs.
-- Crossing constraints apply only to their selected point occurrence. They bound
-  the calculated path without changing a user's cruise target.
-- A leg minimum bounds both endpoints and the complete leg path. Earlier legs
-  climb as needed to meet it, and later legs resume automatic planning toward
-  their own targets and crossings. A minimum above cruise raises the path without
-  rewriting the saved cruise target. Removing the minimum restores automatic
-  planning. It is a user-selected bound, not a published MEA or terrain guarantee.
-- Cruise climb is the default for departure and enroute climbs; there is no
-  route-wide climb selector. There is no automatic Vx/Vy/cruise switch
-  at a waypoint or an assumed departure height. In the altitude editor, **Leg
-  climb** selects Default · Cruise climb, Vy, Vx or Custom. Default uses the
-  aircraft's cruise-climb data; a named preset reads its speed/rate from the route's aircraft
-  snapshot. Custom stores KIAS and ft/min only for this directed leg. The editor
-  shows the effective speed and rate, and expands numeric fields only for Custom.
-  Overrides affect climbing portions, not level flight or descent. Missing
-  selected preset data remains an explicit issue rather than silently falling
-  back. Choosing Default removes only the climb override; Reset removes all
-  choices in this editor. A saved explicit Cruise climb choice opens as Default
-  and is removed when applied, since both use the same aircraft performance.
+- Initial climb and final descent at ground operations remain automatic.
+  For an airborne start the first fix supplies the starting altitude. For
+  later level changes the preceding exact level supplies it. **Start** favors
+  the new level as early as possible, working backward through intervening
+  limits. **Finish** keeps the old level as long as possible, carrying each
+  required change forward. For a Finish climb from 5,500 to 9,500 ft with
+  an intermediate minimum of 7,500 ft, the path stays at or above 7,500 ft
+  after that fix. The solver checks every crossing and performance limit.
+  Without an intervening restriction, two equal levels keep the path level.
+- Legacy leg targets and limits still apply to the named leg, including both
+  endpoints for limits. If the solved path changes height between equal
+  crossings, the planner flags the range unless a field operation or hard
+  limit precludes level flight. No published MEA or terrain guarantee is implied.
+- The Cruise climb mode uses the aircraft's cruise-climb performance. Vy and Vx read the
+  corresponding preset from the aircraft snapshot. Custom stores KIAS and
+  ft/min for this leg. The editor shows the active speed and rate and expands
+  numeric inputs only for Custom. A missing preset remains an explicit issue.
+  Choosing Cruise clears the climb override unless a legacy route-wide
+  Vy/Vx selection still applies.
 - Selected SIDs identify departure airports; if none are selected, only the first
   route entry is a departure when it is an airport. Selected IAPs identify landing
   airports; if none are selected, only the last route entry is a landing when it
   is an airport. The two fallbacks are independent. Either a SID or an IAP
   identifies an intentional ground stop. A STAR alone describes arrival routing
   and does not select an intermediate landing.
-- Known elevations at those operation airports provide endpoint altitudes unless
-  an explicit crossing overrides them. All other airports are enroute fixes, so
+- Known operation-airport elevations supply automatic endpoints and remain
+  lower bounds for explicit crossings. All other airports are enroute fixes, so
   they follow cruise planning instead of forcing a descent to field elevation.
-  An enroute route start begins at its leg's cruise target. A departure with
-  unknown elevation, or a section after a leg with unavailable performance,
-  requests an explicit starting altitude. When a selected procedure replaces its airport marker, a runway
+  The first airborne fix starts at its leg's cruise target, clipped to the
+  permitted range. The planner fixes this height before checking later fixes.
+  A downstream crossing cannot move the start to rescue an infeasible climb or
+  descent. A known ground departure stays at field elevation whenever its
+  crossing permits it. An outbound minimum above that departure conflicts
+  unless the pilot explicitly sets a higher crossing. This also applies to
+  intermediate ground stops, even after an unsolved inbound leg. A departure
+  with unknown elevation requires an exact crossing even with a leg limit.
+  At an unknown arrival elevation, a one-sided crossing or open window still
+  leaves the arrival flagged for review. The planner also flags a departure
+  descending from field elevation or a final climb into the field.
+  When a selected procedure replaces its airport marker, a runway
   departure start or approach landing endpoint uses known airport field elevation
   as an estimate. An arbitrary MAP fix never inherits field elevation. An explicit
-  crossing at the runway overrides this estimate.
-- When a required minimum leaves too little distance to descend to an automatic
+  crossing can request an altitude above the runway estimate.
+- A crossing window or one-sided limit that includes field elevation preserves
+  the automatic landing goal. If a crossing requires an overflight, the planner
+  aims for the closest permitted altitude to the field.
+  When a required minimum leaves too little distance to descend to an automatic
   airport/runway elevation, keep the selected descent rate and show a solid path
   ending at the reachable altitude above the airport. The calculated crossing
-  and a message give the arrival altitude and height above field elevation.
+  and a message give the arrival altitude, height above field and extra descent
+  time at the selected rate, or identify the manual crossing or leg minimum.
   The planner does not steepen the descent or add distance. An explicitly authored
   crossing remains a hard constraint; it can still make its interval unsolved.
 - Forward and backward reachable intervals check whether crossing constraints can
@@ -154,21 +193,30 @@ Consumers share the domain's altitude interpolation and preserve unsolved gaps.
   its achievable peak and reports **Cruise target not reached** when a connected
   solved section never reaches default cruise. Dividing a normal climb or descent
   at automatic fixes does not add warnings. An explicit leg target is checked on
-  that leg. Ordinary approach descent does not warn about missing default cruise;
+  that leg in both directions. Missed targets report the closest altitude.
+  Ordinary approach descent does not warn about missing default cruise;
   an explicit approach-leg target still receives the feasibility check.
-- Incompatible crossings and leg minima retain the user's values and name the
-  conflicting interval. Only the interval between incompatible bounds has no
-  fabricated path; feasible sections before and after it keep their calculated
-  altitudes. A leg minimum that contradicts an authored endpoint crossing withholds that
+- Incompatible crossings and leg limits retain the user's values and name the
+  conflicting interval. Static conflicts remain visible without an aircraft.
+  A leg can conflict with its neighbors at both ends. Both fixes are reported.
+  A level hold at a shared fix keeps the incoming and outgoing limits in effect
+  at the same crossing altitude.
+  Performance conflicts show the highest or lowest reachable crossing.
+  Amber dashes trace that limiting climb or descent. These estimates provide
+  no planned altitude, time, fuel, terrain clearance or glide input across
+  the gap. Independent sections retain their calculated altitudes. A leg limit that contradicts an authored endpoint crossing withholds that
   leg. Exact crossings and known operation-airport elevations remain visible
   when the adjoining path is unavailable; a calculated arrival above the field
-  displays its reachable altitude. Each remaining section still
-  needs a known or explicitly bounded starting altitude. Unresolved routing between
+  displays its reachable altitude. After an unknown start, the path resumes
+  at the first known or explicitly bounded starting altitude. The intervening
+  gap still breaks cumulative time and fuel. Unresolved routing between
   known fixes uses an explicitly marked direct estimate. Procedure geometry
   participates in the planning calculation, including missed approaches;
-  published procedure altitude restrictions and
-  vertical angles are not applied. These sections retain their original NavLog
-  diagnostics and the graph identifies its altitudes as planning estimates.
+  published restrictions and vertical angles remain advisory. The planner warns
+  when a calculated crossing conflicts with an unambiguous published altitude
+  in feet on IF, TF, CF, DF, RF or AF legs. Flight levels, conditional or complex
+  restrictions and ambiguous repeated fixes remain unchecked. The procedure
+  note stays visible with the graph collapsed. Always consult the procedure chart.
 - Supported planning altitudes are −1,500 through 18,000 ft MSL. The selected
   climb preset and descent preset supply constant vertical rates and indicated
   speeds. An ISA density estimate at the aircraft's current altitude converts
@@ -185,7 +233,9 @@ samples the resulting curved climbs/descents at intervals no larger than 100 ft
 of height; flight calculations interpolate in the integral coordinate.
 
 The graph shows calculated paths, gray dashed cruise targets and sampled terrain
-maxima. Published airway minima and IFR compliance checks are outside this feature.
+maxima. **TOC** and **TOD** mark the top of climb and top of descent on the solved
+path. A triangular peak shares one marker. Closely spaced markers retain their
+dots when labels would overlap. Published airway minima and IFR compliance checks are outside this feature.
 Terrain does not automatically alter altitude choices.
 
 A cruise target is not a crossing requirement. At 500 ft/min, climbing from
@@ -220,19 +270,29 @@ by the phase's GPH divided by 60. Named climb presets and descent use their own
 fuel overrides, falling back to cruise GPH; a custom climb likewise uses cruise
 GPH unless its saved performance explicitly supplies a flow. Zero is a valid flow.
 Editing a crossing or custom climb speed/rate preserves an existing custom fuel
-override; returning the leg climb to Default removes the custom override together.
+override; returning the leg climb to Cruise removes the custom override together.
 
-The table retains its measured-route-distance contract: time and fuel cover the
-same resolved incoming legs as NM. Estimated connectors and illustrative holds
-are not counted as measured legs. A missing path or aircraft makes that leg's
-time and fuel unknown. Missing fuel flow leaves time available but gallons
-unknown. After a gap or unknown value, cumulative time/fuel stay unknown rather
-than presenting a partial sum as a complete trip. Subsequent known legs can
-still show their individual values. Known distance subtotals retain the **Known**
-heading and existing route-gap diagnostics.
+Each waypoint occurrence identifies its incoming profile segment before any
+hold at the fix. The altitude editor, graph and table share that index.
+Time, fuel and NM count the same measured legs, excluding estimated connectors
+and illustrative holds. A confirmed procedure join adds zero distance. Two
+visits to the same coordinates with unresolved routing between them still
+have a gap. Conflicting heights at a zero-distance join also break the time
+and fuel totals.
 
-An arrival above field elevation counts travel only to the calculated endpoint,
-not additional maneuvering to land. Taxi, reserves and repeated holds are not included.
+A missing path or aircraft makes that leg's time and fuel unknown. Missing
+fuel flow leaves time available but gallons unknown. Once unknown, each
+cumulative value stays unknown. Subsequent known legs can still show their
+individual values. Known distance subtotals retain the **Known** heading and
+existing route-gap diagnostics.
+
+**Overhead** qualifies totals ending above field elevation. **Check arrival**
+flags an unknown automatic field elevation or a climb to field elevation.
+When a route ends with a missed approach, the summary, graph and graph's
+terrain and airspace queries stop at the identified approach endpoint. The
+map and table keep the missed procedure. An onward route retains the entire
+connection and its final destination. No additional landing maneuver, taxi, reserves or
+repeated holds are included.
 The summary immediately after **Fit** is the single route-total display (NM,
 elapsed `h:mm`, US gallons), including on phones; the NavLog header instead shows
 wind availability. Unknown or partial route totals retain their existing rules.
@@ -293,17 +353,26 @@ following fix remains outside the distance-based profile.
 
 The optional `profile` field in the version-2 draft stores default cruise,
 an aircraft performance snapshot, crossing constraints and
-directed leg overrides. Each leg override has optional `altitudeFt`,
-`minimumAltitudeFt` and `climb` fields, with at least one present. `climb` contains a preset `mode` or
+directed leg overrides. New exact entries use `level`, with optional
+`timing` set to `start` or `finish`. Timing follows the destination occurrence
+and refers to its preceding level. A missing timing uses the direction default.
+Existing `at` entries retain their point-only meaning. A crossing floor uses
+`above`, a ceiling uses `below`, and a window uses `between`.
+Only `between` adds a required `maximumAltitudeFt` at or above `altitudeFt`.
+Each leg override has optional `altitudeFt`, `minimumAltitudeFt`, `maximumAltitudeFt`
+and `climb` fields, with at least one present. `climb` contains a preset `mode` or
 `{ mode: 'custom', performance: { iasKt, rateFpm } }`. Old altitude-only overrides
-remain valid. `minimumAltitudeFt` uses the same supported altitude range as
-crossings and cruise targets. The same validated object is
+remain valid. Both leg bounds use the supported altitude range and inverted
+ranges are rejected. The same validated object is
 retained by Route Stash and ordinary draft edits and normalization.
-Legacy route-wide `climbMode` choices are read for compatibility. Once references
-finish resolving, Vy/Vx defaults become explicit overrides on the existing
-directed legs without replacing local choices, and the legacy field is removed.
-A legacy Cruise climb choice needs no leg overrides. Newly added legs use the
-aircraft's cruise-climb data.
+Legacy route-wide `climbMode` choices are read for compatibility. Until all
+references and entries resolve, the editor shows the effective climb and a
+local Cruise choice overrides inherited Vy/Vx. After departure attachment,
+Vy/Vx defaults become explicit overrides on the existing directed legs without
+replacing local choices. Migration removes the legacy field only if the result
+fits the saved profile limits.
+A legacy Cruise climb choice needs no leg overrides. After migration, newly
+added legs use the aircraft's cruise-climb data.
 
 Point keys combine the owning entry ID with the existing feature/coordinate/phase/
 occurrence identity. Leg keys name both endpoints in order. Insertion, reorder,
@@ -408,9 +477,10 @@ the current clock and saved source schedules, not planned route ETAs.
 ## Verification and remaining scope
 
 Domain tests exercise gradients, triangular short-leg profiles, crossing
-inequalities, whole-leg minima, localized conflicts, direct gap estimates and
+windows, whole-leg limits, localized conflicts, direct gap estimates and
 occurrence identity. Deterministic mixed-constraint cases check feasible-path
-continuity, rate limits, endpoint bounds and intent preservation. Subdivision
+continuity, rate limits, endpoint bounds and intent preservation. Adding bounds
+already satisfied by the solution preserves the path, time and fuel. Subdivision
 cases verify that automatic fixes change neither the path, consumption nor
 cruise warnings. The KOAK–ALTAM–MOD–KMPI–CAINS–coordinate–KMMH regression
 uses fixed reference geometry with 500 ft/min climb/descent and an assumed
@@ -424,7 +494,8 @@ terrain maxima/coverage/wrapping. Inspection cases cover selected-distance climb
 vertices and endpoints, negative clearance, independent partial/missing bands,
 unsolved paths, disconnected geometry, bends, holds and longitude wrapping.
 Browser checks exercise compact desktop/touch rows, dialogs, saved settings,
-whole-leg minimum persistence, retained automatic altitudes, solid reachable
+changes across automatic fixes, timing and reset, crossing windows,
+wind-aware cruise comparisons, saved leg settings, retained automatic altitudes, solid reachable
 descents, Time/NM/Gal cells, fuel edits and reload,
 approach profile continuity, mouse/touch/keyboard zoom and pan, route-change view
 reset, mouse hover and touch selection, graph/map correspondence and marker cleanup,

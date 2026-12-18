@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRouteResolver, emptyRoutePlan } from '@zlayer/domain';
+import { createRouteResolver, DEFAULT_ROUTE_PROFILE, emptyRoutePlan } from '@zlayer/domain';
 import type { FeatureCollectionResponse, PreferredRoutesData } from '@zlayer/contracts';
-import { foreFlightRouteUrl, routeExportText } from '../src/layers/routes/export';
+import { foreFlightRouteUrl, routeExportNotes, routeExportText } from '../src/layers/routes/export';
 
 test('ForeFlight handoff automatically converts coordinates and safely encodes the route', () => {
   const text = 'KSFO UNKNOWN 374500N1223000W KSJC';
@@ -14,6 +14,10 @@ test('ForeFlight handoff automatically converts coordinates and safely encodes t
   assert.equal(url.searchParams.get('q'), 'KSFO UNKNOWN 374500N/1223000W KSJC');
   assert.ok(url.href.includes('374500N%2F1223000W'));
   assert.equal(routeExportText(plan), text);
+  const withAltitude = { ...plan, profile: { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: 8500 } };
+  assert.equal(foreFlightRouteUrl(withAltitude), url.href);
+  assert.deepEqual(routeExportNotes(withAltitude, 'foreflight'), ['Route text omits altitude settings.']);
+  assert.deepEqual(routeExportNotes(plan, 'foreflight'), []);
 });
 
 test('target coordinate formats preserve route items and leave the saved route precision unchanged', () => {

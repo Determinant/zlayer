@@ -63,10 +63,15 @@ export function nearbyNamedRoutePoints(coordinate: PointGeometry['coordinates'],
 
 /** Freeze newly resolved typed positions once; future reference updates cannot move them. */
 export function captureRadialPositions(draft: RouteDraft, plan: RoutePlan): RouteDraft {
+  const positions = new Map<string, RadialPosition>();
+  for (const point of plan.waypoints) {
+    if (point.edit && point.radialPosition) positions.set(point.edit.entryId, point.radialPosition);
+  }
+  if (!positions.size) return draft;
   let changed = false;
   const entries = draft.entries.map(entry => {
     if (entry.radialPosition) return entry;
-    const position = plan.waypoints.find(point => point.edit?.entryId === entry.id)?.radialPosition;
+    const position = positions.get(entry.id);
     if (!position) return entry;
     changed = true;
     return { ...entry, radialPosition: position };

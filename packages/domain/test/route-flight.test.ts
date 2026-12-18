@@ -91,6 +91,10 @@ test('winds changing within one leg integrate harmonic GS, time-weighted heading
 
 test('altitude shear converges to the independently integrated climb reach', async () => {
   const plan = route();
+  for (const point of [plan.waypoints[0]!, plan.waypoints.at(-1)!]) {
+    point.layer = 'airports';
+    point.feature.properties.elevationFt = 0;
+  }
   const shear = await calculateWindFlight(plan, 0, async points => points.map(p => ({ eastKt: p.altitudeFt / 500, northKt: 0 })), new AbortController().signal);
   const distance = plan.legs[0]!.distanceNm;
   const altitude = reachedAltitude(distance, 0, 11500, 80, 500, height => ({ tail: height / 500, cross: 0 }));
@@ -149,6 +153,55 @@ test('wind-induced crossing conflicts stay explicit instead of oscillating back 
   assert.equal(result.legs[0]!.minutes, null);
   assert.match(result.profile.legs[0]!.issue!, /constraints exceed/);
   assert.ok(result.profile.legs[1]!.path.length > 0, 'a separately feasible section retains automatic planning');
+  const calm = calculateFlightProfile(plan).legs[1]!;
+  assert.deepEqual(result.profile.legs[1]!.path, calm.path);
+  assert.equal(result.legs[1]!.windCoverage, 0);
+  assert.equal(result.legs[1]!.tailwindKt, null);
+  near(result.legs[1]!.minutes!, profileLegConsumption(calm, plan.profile!).minutes!);
+});
+
+test('a downstream failure still converges the time-dependent winds, fuel and GS before it', async () => {
+  const prefix = '000000N0000000E 000000N0020000E';
+  const fly = (plan: RoutePlan) => calculateWindFlight(plan, 0, async points => points.map(p =>
+    p.coordinate[0] > 2 ? { eastKt: 0, northKt: 150 } : { eastKt: 10 + .5 * p.time / 60_000, northKt: 0 }),
+  new AbortController().signal);
+  const expected = await fly(route(prefix, true));
+  for (const suffix of [' 000000N0030000E', ' 000000N0030000E 000000N0040000E']) {
+    const result = await fly(route(prefix + suffix, true));
+    assert.deepEqual(result.legs[0], expected.legs[0]);
+    assert.equal(result.legs[1]!.blocked, true);
+    if (result.legs[2]) assert.equal(result.legs[2].windCoverage, 0);
+  }
+});
+
+test('a blocked track cannot supply a forecast ETA to the following leg', async () => {
+  const plan = route('000000N0000000E 000000N0010000E 010000N0010000E', true);
+  const result = await solve(plan, { eastKt: -125, northKt: 0 });
+  assert.ok(result.legs[0]!.blocked);
+  assert.equal(result.legs[1]!.blocked, false);
+  assert.equal(result.legs[1]!.windCoverage, 0);
+  near(result.legs[1]!.groundspeedKt!, aircraft.cruiseTasKt);
+});
+
+test('a wind conflict across an automatic fix retains both failed legs and clears only later winds', async () => {
+  const plan = route('000000N0000000E 000000N0000230E 000000N0000500E 000000N0010000E');
+  plan.profile = { ...plan.profile!, crossings: [...plan.profile!.crossings,
+    { point: profilePointKey(plan.waypoints[2]!), relation: 'at', altitudeFt: 1500 }] };
+  const calm = calculateFlightProfile(plan);
+  assert.ok(calm.legs.every(leg => leg.path.length));
+  const flight = await solve(plan, { eastKt: 30, northKt: 0 });
+  assert.deepEqual(flight.legs.map(leg => leg.minutes === null), [true, true, false]);
+  assert.deepEqual(flight.profile.legs[2]!.path, calm.legs[2]!.path);
+  assert.equal(flight.legs[2]!.windCoverage, 0);
+});
+
+test('static conflicts never get an estimated wind path, even between exact crossings', async () => {
+  const plan = route();
+  plan.profile = { ...plan.profile!, legs: [{
+    from: profilePointKey(plan.waypoints[0]!), to: profilePointKey(plan.waypoints[1]!), minimumAltitudeFt: 3000 }] };
+  const result = await calculateWindFlight(plan, 0, async () => assert.fail('no forecast ETA'), new AbortController().signal);
+  assert.equal(result.profile.legs[0]!.path.length, 0);
+  assert.match(result.profile.legs[0]!.issue!, /leg minimum/);
 });
 
 test('forecast wind can resolve a still-air climb or descent conflict without publishing the sampling seed', async () => {
@@ -188,9 +241,26 @@ test('forecast wind can resolve a still-air climb or descent conflict without pu
         assert.equal(leg.path.length, 0);
         assert.equal(result.legs[0]!.minutes, null);
         assert.match(leg.issue!, /constraints exceed/);
+        assert.equal(result.legs[1]!.windCoverage, 0, 'sampling estimates cannot supply a forecast ETA');
       }
     }
     assert.deepEqual(initial, before, 'the published baseline remains untouched');
+  }
+});
+
+test('wind-adjusted timing spans automatic fixes without moving the climb preset or adding a level change', async () => {
+  const plan = route('000000N0000000E 000000N0001000E 000000N0010000E 000000N0020000E', true);
+  const [a, b, c] = plan.waypoints.map(profilePointKey) as [string, string, string];
+  for (const timing of ['start', 'finish'] as const) {
+    plan.profile = { ...plan.profile!, crossings: [
+      { point: a, relation: 'level', altitudeFt: 2500 }, { point: c, relation: 'level', altitudeFt: 8500, timing }],
+      legs: [{ from: b, to: c, climb: { mode: 'custom', performance: { iasKt: 95, rateFpm: 450 } } }] };
+    const flight = await solve(plan, { eastKt: 20, northKt: 0 });
+    const altitude = reachedAltitude(plan.legs[0]!.distanceNm, 2500, 8500, 80, 500, () => ({ tail: 20, cross: 0 }));
+    near(flight.profile.points[1]!.altitudeFt!, timing === 'start' ? altitude : 2500, 1);
+    assert.deepEqual(flight.profile.points.slice(2).map(p => p.altitudeFt), [8500, 8500]);
+    assert.deepEqual(flight.profile.legs.map(leg => leg.climb.mode), ['cruise', 'custom', 'cruise']);
+    assert.ok(flight.legs.every(l => l.windCoverage === 1 && l.minutes! > 0));
   }
 });
 
@@ -203,4 +273,58 @@ test('a sampling estimate cannot invent an unknown airport departure altitude or
   assert.equal(result.profile.legs[0]!.path.length, 0);
   assert.equal(result.legs[0]!.minutes, null);
   assert.match(result.profile.legs[0]!.issue!, /Set a crossing altitude/);
+});
+
+test('a known crossing restarts altitude planning after an unknown departure without inventing an ETA', async () => {
+  const plan = route();
+  plan.waypoints[0]!.layer = 'airports';
+  plan.profile = { ...plan.profile!, crossings: [
+    { point: profilePointKey(plan.waypoints[2]!), relation: 'at', altitudeFt: 3000 }, plan.profile!.crossings[1]!] };
+  const flight = await calculateWindFlight(plan, 0, async () => assert.fail('time to the restart is unknown'), new AbortController().signal);
+  assert.deepEqual(flight.profile.legs.map(leg => !!leg.path.length), [false, false, true]);
+  assert.deepEqual(flight.profile.points.map(p => p.altitudeFt), [undefined, undefined, 3000, 0]);
+  assert.equal(flight.legs[2]!.windCoverage, 0);
+  assert.ok(flight.legs[2]!.minutes! > 0);
+});
+
+test('relaxing a final crossing retains wind-assisted feasibility for climbs and descents', async () => {
+  for (const [start, end, relation] of [[0, 2000, 'above'], [2000, 0, 'below']] as const) {
+    const plan = route('000000N0000000E 000000N0000500E');
+    plan.profile = { ...plan.profile!, cruiseAltitudeFt: end, crossings: [
+      { point: profilePointKey(plan.waypoints[0]!), altitudeFt: start, relation: 'at' },
+      { point: profilePointKey(plan.waypoints[1]!), altitudeFt: end, relation }] };
+    assert.equal(calculateFlightProfile(plan).legs[0]!.path.length, 0);
+    const result = await solve(plan, { eastKt: -30, northKt: 0 });
+    assert.equal(result.profile.points.at(-1)!.altitudeFt, end);
+    assert.equal(result.legs[0]!.windCoverage, 1);
+    assert.ok(result.legs[0]!.minutes! > 0);
+  }
+});
+
+test('a descent into a window samples the limiting upper edge without descending below it', async () => {
+  const plan = route('000000N0000000E 000000N0000500E');
+  plan.profile = { ...plan.profile!, cruiseAltitudeFt: 0, crossings: [
+    { point: profilePointKey(plan.waypoints[0]!), altitudeFt: 2000, relation: 'at' },
+    { point: profilePointKey(plan.waypoints[1]!), altitudeFt: -1000, maximumAltitudeFt: 0, relation: 'between' }] };
+  assert.equal(calculateFlightProfile(plan).legs[0]!.path.length, 0);
+  const result = await calculateWindFlight(plan, 0, async points => {
+    assert.ok(points.every(p => p.altitudeFt >= 0 && p.altitudeFt <= 2000));
+    return points.map(() => ({ eastKt: -30, northKt: 0 }));
+  }, new AbortController().signal);
+  assert.equal(result.profile.points.at(-1)!.altitudeFt, 0);
+  assert.equal(result.legs[0]!.windCoverage, 1);
+});
+
+test('permissive departure and arrival limits preserve the wind solution and field anchors', async () => {
+  const plan = route('000000N0000000E 000000N0010000E', true);
+  for (const point of plan.waypoints) {
+    point.layer = 'airports';
+    point.feature.properties.elevationFt = 100;
+  }
+  const wind = { eastKt: -20, northKt: 10 };
+  const original = await solve(plan, wind);
+  plan.profile = { ...plan.profile!, crossings: plan.waypoints.map(p => ({
+    point: profilePointKey(p), relation: 'below', altitudeFt: 15000,
+  })) };
+  assert.deepEqual(await solve(plan, wind), original);
 });

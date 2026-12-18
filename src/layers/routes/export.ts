@@ -63,6 +63,7 @@ export function routeExportNotes(plan: RoutePlan, format: RouteExportFormat): st
   if (plan.entries.some(entry => parseRadialDefinition(entry.text) && !plan.waypoints.some(point => point.edit?.entryId === entry.id))) {
     notes.push('Unresolved radial positions are retained as entered; verify them before using this export.');
   }
+  if (plan.profile) notes.push('Route text omits altitude settings.');
   return [...new Set(notes)];
 }
 

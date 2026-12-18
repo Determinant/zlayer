@@ -8,7 +8,9 @@ even if removal of a map layer or image throws.
 
 Open the left-side **GPS** tab to toggle **GPS aircraft** and allow device location.
 The compact core switch matches Terrain and AWC Weather, without a separate On/Off
-label, and stays available when GPS is off. GPS starts enabled when
+label, and stays available when GPS is off. On maps up to 300 px tall, the switch
+and **Center aircraft** or **Retry GPS** share a row above the status text so
+both controls fit below the NavLog handle. GPS starts enabled when
 there is no saved preference; an explicit Off choice persists. Enabling the layer
 centers the map on the first fresh fix with accuracy of 100 meters or better. In north-up, reloading with GPS already enabled
 preserves the saved camera through that first fix. Later north-up updates preserve

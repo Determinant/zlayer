@@ -1,4 +1,4 @@
-import { calculateFlightProfile, DEFAULT_ROUTE_PROFILE, distanceNm, profileLegConsumption, routeFlightSequence,
+import { calculateFlightProfile, DEFAULT_ROUTE_PROFILE, stillAirLegs, trueTrack,
   type FlightProfile, type FlightLegPerformance, type ProfileConsumption, type RouteLeg, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
 import { magneticBearing, magneticField, type MagneticModel } from '../../core/geo/magnetic-model';
 
@@ -18,59 +18,60 @@ export type NavLogRow = {
 
 /** Use connected legs, keyed by occurrence: identifiers can repeat within one route. */
 export function navLogRows(plan: RoutePlan, model: MagneticModel | null, time = Date.now(), profile: FlightProfile = calculateFlightProfile(plan), performance: readonly FlightLegPerformance[] = []) {
-  const incoming = new Map<RouteWaypoint, RouteLeg[]>();
-  for (const leg of plan.legs) {
-    const legs = incoming.get(leg.to) ?? [];
-    legs.push(leg);
-    incoming.set(leg.to, legs);
-  }
-  const points = routeFlightSequence(plan);
+  const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
+  const metrics = performance.length ? performance : stillAirLegs(profile, intent);
+  const unknown = { minutes: null, gallons: null };
   let totalNm = 0, previousSection = '';
   let totalConsumption: ProfileConsumption = { minutes: 0, gallons: 0 };
-  const paths = new Map<RouteWaypoint, Map<RouteWaypoint, { index: number; consumption: ProfileConsumption }>>();
-  profile.legs.forEach((leg, index) => {
-    if (leg.hold || leg.estimated) return;
-    let from = paths.get(leg.to);
-    if (!from) { from = new Map(); paths.set(leg.to, from); }
-    from.set(leg.from, { index, consumption: performance[index] ?? profileLegConsumption(leg, plan.profile ?? DEFAULT_ROUTE_PROFILE) });
-  });
   const sum = (a: ProfileConsumption, b: ProfileConsumption): ProfileConsumption => ({
     minutes: a.minutes === null || b.minutes === null ? null : a.minutes + b.minutes,
     gallons: a.gallons === null || b.gallons === null ? null : a.gallons + b.gallons,
   });
-  const rows: NavLogRow[] = points.map((waypoint, index) => {
-    const legs = incoming.get(waypoint) ?? [];
-    const previous = points[index - 1];
+  const rows: NavLogRow[] = profile.points.map(({ point: waypoint, incomingIndex: i }, index) => {
+    const path = i === undefined ? undefined : profile.legs[i];
+    const leg = path?.routeLegIndex === undefined ? undefined : plan.legs[path.routeLegIndex];
+    const flight = leg && i !== undefined ? metrics[i] : undefined;
+    const previous = profile.points[index - 1]?.point;
     const approach = plan.entries[waypoint.source.tokenIndex]?.approach;
     const firstApproachPoint = waypoint.approachPhase === 'approach' &&
       (!previous?.approachPhase || previous.source.entryId !== waypoint.source.entryId);
     const vectors = firstApproachPoint && approach?.entry?.transitionId === 'vectors';
-    const coincident = previous?.ident === waypoint.ident &&
-      distanceNm(previous.feature.geometry.coordinates, waypoint.feature.geometry.coordinates) < .01;
     const gap = vectors ? 'Vectors to final · distance unknown'
-      : previous && !legs.length && !coincident ? 'Unmeasured segment' : '';
+      : path?.estimated ? 'Unmeasured segment' : '';
     const sectionLabel = waypoint.owners.map(owner => owner.kind === 'approach'
       ? `${owner.source.token} · ${owner.ident}` : owner.ident).join(' · ');
     const sectionKey = `${waypoint.source.entryId}:${sectionLabel}:${waypoint.approachPhase ?? ''}`;
     const section = sectionLabel && sectionKey !== previousSection
       ? `${waypoint.approachPhase === 'missed' ? 'Missed approach · ' : ''}${sectionLabel}` : '';
     previousSection = sectionKey;
-    const distance = legs.length ? legs.reduce((sum, leg) => sum + leg.distanceNm, 0) : null;
-    const legConsumption = legs.length ? legs.reduce((total, leg) => {
-      return sum(total, paths.get(leg.to)?.get(leg.from)?.consumption ?? { minutes: null, gallons: null });
-    }, { minutes: 0, gallons: 0 } as ProfileConsumption) : { minutes: null, gallons: null };
-    if (index && !coincident || legs.length) totalConsumption = sum(totalConsumption, legConsumption);
+    const distance = leg?.distanceNm ?? null;
+    const legConsumption = flight ?? unknown;
+    // Even a zero-distance join breaks the trip if its two crossings conflict.
+    if (gap || path && !path.path.length) totalConsumption = unknown;
+    else if (leg) totalConsumption = sum(totalConsumption, legConsumption);
     totalNm += distance ?? 0;
-    const path = legs.length === 1 ? paths.get(legs[0]!.to)?.get(legs[0]!.from) : undefined;
-    const flight = path && performance[path.index];
-    const { course, heading } = legs.length === 1 ? legNavigation(legs[0]!, flight, model, time)
-      : { course: legs.length > 1 ? 'Varies' : '—', heading: legs.length > 1 ? 'Varies' : '—' };
+    const { course, heading } = leg ? legNavigation(leg, flight, model, time) : { course: '—', heading: '—' };
     return { waypoint, section, gap, course, heading, ...(flight ? { performance: flight } : {}),
-      groundspeedKt: flight ? flight.groundspeedKt : distance !== null && legConsumption.minutes ? distance * 60 / legConsumption.minutes : null,
+      groundspeedKt: flight?.groundspeedKt ?? null,
       distanceNm: distance, totalNm, legConsumption, totalConsumption };
   });
-  return { rows, incomplete: plan.issues.length > 0 || plan.procedures.length > 0 ||
+  // The log continues through the missed approach. Only a trailing missed
+  // segment has a different endpoint for the bar's trip totals.
+  const last = rows.at(-1);
+  const landingIndex = last?.waypoint.approachPhase === 'missed' ? rows.findIndex(row =>
+    row.waypoint.approachLandingEnd && row.waypoint.source.entryId === last.waypoint.source.entryId) : -1;
+  const destinationIndex = landingIndex >= 0 ? landingIndex : rows.length - 1;
+  const destination = rows[destinationIndex];
+  const arrivalLeg = profile.points[destinationIndex]?.incomingIndex;
+  const arrival = arrivalLeg === undefined ? undefined : profile.legs[arrivalLeg]?.arrivalStatus;
+  return { rows, destination, arrival, landingIndex, incomplete: plan.issues.length > 0 || plan.procedures.length > 0 ||
     !!plan.approachDepictions?.length || rows.some(row => row.gap !== '') };
+}
+
+export function elapsedTime(value: number | null) {
+  if (value === null) return '—';
+  const minutes = Math.round(value);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
 function legNavigation(leg: RouteLeg, flight: FlightLegPerformance | undefined, model: MagneticModel | null, time: number) {
@@ -78,13 +79,10 @@ function legNavigation(leg: RouteLeg, flight: FlightLegPerformance | undefined, 
   // A curved/composite path has no single course. Its distance still comes from the full geometry.
   if (leg.geometry && leg.geometry.length > 2) return { course: 'Varies', heading: flight?.blocked ? '—' : 'Varies' };
   const [start, end] = leg.geometry ?? [leg.from.feature.geometry.coordinates, leg.to.feature.geometry.coordinates];
-  if (!start || !end) return unavailable;
-  const rad = Math.PI / 180, delta = (end[0] - start[0]) * rad;
-  const a = start[1] * rad, b = end[1] * rad;
-  const x = Math.sin(delta) * Math.cos(b);
-  const y = Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(delta);
-  if (Math.hypot(x, y) < 1e-10 || Math.abs(start[1]) === 90) return unavailable;
-  const bearing = Math.atan2(x, y) / rad, course = formatCourse(bearing, 'T');
+  if (!start || !end || Math.abs(start[1]) === 90) return unavailable;
+  const bearing = trueTrack(start, end);
+  if (!Number.isFinite(bearing)) return unavailable;
+  const course = formatCourse(bearing, 'T');
   // Wind changes heading, never the geometric true course. Convert only heading
   // to magnetic, once; missing magnetic data keeps an explicitly true heading.
   const heading = flight ? flight.headingTrue : bearing;

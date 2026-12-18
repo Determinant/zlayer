@@ -1,5 +1,5 @@
 import { pluginStorage } from './storage';
-import { useId, useLayoutEffect, useMemo, useState } from 'react';
+import { useId, useLayoutEffect, useState } from 'react';
 import { PersistentDetails } from '../../core/ui/persistent-details';
 
 import { routeEntryPins, type FlightProfile, type RouteApproach, type RouteTerminal, type RouteEntry, type RoutePlan } from '@zlayer/domain';
@@ -20,7 +20,9 @@ import type { TerrainApi } from '../terrain/public';
 import type { WeatherAwcApi } from '../weather-awc/public';
 import type { NotamsApi } from '../notams/public';
 import { useRouteFlight, type RouteFlightState } from './use-route-flight';
-import { navLogRows } from './navlog-rows';
+import { elapsedTime } from './navlog-rows';
+import { useMagneticModel } from '../../core/geo/use-magnetic-model';
+import { fetchMagneticModel } from '../../workspace/catalog/catalog';
 import type { ProfileFocus } from './profile-inspection';
 
 type RouteBarProps = {
@@ -82,10 +84,11 @@ export function RouteBar({
   onProfileFocus,
   onFlightProfile,
 }: RouteBarProps) {
-  const flight = useRouteFlight(plan, weather);
+  const [navlogOpen, setNavlogOpen] = useState(false);
+  const model = useMagneticModel(catalog.revision, navlogOpen, fetchMagneticModel);
+  const flight = useRouteFlight(plan, weather, { model: navlogOpen ? model : null, partial: status !== 'ready' });
   useLayoutEffect(() => { onFlightProfile?.(flight.profile); }, [flight.profile, onFlightProfile]);
   useLayoutEffect(() => () => onFlightProfile?.(undefined), [onFlightProfile]);
-  const [navlogOpen, setNavlogOpen] = useState(false);
   const navlogId = useId();
   const toggleNavlog = () => setNavlogOpen(open => !open);
   return (
@@ -134,13 +137,13 @@ export function RouteBar({
             <span>Fit</span>
           </button>
           <div className="route-overview">
-            <RouteTotals plan={plan} flight={flight} />
+            <RouteTotals flight={flight} />
             <RouteSummary plan={plan} status={status} />
           </div>
         </>}
       />
       <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
-        plan={plan} status={status} revision={catalog.revision} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} onProfileFocus={onProfileFocus} />
+        plan={plan} status={status} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} weather={weather} onProfileFocus={onProfileFocus} />
     </section>
   );
 }
@@ -180,15 +183,16 @@ function RouteSummary({ plan, status }: Pick<RouteBarProps, 'plan' | 'status'>) 
   return null;
 }
 
-function RouteTotals({ plan, flight }: { plan: RoutePlan; flight: RouteFlightState }) {
-  const { rows, incomplete } = useMemo(() => navLogRows(plan, null, flight.departureTime, flight.profile, flight.legs), [plan, flight.departureTime, flight.profile, flight.legs]);
-  if (rows.length < 2) return null;
-  const total = rows.at(-1)!.totalConsumption;
-  const minutes = total.minutes === null ? null : Math.round(total.minutes);
-  const time = minutes === null ? '—' : `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+function RouteTotals({ flight }: { flight: RouteFlightState }) {
+  const { rows, destination, arrival, incomplete } = flight.log;
+  if (rows.length < 2 || !destination) return null;
+  const total = destination.totalConsumption;
+  const endpoint = [destination !== rows.at(-1) && `To ${destination.waypoint.ident}`,
+    arrival === 'overhead' ? 'Overhead' : arrival && 'Check arrival'].filter(Boolean).join(' · ');
   return <div id="route-totals" className="route-totals" role="status" aria-label="Route totals" title={`${flight.windStatus}${incomplete ? ' · known legs only' : ''}`}>
-    <span><strong>{plan.distanceNm.toFixed(1)}</strong> NM{incomplete ? '*' : ''}</span>
-    <span><strong>{time}</strong> <small>h:mm</small></span>
+    <span>{endpoint && <span className={arrival ? 'navlog-warning' : ''} style={{ display: 'block' }}>{endpoint}</span>}
+      <strong>{destination.totalNm.toFixed(1)}</strong> NM{incomplete ? '*' : ''}</span>
+    <span><strong>{elapsedTime(total.minutes)}</strong> <small>h:mm</small></span>
     <span><strong>{total.gallons === null ? '—' : total.gallons.toFixed(1)}</strong> G</span>
   </div>;
 }

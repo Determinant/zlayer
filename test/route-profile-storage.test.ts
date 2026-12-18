@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRouteResolver, DEFAULT_ROUTE_PROFILE, MAX_FUEL_FLOW_GPH, profilePointKey, routeDraftFromText, type AircraftPerformance, type RouteDraft } from '@zlayer/domain';
+import { calculateFlightProfile, createRouteResolver, DEFAULT_ROUTE_PROFILE, MAX_FUEL_FLOW_GPH, profilePointKey, routeDraftFromText, type AircraftPerformance, type RouteDraft } from '@zlayer/domain';
+import { altitudeRows, crossingFields, crossingFromFields, editAltitudes } from '../src/layers/routes/altitude-edit';
 import { appendRouteText, moveRouteEntry, replaceRouteText } from '../src/layers/routes/draft';
 import { parseRouteDraft } from '../src/layers/routes/draft-storage';
 import { changeRouteStash, readRouteStash, savedRoute, editSavedDraft } from '../src/layers/routes/stash';
@@ -26,6 +27,37 @@ test('route edits, parsing, resolution and stash retain the aircraft snapshot an
   assert.deepEqual(readRouteStash(saved)[0]!.draft.profile, draft.profile);
   assert.equal(parseRouteDraft({ ...draft, profile: { ...draft.profile, cruiseAltitudeFt: '5500' } }), undefined);
 });
+test('Min/Max and timing round-trip, keeping independent saved leg settings until reset', () => {
+  const draft = routeDraftFromText('000000N0000000E 000000N0010000E 000000N0020000E');
+  const plan = createRouteResolver([])(draft);
+  const [from, to] = plan.waypoints.map(profilePointKey) as [string, string];
+  const intent = { ...DEFAULT_ROUTE_PROFILE, aircraft, legs: [{ from, to, altitudeFt: 6000, minimumAltitudeFt: 3000 }] };
+  const row = altitudeRows(calculateFlightProfile(plan, intent), intent).get(plan.waypoints[1]!)!;
+  for (const [min, max] of [['', ''], ['0', ''], ['', '7000'], ['4500', '6500'], ['5000', '5000']] as const) {
+    const entry = crossingFromFields(min, max, 'finish');
+    const edited = editAltitudes(intent, row, entry, { mode: 'vy' });
+    assert.deepEqual(crossingFields(edited.crossings[0]), { min, max });
+    assert.equal(edited.crossings[0]?.timing, min && min === max ? 'finish' : undefined);
+    assert.deepEqual(edited.legs, [{ ...intent.legs[0], climb: { mode: 'vy' } }]);
+    const restored = parseRouteDraft(JSON.parse(JSON.stringify({ ...draft, profile: edited })))!.profile!;
+    assert.deepEqual(restored, edited);
+    const saved = altitudeRows(calculateFlightProfile(plan, restored), restored).get(plan.waypoints[1]!)!;
+    assert.deepEqual(editAltitudes(restored, saved, undefined, undefined, true), { ...DEFAULT_ROUTE_PROFILE, aircraft });
+  }
+});
+
+test('while migration waits, crossing edits preserve inherited climbs and choosing Cruise overrides Vy', () => {
+  const plan = createRouteResolver([])('000000N0000000E 000000N0010000E UNKNOWN');
+  const intent = { ...DEFAULT_ROUTE_PROFILE, climbMode: 'vy' as const };
+  const row = altitudeRows(calculateFlightProfile(plan, intent), intent).get(plan.waypoints[1]!)!;
+  assert.equal(row.leg?.climb.mode, 'vy');
+  const edit = crossingFromFields('7000', '7000');
+  assert.deepEqual(editAltitudes(intent, row, edit, row.override?.climb).legs, []);
+  const cruise = editAltitudes(intent, row, edit, { mode: 'cruise' });
+  assert.equal(calculateFlightProfile(plan, cruise).legs[0]!.climb.mode, 'cruise');
+  assert.deepEqual(editAltitudes(DEFAULT_ROUTE_PROFILE, row, edit, { mode: 'cruise' }).legs, []);
+});
+
 test('aircraft library checks stale writes, preserves unrelated entries and rejects unreadable data', () => {
   const saved = storage();
   changeAircraft(aircraft, undefined, saved);

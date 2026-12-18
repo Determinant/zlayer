@@ -42,6 +42,21 @@ function assertContinuous(plan: RoutePlan) {
   return profile;
 }
 
+test('a level hold cannot separate incompatible limits at the same fix', () => {
+  const plan = route('transition:ARCHI'), profile = calculateFlightProfile(plan, intent);
+  const index = profile.legs.findIndex(leg => leg.hold);
+  const inbound = profile.legs[index - 1]!, outbound = profile.legs[index + 1]!;
+  const fix = profilePointKey(inbound.to);
+  const legs = [{ from: profilePointKey(inbound.from), to: fix, maximumAltitudeFt: 3000 },
+    { from: fix, to: profilePointKey(outbound.to), minimumAltitudeFt: 7000 }];
+  for (const settings of [DEFAULT_ROUTE_PROFILE, intent]) {
+    const result = calculateFlightProfile(plan, { ...settings, legs });
+    assert.match(result.issues.join(), /VIKYU: incoming and outgoing leg limits do not overlap/);
+    assert.ok(result.legs.slice(index - 1, index + 2).every(leg => !leg.path.length && !leg.performanceGap));
+    if (settings.aircraft) assert.ok(result.legs[index - 2]!.path.length);
+  }
+});
+
 for (const entry of ['transition:ARCHI', 'vectors']) test(`profile follows the selected ${entry} approach and one level hold circuit`, async () => {
   const plan = route(entry), original = structuredClone(plan);
   const profile = assertContinuous(plan);
@@ -67,6 +82,16 @@ for (const entry of ['transition:ARCHI', 'vectors']) test(`profile follows the s
     assert.equal(leg.windCoverage, 1, `forecast ETA remains available through the hold and estimated connections: leg ${i}`);
     assert.ok(Math.abs(leg.minutes! - profileLegConsumption(profile.legs[i]!, intent).minutes!) < 1e-7);
   }
+});
+
+test('trip totals stop before a trailing missed approach and keep an onward route intact', () => {
+  const plan = { ...route('transition:ARCHI', '370000N1220000W KSFO'), profile: intent };
+  const { rows, destination } = navLogRows(plan, null);
+  assert.equal(destination?.waypoint.ident, 'RW28R');
+  assert.ok(destination!.totalNm < rows.at(-1)!.totalNm);
+  assert.ok(destination!.totalConsumption.minutes! > 0);
+  const onward = navLogRows(route('transition:ARCHI'), null);
+  assert.equal(onward.destination, onward.rows.at(-1));
 });
 
 test('unresolved enroute entries use explicit direct estimates after a procedure', () => {
@@ -132,7 +157,7 @@ test('ordinary approach descent does not warn about missing cruise, while an aut
   const final = plan.legs.find(leg => leg.to.ident === 'RW28R')!;
   const changed = calculateFlightProfile(plan, { ...settings, legs: [{ from: profilePointKey(final.from),
     to: profilePointKey(final.to), altitudeFt: 6500 }] });
-  assert.ok(changed.issues.includes('Cruise target not reached'));
+  assert.ok(changed.issues.some(issue => issue.includes('Cruise target not reached') && issue.includes('6,500 ft')));
 });
 
 test('SID and STAR profile geometry preserves shared airway endpoints and unknown departure elevation', () => {
@@ -157,6 +182,8 @@ test('SID and STAR profile geometry preserves shared airway endpoints and unknow
   const profile = assertContinuous(plan);
   assert.equal(profile.points[0]!.altitudeFt, 62);
   assert.equal(profile.points.at(-1)!.altitudeFt, 56);
+  assert.ok(profile.issues.some(issue => issue.includes('TECKY: planned 5,500 ft conflicts with published ≥ 13,000 ft')));
+  assert.ok(!profile.issues.some(issue => issue.includes('FL300')), 'flight levels are not MSL bounds');
   for (const ident of ['VLREE', 'ELLBC']) {
     const point = plan.waypoints.find(p => p.ident === ident)!;
     assert.equal(profile.points.filter(p => p.point === point).length, 1);

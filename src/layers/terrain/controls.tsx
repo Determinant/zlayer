@@ -204,7 +204,7 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
           <span key={label}><i style={{ background: color }} /><span>{label}</span></span>)}
         <span className="terrain-clearance-unshaded"><i /><span>2k+</span></span>
       </div>
-      <small>Selected altitude − terrain · 2k+ unshaded</small>
+      <small>{routeCruise ? 'Cruise target' : 'Selected altitude'} − terrain · 2k+ unshaded</small>
     </div>
     {enabled && coverage === 'route' && status.state !== 'idle' && status.state !== 'zoom' &&
       <div className="terrain-corridor-key">

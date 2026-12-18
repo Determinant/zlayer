@@ -62,8 +62,9 @@ affect the available viewport.
   editor, and resizing preserves an in-progress edit.
 - Feature cards keep the identifier, append action and close control outside one
   scrollable body. Metadata, tabs and details remain reachable even in short windows.
-  Short detail panels reserve space below the NavLog handle's full touch target,
-  keeping their header actions reachable in landscape and reduced-height windows.
+  Short detail panels start at the bottom of the NavLog handle's full touch
+  target. On maps up to 300 px tall, tabbed navigation cards omit the feature
+  type above the tabs to leave room for the scrollable content.
   An unstowed feature-details card marks its map point with an open-center crosshair;
   every selected entity's identifier stays visible beside it. Stowing or closing the card
   removes this focus marker. See [Navigation](../../src/layers/navigation/README.md#interaction-efficiency).
@@ -466,8 +467,9 @@ Compact weather reports, including TAF formatting, stay plugin-owned; their
 ordinary controls still use core's styles and compact variants.
 Core's panel/tab/surface primitives continue to own their existing lifecycles.
 Selected edge handles paint above both panel bodies so overlapping left/right panels remain
-operable on narrow maps. Focusing a panel raises its body above the opposite edge;
-both selections and their mounted content stay intact. Stowed tabs stay below open
+operable on narrow maps. Focusing a panel raises its body above the opposite edge
+and preserves both selections and their mounted content. When a panel stows,
+deferred focus restoration respects any newer focus choice. Stowed tabs stay below open
 bodies so short-map inset tabs cannot cover their controls. Core drives the body and
 handle with the same measured offset and reveal fraction.
 `ToolPanel` render children receive `(visible, panel)`, including the owning edge

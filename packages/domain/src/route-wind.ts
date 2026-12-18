@@ -24,5 +24,8 @@ export function windTriangle(track: number, tasKt: number, wind: WindVector): Wi
 
 export function trueTrack(from: PointGeometry['coordinates'], to: PointGeometry['coordinates']): number {
   const rad = Math.PI / 180, delta = (to[0] - from[0]) * rad, a = from[1] * rad, b = to[1] * rad;
-  return (Math.atan2(Math.sin(delta) * Math.cos(b), Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(delta)) / rad + 360) % 360;
+  const east = Math.sin(delta) * Math.cos(b);
+  const north = Math.cos(a) * Math.sin(b) - Math.sin(a) * Math.cos(b) * Math.cos(delta);
+  // Coincident and antipodal points have no unique initial track.
+  return Math.hypot(east, north) < 1e-13 ? NaN : (Math.atan2(east, north) / rad + 360) % 360;
 }

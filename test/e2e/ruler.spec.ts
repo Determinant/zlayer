@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Locator } from '@playwright/test';
+import { expect, test, type Page, type Locator } from './route-test';
 import type { RulerLayer } from '../../src/layers/ruler/layer';
 import { entryIds } from './route-editor-helpers';
 

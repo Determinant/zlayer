@@ -70,9 +70,10 @@ test('AHRS remembers mount preference while requiring a new calibration', async 
   await expect(page.getByRole('button', { name: 'Calibrate', exact: true })).toBeEnabled();
 });
 
-test('terrain remembers the last clearance altitude while elevation coloring is selected', async ({ page }) => {
+test('terrain remembers the last viewport clearance altitude while elevation coloring is selected', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Show terrain toolbox', exact: true }).click();
+  await page.getByRole('button', { name: 'Viewport', exact: true }).click();
   await page.getByRole('tab', { name: 'Clearance', exact: true }).click();
   const altitude = page.getByRole('spinbutton', { name: 'Selected altitude', exact: true });
   await altitude.fill('6500');

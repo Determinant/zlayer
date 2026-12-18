@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './route-test';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import catalog from '../fixtures/route-approaches.json' with { type: 'json' };
 import { refinementTerminal, refinementPublishedCatalog } from '../fixtures/route-approach-refinement';

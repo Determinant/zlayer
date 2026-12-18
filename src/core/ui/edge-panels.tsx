@@ -193,10 +193,16 @@ export function useEdgePanel(name: string, options: {
     };
     return !next && options.beforeStow?.(null, proceed) === false ? false : proceed();
   }, [name]);
-  const returnFocus = () => requestAnimationFrame(() => {
-    const target = handle.current ?? opener.current;
-    if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
-  });
+  const returnFocus = () => {
+    const previous = document.activeElement;
+    requestAnimationFrame(() => {
+      // Stowing can blur a field to the body. Respect any newer focus choice.
+      const current = document.activeElement;
+      if (current !== previous && current !== document.body) return;
+      const target = handle.current ?? opener.current;
+      if (target?.isConnected && !target.closest('[inert]')) target.focus({ preventScroll: true });
+    });
+  };
   const stow = () => setOpen(false, () => {
     // Let a field's Escape handler discard its draft before blur commits it.
     returnFocus();

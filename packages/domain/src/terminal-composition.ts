@@ -2,7 +2,7 @@ import type { ApproachFix, ApproachLeg, TerminalProceduresData } from '@zlayer/c
 import type { ApproachPreview } from './approach-path.js';
 import { selectedApproach, legArrivalCourse, updateApproachHoldEntries } from './approaches.js';
 import { selectedCodedTerminal } from './coded-terminals.js';
-import { terminalConstraint } from './procedure-constraints.js';
+import { terminalAltitude, terminalConstraint } from './procedure-constraints.js';
 import { terminalFixFeature, sameTerminalFix, TERMINAL_FIX_TOLERANCE_NM } from './terminal-fixes.js';
 import { distanceNm, geographicMidpoint } from './geographic.js';
 import type { RouteLeg, RoutePlan, RouteWaypoint } from './route-model.js';
@@ -31,20 +31,27 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
     plan.issues.push({ ...airport.source, code, message });
   const attach = (airport: RouteWaypoint, kind: Kind, ident: string, preview?: ApproachPreview, legs: readonly ApproachLeg[] = []): Attachment => {
     const owner: RouteOwner = { kind: kind === 'approach' ? 'approach' : 'procedure', source: airport.source, ident };
-    const children = (preview?.points ?? []).map((fix, index): RouteWaypoint => ({
-      source: airport.source, owners: [owner], ident: fix.ident,
-      ...(kind === 'approach' ? {
-        approachRole: fix.role ?? '', approachPhase: fix.missed ? 'missed' as const : 'approach' as const,
-        ...(index === preview!.landingEnd ? { approachLandingEnd: true as const } : {}),
-        ...(fix.hold ? { approachHold: { turn: fix.hold, missedEnd: Boolean(fix.missed && index === preview!.exit),
-          ...(fix.holdCourse !== undefined ? { inboundCourse: fix.holdCourse } : {}),
-          ...(fix.arrivalCourse !== undefined ? { arrivalCourse: fix.arrivalCourse } : {}),
-          ...(fix.holdLength ? { length: fix.holdLength } : {}) } } : {}),
-      } : {}),
-      procedureConstraint: [...new Set(legs.filter(l => l.fix && sameTerminalFix(l.fix, fix) &&
-        (kind !== 'approach' || Boolean(l.missed) === Boolean(fix.missed))).map(terminalConstraint).filter(Boolean))].join(' / '),
-      ...(resolveFix?.(fix) ?? { layer: 'fixes', feature: terminalFixFeature(fix) }),
-    }));
+    const children = (preview?.points ?? []).map((fix, index): RouteWaypoint => {
+      const matching = legs.filter(l => l.fix && sameTerminalFix(l.fix, fix) &&
+        (kind !== 'approach' || Boolean(l.missed) === Boolean(fix.missed)));
+      // A runway branch and its transition can repeat the same boundary restriction.
+      const limits = matching.map(terminalAltitude);
+      const altitude = limits.every(limit => limit?.low === limits[0]?.low && limit?.high === limits[0]?.high) && limits[0];
+      return {
+        source: airport.source, owners: [owner], ident: fix.ident,
+        ...(kind === 'approach' ? {
+          approachRole: fix.role ?? '', approachPhase: fix.missed ? 'missed' as const : 'approach' as const,
+          ...(index === preview!.landingEnd ? { approachLandingEnd: true as const } : {}),
+          ...(fix.hold ? { approachHold: { turn: fix.hold, missedEnd: Boolean(fix.missed && index === preview!.exit),
+            ...(fix.holdCourse !== undefined ? { inboundCourse: fix.holdCourse } : {}),
+            ...(fix.arrivalCourse !== undefined ? { arrivalCourse: fix.arrivalCourse } : {}),
+            ...(fix.holdLength ? { length: fix.holdLength } : {}) } } : {}),
+        } : {}),
+        procedureConstraint: [...new Set(matching.map(terminalConstraint).filter(Boolean))].join(' / '),
+        ...(altitude ? { procedureAltitude: altitude } : {}),
+        ...(resolveFix?.(fix) ?? { layer: 'fixes', feature: terminalFixFeature(fix) }),
+      };
+    });
     const attachment: Attachment = { kind, owner, children, ...(preview ? { preview } : {}) };
     if (kind === 'arrival' && preview?.exit !== undefined) children[preview.exit]!.arrivalEnd = true;
     // Reuse explicit airway/filing endpoints, keeping their scoped ownership.
@@ -54,7 +61,11 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
         kind === 'arrival' && l.to === airport ? l.from : undefined).find(p => p && samePoint(p, boundary));
       if (adjoining) {
         adjoining.owners = [...adjoining.owners, owner];
-        if (boundary.procedureConstraint) adjoining.procedureConstraint = boundary.procedureConstraint;
+        if (boundary.procedureConstraint) {
+          adjoining.procedureConstraint = boundary.procedureConstraint;
+          if (boundary.procedureAltitude) adjoining.procedureAltitude = boundary.procedureAltitude;
+          else delete adjoining.procedureAltitude;
+        }
         if (boundary.arrivalEnd) adjoining.arrivalEnd = true;
         children[children.indexOf(boundary)] = adjoining;
       }
@@ -132,15 +143,18 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
     const arrival = attachments.arrival && exit(attachments.arrival), approach = attachments.approach;
     if (!arrival || !approach) continue;
     arrivalContext(airport, arrival);
-    if (approach.children[0] && !approach.preview?.extension && !samePoint(arrival, approach.children[0])) {
-      report(airport, 'approach-discontinuity', `${airport.ident}: the STAR ends at ${arrival.ident}; the selected approach starts at ${approach.children[0].ident}. No connecting clearance is assumed.`);
+    const first = approach.children[0];
+    if (first && !approach.preview?.extension) {
+      if (samePoint(arrival, first)) first.procedureJoin = true;
+      else report(airport, 'approach-discontinuity', `${airport.ident}: the STAR ends at ${arrival.ident}; the selected approach starts at ${first.ident}. No connecting clearance is assumed.`);
     }
   }
   const connections = baseLegs.flatMap((leg): RouteLeg[] => {
     const from = endpoint(leg.from, 'from'), to = endpoint(leg.to, 'to');
     if (!from || !to) return [];
     if (from === leg.from && to === leg.to) return [leg];
-    if (samePoint(from, to)) return [];
+    if (from === to) return [];
+    if (samePoint(from, to)) { to.procedureJoin = true; return []; }
     const coded = airports.get(leg.from)?.departure ?? airports.get(leg.to)?.arrival;
     if (coded && from.ident === to.ident) {
       const airport = airports.has(leg.from) ? leg.from : leg.to;
@@ -163,7 +177,7 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
   const sequence = routeFlightSequence(plan);
   plan.planningConnections = sequence.slice(1).flatMap((to, index) => {
     const from = sequence[index]!;
-    return covered.get(from)?.has(to) || distanceNm(openEnds.get(from) ?? from.feature.geometry.coordinates, to.feature.geometry.coordinates) < 1e-7
+    return to.procedureJoin || covered.get(from)?.has(to) || distanceNm(openEnds.get(from) ?? from.feature.geometry.coordinates, to.feature.geometry.coordinates) < 1e-7
       ? [] : [{ from, to, ...(openEnds.has(from) ? { start: openEnds.get(from)! } : {}) }];
   });
   updateApproachHoldEntries(plan);

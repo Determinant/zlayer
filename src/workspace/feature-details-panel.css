@@ -182,5 +182,6 @@
   .feature-tabs { margin-bottom: 6px; }
 }
 @container workspace (max-height: 300px) {
+  .feature-details-panel .feature-card-header:has(.feature-tabs) > .eyebrow { display: none; }
   .feature-tabs { margin-bottom: 0; }
 }

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './route-test';
 import { routeDraftFromText } from '@zlayer/domain';
 
 async function openRoute(page: Page, text: string, extra = '') {

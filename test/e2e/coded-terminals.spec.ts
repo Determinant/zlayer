@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './route-test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import terminal from '../fixtures/coded-terminal-procedures.json' with { type: 'json' };
 import catalog from '../fixtures/route-approaches.json' with { type: 'json' };

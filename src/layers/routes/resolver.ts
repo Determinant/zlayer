@@ -1,8 +1,18 @@
 import type { AirwayDataResponse, NavigationData, PreferredRoutesData, TerminalProceduresData } from '@zlayer/contracts';
-import { createRouteResolver, type MagneticReferenceResolver } from '@zlayer/domain';
+import { attachRouteDepartures, captureRadialPositions, createRouteResolver, migrateRouteProfileClimb,
+  type MagneticReferenceResolver, type RouteDraft, type RoutePlan } from '@zlayer/domain';
 
 type Resolver = ReturnType<typeof createRouteResolver>;
 const recent: Array<{ inputs: readonly unknown[]; resolve: Resolver }> = [];
+
+/** Only normalize after reference acquisition succeeds. Attaching a SID
+ * changes its children, so migrate the climb on the final directed legs. */
+export function normalizeResolvedRoute(draft: RouteDraft, resolved: RoutePlan, resolve: Resolver, terminal?: TerminalProceduresData) {
+  const attached = attachRouteDepartures(captureRadialPositions(draft, resolved), resolved, terminal);
+  const plan = attached === draft ? resolved : resolve(attached);
+  const normalized = plan.unresolved.length ? attached : migrateRouteProfileClimb(attached, plan);
+  return { plan: normalized === attached ? plan : { ...plan, profile: normalized.profile! }, normalized };
+}
 
 /** Reuse national indexes across edits and recommendation models. Resource
  * identity, including collection order, preserves the resolver's exact semantics. */

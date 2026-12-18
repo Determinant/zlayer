@@ -183,8 +183,8 @@ export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onL
           Copy Route<span className="route-export-chevron" aria-hidden="true">{exportAction === 'copy' ? '▾' : '▸'}</span>
         </button>
         {formats('copy')}
-        {isAppleMobile && <button type="button" role="menuitem" disabled={!text}
-          onClick={() => { window.location.href = foreFlightRouteUrl(plan); close(); }}>Open in ForeFlight</button>}
+        {isAppleMobile && <button type="button" role="menuitem" disabled={!text} aria-label="Open in ForeFlight"
+          onClick={() => { window.location.href = foreFlightRouteUrl(plan); close(); }}>Open in ForeFlight{plan.profile && <small> · Route only, altitudes omitted</small>}</button>}
         {canShare && <button type="button" role="menuitem" ref={shareButtonRef} disabled={!text}
           aria-haspopup="menu" aria-expanded={exportAction === 'share'}
           aria-controls={exportAction === 'share' ? `${id}-share-formats` : undefined}

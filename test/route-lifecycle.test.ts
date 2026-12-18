@@ -1,4 +1,4 @@
-import { routeDraftFromText } from '@zlayer/domain';
+import { DEFAULT_ROUTE_PROFILE, routeDraftFromText, type RouteDraft } from '@zlayer/domain';
 import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import { setImmediate as tick } from 'node:timers/promises';
@@ -242,6 +242,49 @@ for (const phase of ['initial', 'error', 'partial'] as const) for (const ambiguo
     } else assert.ok(draft.entries[0]!.radialPosition, 'an unambiguous final match is saved');
   });
 }
+
+test('partial references never freeze an ambiguous radial or discard an unresolved legacy climb', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/normalize/airports');
+  current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/normalize/fixes' });
+  const fixes = document('TEST');
+  fixes.features[0]!.id = 'fix:other';
+  fixes.features[0]!.geometry.coordinates = [1, 0];
+  let available = false;
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/airports')
+    ? Response.json(document('TEST')) : available ? Response.json(fixes) : new Response(null, { status: 503 }));
+  let draft: RouteDraft = { ...routeDraftFromText('TEST/090T/10 TEST'), profile: { ...DEFAULT_ROUTE_PROFILE, climbMode: 'vy' } };
+  const render = () => hooks.render(() => useRoutePlan(current, draft, edit => { draft = edit(draft); }));
+  render(); await tick();
+  assert.equal(render().status, 'partial');
+  assert.equal(draft.entries[0]!.radialPosition, undefined);
+  assert.equal(draft.profile!.climbMode, 'vy');
+  available = true;
+  window.dispatchEvent(new Event('zlayer-offline-inventory'));
+  render(); await tick();
+  const ready = render();
+  assert.equal(ready.status, 'ready');
+  assert.match(ready.plan.issues[0]!.message, /ambiguous/);
+  assert.equal(draft.entries[0]!.radialPosition, undefined);
+});
+
+test('a legacy climb migrates only after failed fixes recover', async t => {
+  const { hooks } = setup(t), current = catalog('https://charts.test/climb/airports');
+  current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/climb/fixes' });
+  let available = false;
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/airports')
+    ? Response.json(document('TEST')) : available ? Response.json(document('MID')) : new Response(null, { status: 503 }));
+  let draft: RouteDraft = { ...routeDraftFromText('TEST MID'), profile: { ...DEFAULT_ROUTE_PROFILE, climbMode: 'vy' } };
+  const render = () => hooks.render(() => useRoutePlan(current, draft, edit => { draft = edit(draft); }));
+  render(); await tick();
+  assert.equal(render().status, 'partial');
+  assert.equal(draft.profile!.climbMode, 'vy');
+  available = true;
+  window.dispatchEvent(new Event('zlayer-offline-inventory'));
+  render(); await tick();
+  assert.equal(render().status, 'ready');
+  assert.equal(draft.profile!.climbMode, undefined);
+  assert.deepEqual(draft.profile!.legs.map(leg => leg.climb?.mode), ['vy']);
+});
 
 test('GPS routes survive absent, loading and failed navigation data, then resolve missing named points on recovery', async t => {
   const { hooks, timers } = setup(t);

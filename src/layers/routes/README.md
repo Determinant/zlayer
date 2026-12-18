@@ -579,7 +579,9 @@ resolved TEC designators to their published route text. Resolved airport aliases
 are exported with their canonical airport identifiers so removing TEC context cannot
 turn an airport into a same-name NAVAID. Exports preserve unknown entries, and use ForeFlight's Maps URL scheme for the
 app handoff. **Open in ForeFlight** automatically uses ForeFlight coordinate
-syntax. The menu does not detect whether ForeFlight is installed.
+syntax. When the route has a profile, the menu warns that route text omits
+altitude settings. Route Stash keeps those settings. The menu does not detect
+whether ForeFlight is installed.
 
 **Show NavLog** reveals a compact drawer below the route input without resizing
 the map. Its bezel tab remains visible while stowed, including before the first
@@ -613,8 +615,10 @@ does not gather on one side of the slashes. Slashes use their natural width with
 reserves space for its partial-coverage marker. Long published procedure restrictions
 truncate within the waypoint cell; the full text remains in its tooltip and
 accessible content, and cannot paint over altitude or navigation values.
-The summary after **Fit** keeps distance, time and fuel visible on phones too;
-the NavLog header shows wind availability instead of repeating route totals.
+The summary after **Fit** reads the trip endpoint from the same rows as NavLog.
+It keeps distance, time and fuel visible on phones too. The NavLog
+header shows wind availability. During loading or partial failure the summary,
+table and cruise comparisons all identify totals as covering known legs only.
 The header wraps its status and Retry action without clipping. Wind errors stay
 in an expandable **Wind failure details** block; **Wind source & timing** exposes
 departure and HRRR run times without requiring hover. Footer units use metadata
@@ -638,8 +642,11 @@ Its graph supports horizontal zoom/pan, nested terrain corridor lines, and
 hover/tap inspection with 100%/50%/25% clearance at the selected distance. A
 vertical bar reaches the inner 25% terrain line, and a matching map marker
 identifies that route position without moving the camera.
-The single-line altitude column opens crossing,
-incoming-leg cruise and whole-leg minimum edits. A collapsible profile
+The altitude column distinguishes calculated crossings from manual requirements.
+Min and Max define crossing limits. Equal values set an exact onward level.
+Timing places the change between levels, and Climb applies to the incoming leg.
+The graph ends at the approach endpoint for a trailing missed approach.
+A collapsible profile
 above the table uses saved aircraft performance and optional terrain data through
 the plugin bridge. See [altitude planning](profile.md) for the calculation,
 persistence, corridor and [time/fuel assumptions](profile.md#time-and-fuel).
@@ -792,10 +799,12 @@ Incremental results preserve catalog order, retain healthy data during retries o
 the same source, and cannot update a cleared, unloaded or replaced route view.
 Acquisition state tracks whether a round is pending separately from the displayed
 availability status. Automatic radial-position capture and departure attachment
-wait for every round, including retries, to settle so provisional matches cannot
-become saved draft intent. Progress and completion use the same merge path;
-unchanged products keep their object identities and healthy references remain
-available after a failed retry of the same source.
+wait for a successful round, including any retries. A missing product could
+still hide a second station with the same name. Legacy climb migration also
+waits for unresolved entries to clear and uses the final attached legs.
+Progress and completion use the same merge path. Unchanged products keep their
+object identities and healthy references remain available after a failed retry
+of the same source.
 
 The main planner retries partial data only while online and the document is visible,
 with delays of 3, 6, 12, 24, 48 and then at most 60 seconds. Hiding the page clears its
@@ -865,3 +874,11 @@ application draft, persistence, lifecycle, editor gesture, map gesture, geometry
 and recommendation tests. `npm run verify` runs type checks, tests and production
 builds. The local fixture `/test/browser/routes.html` supports browser checks of
 paste, insertion, removal and reorder at desktop and touch-sized viewports.
+
+Specs that open the route editor or map import `test` from
+[`route-test.ts`](../../../test/e2e/route-test.ts). A fresh Helium process
+can reload its first local page even without the route application. When the
+configured executable is Helium, each worker opens a disposable page and
+checks the local icon before starting interactions. Only that check can
+retry during startup. An interrupted edit still fails the test. To check
+cold starts, run the approach and Direct To specs with `--repeat-each`.

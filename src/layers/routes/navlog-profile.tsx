@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DEFAULT_ROUTE_PROFILE, profileAltitudeValid, profilePointKey,
+import { DEFAULT_ROUTE_PROFILE, profileAltitudeValid, profilePointKey, profileLegKey, PROFILE_MIN_FT, PROFILE_MAX_FT,
   type FlightProfile, type RouteDraft, type RoutePlan, type RouteProfileIntent, type RouteWaypoint } from '@zlayer/domain';
 import type { LayerStore } from '../../core/layers/store';
 import type { TerrainApi } from '../terrain/public';
@@ -9,7 +9,9 @@ import { SettingsIcon } from '../../core/ui/settings-icon';
 import { pluginStorage } from './storage';
 import { AircraftDialog } from './aircraft-dialog';
 import { NavLogDeparture } from './navlog-departure';
-import type { DepartureSelection } from './use-route-flight';
+import type { RouteFlightState } from './use-route-flight';
+import { CruiseComparison } from './cruise-comparison';
+import type { WeatherAwcApi } from '../weather-awc/public';
 import { ProfileChart } from './profile-chart';
 import { ProfileAirspaceStatus, ProfileTfrStatus } from './profile-airspace-view';
 import { useTerrainProfile } from './use-terrain-profile';
@@ -32,17 +34,18 @@ export function useNavLogProfile(profile: FlightProfile, active: boolean, terrai
   const airspace = useProfileAirspace(query.paths, active && expanded && showAirspace);
   const tfrs = useProfileTfrs(query.paths, active && expanded && showAirspace, notams);
   const crossings = useMemo(() => [...airspace.crossings, ...tfrs.crossings], [airspace.crossings, tfrs.crossings]);
-  return { expanded, setExpanded, halfWidth, setHalfWidth, query, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings,
+  return { plot: profile, expanded, setExpanded, halfWidth, setHalfWidth, query, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings,
     airspaceSource: expanded && showAirspace ? airspace.data : undefined };
 }
 
-export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, onProfileFocus, departure }: {
-  plan: RoutePlan; profile: FlightProfile; active: boolean; view: ReturnType<typeof useNavLogProfile>;
+export function NavLogProfile({ plan, flight, weather, active, view, onEdit, onPoint, onProfileFocus }: {
+  plan: RoutePlan; flight: RouteFlightState; active: boolean; view: ReturnType<typeof useNavLogProfile>;
   onProfileFocus?: ProfileFocus | undefined;
-  departure?: DepartureSelection | undefined;
+  weather: LayerStore<WeatherAwcApi | undefined> | undefined;
   onEdit: ProfileEdit; onPoint(point: RouteWaypoint): void;
 }) {
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
+  const { profile, departureSelection } = flight;
   const { expanded, setExpanded, halfWidth, setHalfWidth, query, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings } = view;
   const [aircraftOpen, setAircraftOpen] = useState(false), [altitude, setAltitude] = useState(String(intent.cruiseAltitudeFt));
   useEffect(() => setAltitude(String(intent.cruiseAltitudeFt)), [intent.cruiseAltitudeFt]);
@@ -52,7 +55,6 @@ export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, on
     if (altitude.trim() && profileAltitudeValid(Number(altitude))) {
       if (Number(altitude) !== intent.cruiseAltitudeFt) change({ cruiseAltitudeFt: Number(altitude) });
     }
-    else setAltitude(String(intent.cruiseAltitudeFt));
   };
   return <div className="navlog-profile">
     <div className="profile-toolbar">
@@ -60,18 +62,24 @@ export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, on
         aria-expanded={expanded} aria-label={expanded ? 'Collapse altitude profile' : 'Expand altitude profile'} onClick={() => setExpanded(!expanded)}>
         <span aria-hidden="true">{expanded ? '▾' : '▸'}</span> Profile
       </button>
-      <label className="profile-cruise"><span>Cruise</span><input className="ui-input ui-input--slim" type="number" min={-1500} max={18000}
-        step="any" aria-label="Default cruise altitude ft MSL" value={altitude} onChange={event => setAltitude(event.target.value)} onBlur={saveAltitude}
+      <label className="profile-cruise" title="Initial cruise altitude"><span>Cruise</span><input className="ui-input ui-input--slim" type="number" min={PROFILE_MIN_FT} max={PROFILE_MAX_FT}
+        step="any" required aria-label="Default cruise altitude ft MSL" value={altitude} onChange={event => setAltitude(event.target.value)} onBlur={saveAltitude}
         onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); } }} /><small>ft</small></label>
-      <NavLogDeparture selection={departure} active={active} />
+      <NavLogDeparture selection={departureSelection} active={active} />
       <button type="button" className="ui-button ui-button--quiet ui-button--slim profile-aircraft" aria-label="Aircraft Performance"
         title={intent.aircraft?.name ?? 'Set aircraft performance'} onClick={() => setAircraftOpen(true)}>
         <SettingsIcon size={17} />
         <span>{intent.aircraft?.name ?? 'Aircraft'}</span>
       </button>
     </div>
+    {(!altitude.trim() || !profileAltitudeValid(Number(altitude))) && <p className="ui-note navlog-warning" role="alert">
+      Enter a cruise target from −1,500 to 18,000 ft MSL. Still using {intent.cruiseAltitudeFt.toLocaleString('en-US')} ft.
+    </p>}
+    {!!plan.terminalPaths?.length && <div className="profile-procedures ui-meta" title="Only comparable published fix altitudes are checked for conflicts. Check the procedure chart.">
+      Published restrictions are for reference. Procedure VNAV is not modeled.
+    </div>}
     {expanded && <>
-      {profile.points.length > 1 && <ProfileChart key={JSON.stringify(query.paths)} profile={profile} terrain={ground.data}
+      {view.plot.points.length > 1 && <ProfileChart key={JSON.stringify(query.paths)} profile={view.plot} terrain={ground.data}
         airspace={showAirspace ? crossings : []} cruiseFt={intent.cruiseAltitudeFt} onPoint={onPoint} onInspect={onProfileFocus} active={active} />}
       <div className="profile-options">
         <label className="profile-corridor"><span>Terrain</span><input type="range" min="1" max="8" step="1" value={halfWidth}
@@ -83,12 +91,14 @@ export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, on
       {showAirspace && <ProfileTfrStatus {...tfrs} />}
       <ProfileTerrainStatus ground={ground} />
       <div className="profile-caption ui-meta">
-        <span>{!intent.aircraft ? 'Set aircraft performance to calculate climb and descent.' : 'ISA performance estimate · gray dashes: cruise target'}</span>
-        {profile.legs.some(leg => leg.estimated) && <span title="Unresolved routing uses direct estimates between known fixes, preserving any displayed maneuver. Profile distance includes these estimates and one circuit of each displayed hold; timed hold legs use the map’s 3 NM/min display scale.">
-          Cyan dashes: estimated routing{profile.legs.some(leg => leg.hold) ? ' · holds: 1 circuit' : ''}
+        <span>{!intent.aircraft ? 'Set aircraft performance to calculate climb and descent.' : 'Planned path · ISA performance estimate · Gray dashes show cruise targets'}</span>
+        {view.plot.legs.some(leg => leg.reachablePath) && <span className="navlog-warning">Amber dashes show reachable limits only</span>}
+        {view.plot.legs.some(leg => leg.estimated) && <span title="Unresolved routing uses direct estimates between known fixes, preserving any displayed maneuver. Profile distance includes these estimates and one circuit of each displayed hold; timed hold legs use the map’s 3 NM/min display scale.">
+          Cyan dashes: estimated routing{view.plot.legs.some(leg => leg.hold) ? ' · holds: 1 circuit' : ''}
         </span>}
-        {!!plan.terminalPaths?.length && <span title="Altitude follows your cruise targets, crossings and aircraft performance. Runway endpoints use known airport field elevation unless overridden. Published procedure altitude restrictions are not applied.">Planning altitudes · procedure VNAV not modeled</span>}
       </div>
+      {active && intent.aircraft && profile.legs.length > 0 && <CruiseComparison plan={plan} flight={flight} weather={weather}
+        onUse={cruiseAltitudeFt => change({ cruiseAltitudeFt })} />}
     </>}
       {(profile.issues.length > 0 || profile.orphaned > 0) && <div className="profile-issues ui-panel-content" role="region" aria-label="Altitude planning issues">
         <h4 className="ui-section-title navlog-warning">Altitude planning</h4>
@@ -96,8 +106,8 @@ export function NavLogProfile({ plan, profile, active, view, onEdit, onPoint, on
         {profile.orphaned > 0 && <div className="profile-status-row"><p className="ui-note" role="status">{profile.orphaned} altitude {profile.orphaned === 1 ? 'setting no longer matches' : 'settings no longer match'} this route.</p>
           <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={() => {
             const points = new Set(profile.points.map(p => profilePointKey(p.point)));
-            const legs = new Set(profile.legs.map(l => JSON.stringify([profilePointKey(l.from), profilePointKey(l.to)])));
-            change({ crossings: intent.crossings.filter(c => points.has(c.point)), legs: intent.legs.filter(l => legs.has(JSON.stringify([l.from, l.to]))) });
+            const legs = new Set(profile.legs.map(l => profileLegKey(profilePointKey(l.from), profilePointKey(l.to))));
+            change({ crossings: intent.crossings.filter(c => points.has(c.point)), legs: intent.legs.filter(l => legs.has(profileLegKey(l.from, l.to))) });
           }}>Clear unmatched</button></div>}
       </div>}
     {aircraftOpen && <AircraftDialog aircraft={intent.aircraft} onClose={() => setAircraftOpen(false)}

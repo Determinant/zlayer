@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './route-test';
 import { longRoute, entryIds, scrollLeft, center } from './route-editor-helpers';
 
 for (const width of [820, 1280]) {

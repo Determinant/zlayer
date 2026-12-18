@@ -77,6 +77,8 @@ export type RouteWaypoint = {
   approachPhase?: 'approach' | 'missed';
   /** The landing path reaches this endpoint without an unresolved tail. */
   approachLandingEnd?: true;
+  /** The preceding occurrence is the same published boundary, with no leg to fly. */
+  procedureJoin?: true;
   approachHold?: {
     turn: 'L' | 'R' | 'unknown';
     inboundCourse?: number;
@@ -86,6 +88,7 @@ export type RouteWaypoint = {
     entry?: 'Direct' | 'Parallel' | 'Teardrop';
   };
   procedureConstraint?: string;
+  procedureAltitude?: { low: number | null; high: number | null };
   /** A coded STAR ends at this fixed point; absent for an open vector ending. */
   arrivalEnd?: true;
 };

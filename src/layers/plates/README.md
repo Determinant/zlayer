@@ -18,7 +18,9 @@ Caching an opened plate covers that document only. Mark a region ready for
 offline use only after verifying every required file.
 
 The optional [NOTAM plugin](../notams/README.md#plate-notam-bar) contributes an
-expandable, scrollable red bar and procedure-row counts. Workspace composition
+expandable, scrollable red bar and procedure-row counts. On maps up to 300 px tall,
+the airport picker puts the procedure type and NOTAM status on one line when
+they fit, with the procedure name on its own line above. Workspace composition
 obtains its data API through the bridge; Plates retains PDF lifecycle ownership.
 New `ProcedureSelection` values pin the catalog resource. `page-context.ts` resolves
 the displayed book page through that exact catalog, URL/hash and page index, carrying

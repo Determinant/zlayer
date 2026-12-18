@@ -5,10 +5,13 @@ import { calculateFlightProfile, DEFAULT_ROUTE_PROFILE, profilePointKey,
  * Keep geometry, altitude bounds, aircraft and occurrence identities together. */
 export function routeFlightInput(plan: RoutePlan) {
   const profile = calculateFlightProfile(plan);
-  const point = (p: RouteWaypoint) => [profilePointKey(p), p.ident, p.layer, p.feature.properties.elevationFt, p.approachLandingEnd];
-  const key = JSON.stringify({ intent: plan.profile ?? DEFAULT_ROUTE_PROFILE, ...profile,
-    legs: profile.legs.map(({ from, to, ...leg }) => ({ ...leg, from: point(from), to: point(to) })),
-    points: profile.points.map(p => ({ ...p, point: point(p.point) })),
+  const point = (p: RouteWaypoint) => [profilePointKey(p), p.ident, p.layer, p.feature.properties.elevationFt, p.approachLandingEnd,
+    p.procedureAltitude];
+  // Only fixed inputs belong in this key. A runway can inherit its field
+  // elevation from a hidden airport even if its own feature has no elevation.
+  const key = JSON.stringify({ intent: plan.profile ?? DEFAULT_ROUTE_PROFILE,
+    legs: profile.legs.map(l => [l.coordinates, l.routeLegIndex, l.estimated, l.hold]),
+    points: profile.points.map(p => [point(p.point), p.incomingIndex, p.ground, p.fieldFt]),
   });
   const baseline: RouteFlight = { profile, legs: [] };
   return { key, plan, baseline };

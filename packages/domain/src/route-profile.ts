@@ -1,10 +1,12 @@
-import { profileRates, profileRatePath, type ProfileRate } from './route-profile-rates.js';
+import type { ProfileRate } from './route-profile-rates.js';
 import { isRecord } from '@zlayer/contracts';
 import type { RouteDraft, RoutePlan, RouteWaypoint } from './route-model.js';
 import { routeIdentificationKey } from './route-identification.js';
-import { routeProfileGeometry, type ProfileGeometryLeg } from './route-profile-geometry.js';
+import { routeProfileGeometry, type ProfileGeometryLeg, type ProfileGeometryPoint } from './route-profile-geometry.js';
 import { performanceHeight, altitudeFromPerformance } from './route-profile-atmosphere.js';
-import { profilePhasePerformance } from './route-profile-performance.js';
+import { solveProfile } from './route-profile-solver.js';
+import { boundsAt, clamp, constrainLegs, legBounds, PROFILE_MAX_FT, PROFILE_MIN_FT, type PointConstraint } from './route-profile-bounds.js';
+export { PROFILE_MAX_FT, PROFILE_MIN_FT } from './route-profile-bounds.js';
 export { planningTas } from './route-profile-atmosphere.js';
 
 export type ClimbMode = 'cruise' | 'vy' | 'vx';
@@ -14,9 +16,17 @@ export type AircraftPerformance = {
   climb: { cruise: VerticalPerformance; vy?: VerticalPerformance; vx?: VerticalPerformance };
   descent: VerticalPerformance;
 };
-export type CrossingAltitude = { point: string; relation: 'at' | 'above' | 'below'; altitudeFt: number };
+export type AltitudeTiming = 'start' | 'finish';
+export const defaultAltitudeTiming = (fromFt: number, toFt: number): AltitudeTiming => toFt > fromFt ? 'start' : 'finish';
+export type CrossingAltitude = {
+  /** Saved 'at' applies only at the fix. New exact entries set the onward level. */
+  point: string; relation: 'level' | 'at' | 'above' | 'below' | 'between'; altitudeFt: number; maximumAltitudeFt?: number;
+  timing?: AltitudeTiming;
+};
 export type ClimbOverride = { mode: ClimbMode } | { mode: 'custom'; performance: VerticalPerformance };
-export type LegProfileOverride = { from: string; to: string; altitudeFt?: number; minimumAltitudeFt?: number; climb?: ClimbOverride };
+/** Retained for existing route drafts. New edits only set per-leg climb performance. */
+export type LegAltitudes = { altitudeFt?: number; minimumAltitudeFt?: number; maximumAltitudeFt?: number };
+export type LegProfileOverride = LegAltitudes & { from: string; to: string; climb?: ClimbOverride };
 export type RouteProfileIntent = {
   cruiseAltitudeFt: number; aircraft?: AircraftPerformance;
   /** Legacy route-wide choice, converted to explicit legs after references resolve. */
@@ -29,7 +39,7 @@ export const DEFAULT_ROUTE_PROFILE: RouteProfileIntent = {
 /** Broad input sanity ceiling in US gal/h for the whole aircraft. */
 export const MAX_FUEL_FLOW_GPH = 100_000;
 export const profileAltitudeValid = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isFinite(value) && value >= -1500 && value <= 18000;
+  typeof value === 'number' && Number.isFinite(value) && value >= PROFILE_MIN_FT && value <= PROFILE_MAX_FT;
 const between = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 2048;
@@ -53,34 +63,40 @@ export function isRouteProfileIntent(value: unknown): value is RouteProfileInten
     value.aircraft !== undefined && !isAircraftPerformance(value.aircraft) ||
     !Array.isArray(value.crossings) || value.crossings.length > 2000 ||
     !Array.isArray(value.legs) || value.legs.length > 2000) return false;
-  return value.crossings.every(c => isRecord(c) && text(c.point) &&
-      typeof c.relation === 'string' && ['at', 'above', 'below'].includes(c.relation) && profileAltitudeValid(c.altitudeFt)) &&
+  return value.crossings.every(c => isRecord(c) && text(c.point) && profileAltitudeValid(c.altitudeFt) &&
+      (c.timing === undefined || c.relation === 'level' && (c.timing === 'start' || c.timing === 'finish')) &&
+      (c.relation === 'between' ? profileAltitudeValid(c.maximumAltitudeFt) && c.maximumAltitudeFt >= c.altitudeFt
+        : c.maximumAltitudeFt === undefined && (c.relation === 'at' || c.relation === 'level' || c.relation === 'above' || c.relation === 'below'))) &&
     new Set(value.crossings.map(c => c.point)).size === value.crossings.length &&
     value.legs.every(l => isRecord(l) && text(l.from) && text(l.to) &&
-      (l.altitudeFt !== undefined || l.minimumAltitudeFt !== undefined || l.climb !== undefined) &&
+      (l.altitudeFt !== undefined || l.minimumAltitudeFt !== undefined || l.maximumAltitudeFt !== undefined || l.climb !== undefined) &&
       (l.altitudeFt === undefined || profileAltitudeValid(l.altitudeFt)) &&
       (l.minimumAltitudeFt === undefined || profileAltitudeValid(l.minimumAltitudeFt)) &&
+      (l.maximumAltitudeFt === undefined || profileAltitudeValid(l.maximumAltitudeFt) &&
+        (l.minimumAltitudeFt === undefined || l.minimumAltitudeFt <= l.maximumAltitudeFt)) &&
       (l.climb === undefined || isClimbOverride(l.climb))) &&
-    new Set(value.legs.map(l => JSON.stringify([l.from, l.to]))).size === value.legs.length;
+    new Set(value.legs.map(l => profileLegKey(l.from, l.to))).size === value.legs.length;
 }
 
 /** Occurrence identity survives row insertion, but never follows a replaced point. */
 export const profilePointKey = (point: RouteWaypoint) => JSON.stringify([point.source.entryId, routeIdentificationKey(point)]);
+
+export const profileLegKey = (from: string, to: string) => JSON.stringify([from, to]);
 
 /** Preserve an old global choice on existing directed legs, never on future legs. */
 export function migrateRouteProfileClimb(draft: RouteDraft, plan: RoutePlan): RouteDraft {
   if (!draft.profile?.climbMode) return draft;
   const { climbMode, ...profile } = draft.profile;
   if (climbMode === 'cruise') return { ...draft, profile };
-  const key = (from: string, to: string) => JSON.stringify([from, to]);
-  const legs = new Map(profile.legs.map(leg => [key(leg.from, leg.to), {
+  const legs = new Map(profile.legs.map(leg => [profileLegKey(leg.from, leg.to), {
     ...leg, climb: leg.climb ?? { mode: climbMode },
   }]));
   for (const leg of plan.legs) {
-    const from = profilePointKey(leg.from), to = profilePointKey(leg.to), id = key(from, to);
+    const from = profilePointKey(leg.from), to = profilePointKey(leg.to), id = profileLegKey(from, to);
     if (!legs.has(id)) legs.set(id, { from, to, climb: { mode: climbMode } });
   }
-  return { ...draft, profile: { ...profile, legs: [...legs.values()] } };
+  const migrated = { ...profile, legs: [...legs.values()] };
+  return isRouteProfileIntent(migrated) ? { ...draft, profile: migrated } : draft;
 }
 export type ProfilePosition = { distanceNm: number; altitudeFt: number };
 /** Interpolate in the same integrated ISA-height coordinates used by the solver. */
@@ -89,23 +105,46 @@ export function interpolateProfileAltitude(fromFt: number, toFt: number, fractio
   if (fraction >= 1) return toFt;
   return altitudeFromPerformance(performanceHeight(fromFt) + (performanceHeight(toFt) - performanceHeight(fromFt)) * fraction);
 }
-export function profileAltitudeAt(path: readonly ProfilePosition[], distance: number): number | null {
-  if (!Number.isFinite(distance) || !path.length || distance < path[0]!.distanceNm || distance > path.at(-1)!.distanceNm) return null;
+/** First path sample at or beyond this distance. */
+export function profilePathIndex(path: readonly ProfilePosition[], distance: number): number {
   let low = 0, high = path.length;
   while (low < high) { const mid = (low + high) >>> 1; if (path[mid]!.distanceNm < distance) low = mid + 1; else high = mid; }
+  return low;
+}
+export function profileAltitudeAt(path: readonly ProfilePosition[], distance: number): number | null {
+  if (!Number.isFinite(distance) || !path.length || distance < path[0]!.distanceNm || distance > path.at(-1)!.distanceNm) return null;
+  const low = profilePathIndex(path, distance);
   const end = path[low]!;
   if (end.distanceNm === distance) return end.altitudeFt;
   const start = path[low - 1]!;
   return interpolateProfileAltitude(start.altitudeFt, end.altitudeFt, (distance - start.distanceNm) / (end.distanceNm - start.distanceNm));
 }
 export type ProfileLeg = ProfileGeometryLeg & {
-  targetFt: number; minimumAltitudeFt?: number; path: ProfilePosition[]; issue?: string;
+  targetFt: number; savedTarget?: true; minimumAltitudeFt?: number; maximumAltitudeFt?: number; path: ProfilePosition[]; issue?: string;
+  /** Limiting bounds of a failed performance check. These are not a solved path. */
+  performanceGap?: { start: ProfilePosition; end: ProfilePosition; reachableFt: number };
+  /** Display only. Never integrated for time, fuel, wind, glide or clearance. */
+  reachablePath?: ProfilePosition[];
+  arrivalStatus?: 'overhead' | 'unresolved';
   climb: ClimbOverride;
 };
 export type FlightProfile = {
-  legs: ProfileLeg[]; points: { point: RouteWaypoint; distanceNm: number; altitudeFt?: number }[];
+  legs: ProfileLeg[];
+  /** An isolated requirement or field elevation is not a calculated crossing. */
+  points: (ProfileGeometryPoint & { altitudeFt?: number; anchorOnly?: true; reachableFt?: number;
+    ground?: true; fieldFt?: number; changeFrom?: { ident: string; altitudeFt: number } })[];
   issues: string[]; orphaned: number;
 };
+
+export function profileAltitudeRange(path: readonly ProfilePosition[]) {
+  if (!path.length) return;
+  let low = Infinity, high = -Infinity;
+  for (const p of path) {
+    low = Math.min(low, p.altitudeFt);
+    high = Math.max(high, p.altitudeFt);
+  }
+  return { low, high };
+}
 
 /** Procedure selections express airport operations, not every airport-shaped fix.
  * STARs describe arrival routing; they do not themselves select a landing. */
@@ -118,204 +157,230 @@ function profileGroundAirports(plan: RoutePlan): Set<RouteWaypoint> {
   return new Set(plan.waypoints.filter(point => point.layer === 'airports' && point.edit && operations.has(point.edit.entryId)));
 }
 
-/** One planning solution shared by the table and graph. Procedure geometry is
- * reused from the map; this does not calculate published procedure VNAV. */
-export function calculateFlightProfile(plan: RoutePlan, intent = plan.profile ?? DEFAULT_ROUTE_PROFILE, rates?: readonly (readonly ProfileRate[])[]): FlightProfile {
-  const geometry = routeProfileGeometry(plan);
-  const groundAirports = profileGroundAirports(plan);
-  const runwayElevations = new Map<RouteWaypoint, number>();
+const feet = (ft: number) => Math.round(ft).toLocaleString('en-US');
+
+/** Field elevation is a floor even with a manual crossing. Only a runway
+ * endpoint inherits the selected airport elevation, never an arbitrary MAP. */
+function pointConstraints(plan: RoutePlan, profile: FlightProfile, intent: RouteProfileIntent) {
+  const ground = profileGroundAirports(plan);
+  const runways = new Map<RouteWaypoint, RouteWaypoint>();
   for (const path of plan.terminalPaths ?? []) {
-    const elevation = path.airport.feature.properties.elevationFt;
-    if (!groundAirports.has(path.airport)) continue;
-    const runway = path.kind === 'approach' ? path.waypoints.find(point => point.approachLandingEnd) :
+    if (!ground.has(path.airport)) continue;
+    const runway = path.kind === 'approach' ? path.waypoints.find(p => p.approachLandingEnd) :
       path.kind === 'departure' ? path.waypoints[0] : undefined;
-    // The editable airport marker is not part of the flown procedure. Use its
-    // field elevation only at a runway endpoint, never at an arbitrary MAP fix.
-    if (runway && /^RW\d{2}[LRC]?$/.test(runway.ident)) {
-      groundAirports.add(runway);
-      if (profileAltitudeValid(elevation)) runwayElevations.set(runway, elevation);
-    }
+    if (runway && /^RW\d{2}[LRC]?$/.test(runway.ident)) runways.set(runway, path.airport);
   }
-  const result: FlightProfile = { legs: [], points: geometry.points, issues: [], orphaned: 0 };
-  const used = new Set<string>(), keys = new Set(geometry.points.map(p => profilePointKey(p.point)));
   const crossings = new Map(intent.crossings.map(c => [c.point, c]));
-  const overrides = new Map(intent.legs.map(l => [JSON.stringify([l.from, l.to]), l]));
-  for (const leg of geometry.legs) {
-    const key = JSON.stringify([profilePointKey(leg.from), profilePointKey(leg.to)]);
-    used.add(key);
-    const override = overrides.get(key);
-    result.legs.push({ ...leg, targetFt: override?.altitudeFt ?? intent.cruiseAltitudeFt,
-      ...(override?.minimumAltitudeFt === undefined ? {} : { minimumAltitudeFt: override.minimumAltitudeFt }),
-      climb: override?.climb ?? { mode: intent.climbMode ?? 'cruise' }, path: [] });
+  const constraints = new Map<RouteWaypoint, PointConstraint>();
+  for (const position of profile.points) {
+    const { point } = position;
+    const key = profilePointKey(point), crossing = crossings.get(key);
+    const airport = runways.get(point) ?? (ground.has(point) ? point : undefined);
+    const elevation = airport && (airport.feature.properties.elevationFt ?? point.feature.properties.elevationFt);
+    const fieldFt = profileAltitudeValid(elevation) ? elevation : undefined;
+    const low = Math.max(fieldFt ?? PROFILE_MIN_FT, crossing && crossing.relation !== 'below' ? crossing.altitudeFt : PROFILE_MIN_FT);
+    const high = crossing && crossing.relation !== 'above' ? crossing.maximumAltitudeFt ?? crossing.altitudeFt : PROFILE_MAX_FT;
+    const exactWindow = crossing?.relation === 'between' && crossing.altitudeFt === crossing.maximumAltitudeFt;
+    if (airport) position.ground = true;
+    if (fieldFt !== undefined) position.fieldFt = fieldFt;
+    constraints.set(point, { low, high, ground: !!airport, fieldFt, crossing,
+      exact: exactWindow || crossing?.relation === 'at' || crossing?.relation === 'level' });
+    crossings.delete(key);
   }
-  result.orphaned = intent.crossings.filter(c => !keys.has(c.point)).length + intent.legs.filter(l => !used.has(JSON.stringify([l.from, l.to]))).length;
-  const aircraft = intent.aircraft;
-  if (!aircraft) return result;
-  // Solve in integrated ISA speed coordinates. Bounds remain authored MSL;
-  // retain exact authored values when converting solved endpoints back to feet.
-  const altitudes = new Map<number, number>();
-  const height = (altitude: number) => {
-    const value = performanceHeight(altitude); altitudes.set(value, altitude); return value;
-  };
-  const altitudeAt = (value: number) => altitudes.get(value) ?? altitudeFromPerformance(value);
-  const minimum = height(-1500), maximum = height(18000);
-  const down = aircraft.descent.rateFpm * 60 / aircraft.descent.iasKt;
-  const gradient = (leg: ProfileLeg) => {
-    if (leg.hold) return 0;
-    // Sea-level TAS equals IAS: this is the gradient in integral height coordinates.
-    const climb = profilePhasePerformance(leg, aircraft, 1, 0);
-    return climb ? climb.rate * 60 / climb.tas : undefined;
-  };
-  const capabilities = new Map(result.legs.map((leg, index) => [leg, profileRates(leg.startNm, leg.endNm,
-    gradient(leg) ?? 0, leg.hold ? 0 : down, leg.hold ? undefined : rates?.[index])]));
-  const arrivalsAboveField = new Set<RouteWaypoint>();
-  const arrivalElevation = (point: RouteWaypoint): number | undefined => {
-    if (point === geometry.points[0]?.point || crossings.has(profilePointKey(point))) return;
-    const elevation = runwayElevations.get(point) ?? (groundAirports.has(point) ? point.feature.properties.elevationFt : undefined);
-    return profileAltitudeValid(elevation) ? elevation : undefined;
-  };
-  const pointBounds = (point: RouteWaypoint) => {
-    const crossing = crossings.get(profilePointKey(point));
-    if (crossing) return { low: crossing.relation === 'below' ? -1500 : crossing.altitudeFt,
-      high: crossing.relation === 'above' ? 18000 : crossing.altitudeFt };
-    const elevation = runwayElevations.get(point) ?? (groundAirports.has(point) ? point.feature.properties.elevationFt : undefined);
-    if (profileAltitudeValid(elevation)) return { low: elevation, high: arrivalsAboveField.has(point) ? 18000 : elevation };
-    return { low: -1500, high: 18000 };
-  };
-  let run: ProfileLeg[] = [];
-  const solveSection = (section: ProfileLeg[]): ProfileLeg[][] => {
-    if (!section.length) return [];
-    const points = [section[0]!.from, ...section.map(leg => leg.to)];
-    const original = points.map((point, i) => {
-      const bound = pointBounds(point);
-      bound.low = Math.max(bound.low, section[i - 1]?.minimumAltitudeFt ?? -1500, section[i]?.minimumAltitudeFt ?? -1500);
-      bound.low = height(bound.low); bound.high = height(bound.high);
-      return bound;
-    });
-    const bounds = original.map(bound => ({ ...bound }));
-    if (bounds[0]!.low === minimum && bounds[0]!.high === maximum) {
-      if (points[0] === geometry.points[0]?.point && !groundAirports.has(points[0]!)) {
-        // An enroute start is already airborne. Gaps and unknown departure
-        // elevations still need an explicit start instead of a guessed climb.
-        bounds[0] = { low: height(section[0]!.targetFt), high: height(section[0]!.targetFt) };
-        original[0] = { ...bounds[0] };
-      } else {
-        section.forEach(leg => { leg.issue = `Set a crossing altitude at ${points[0]!.ident} to start this section`; });
-        return [];
+  profile.orphaned += crossings.size;
+  return constraints;
+}
+
+/** Start works backwards from the new level, carrying earlier ceilings/floors
+ * back over automatic fixes. Finish works forwards from the old level, so a
+ * required change at a window isn't undone on the next leg. Only preferences
+ * change here. The solver still applies every hard bound and performance limit. */
+function planLevels(profile: FlightProfile, constraints: ReadonlyMap<RouteWaypoint, PointConstraint>,
+  cruise: number) {
+  const { legs } = profile, first = legs[0];
+  let previous: { ident: string; altitudeFt: number } | undefined;
+  let start = 0, activeFt = cruise;
+  const targetUntil = (end: number, target: number, timing?: AltitudeTiming) => {
+    const early = timing === 'start';
+    for (let offset = 0; offset < end - start; offset++) {
+      const i = early ? end - 1 - offset : start + offset;
+      const leg = legs[i]!;
+      if (timing) {
+        const fix = early ? leg.to : leg.from;
+        const neighbor = offset ? legs[early ? i + 1 : i - 1] : undefined;
+        target = clamp(target, boundsAt(constraints.get(fix)!, leg, neighbor));
       }
+      if (!leg.savedTarget) leg.targetFt = target;
     }
-    for (let i = 1; i < bounds.length; i++) {
-      const leg = section[i - 1]!, { up, down: descent } = capabilities.get(leg)!.total;
-      const b = bounds[i]!, p = bounds[i - 1]!;
-      b.low = Math.max(b.low, p.low - descent); b.high = Math.min(b.high, p.high + up);
-      const elevation = arrivalElevation(points[i]!);
-      if (b.low > b.high + 1e-7 && elevation !== undefined && b.low > height(elevation) + 1e-7) {
-        // Field elevation is the automatic landing goal, not permission to
-        // exceed the selected descent rate. Show the reachable arrival instead.
-        arrivalsAboveField.add(points[i]!);
-        original[i]!.high = maximum;
-        b.high = Math.min(maximum, p.high + up);
-      }
-      if (b.low > b.high + 1e-7) {
-        // Find the nearest earlier incompatible bound. Only that interval is
-        // unsolved; independently feasible portions retain automatic planning.
-        let start = i - 1, required = { ...original[i]! };
-        for (; start >= 0; start--) {
-          const { up, down } = capabilities.get(section[start]!)!.total;
-          required.low -= up;
-          required.high += down;
-          required.low = Math.max(required.low, original[start]!.low);
-          required.high = Math.min(required.high, original[start]!.high);
-          if (required.low > required.high + 1e-7) break;
-        }
-        start = Math.max(0, start);
-        const issue = `${points[start]!.ident} → ${points[i]!.ident}: altitude constraints exceed the selected climb or descent performance`;
-        section.slice(start, i).forEach(affected => { affected.issue = issue; });
-        return [section.slice(0, start), section.slice(i)];
-      }
-    }
-    for (let i = bounds.length - 2; i >= 0; i--) {
-      const leg = section[i]!, { up, down: descent } = capabilities.get(leg)!.total;
-      const b = bounds[i]!, n = bounds[i + 1]!;
-      b.low = Math.max(b.low, n.low - up); b.high = Math.min(b.high, n.high + descent);
-    }
-    let altitude = clamp(height(section[0]!.targetFt), bounds[0]!.low, bounds[0]!.high);
-    for (const [i, leg] of section.entries()) {
-      const capability = capabilities.get(leg)!, { up, down: descent } = capability.total;
-      const b = bounds[i + 1]!;
-      if (leg.hold) leg.targetFt = altitudeAt(altitude);
-      const target = height(Math.max(leg.targetFt, leg.minimumAltitudeFt ?? -1500));
-      const endTarget = arrivalsAboveField.has(leg.to) ? height(arrivalElevation(leg.to)!) : target;
-      const end = clamp(endTarget, Math.max(b.low, altitude - descent), Math.min(b.high, altitude + up));
-      const path = profileRatePath(altitude, end, target, capability);
-      path[0]!.height = altitude; path.at(-1)!.height = end;
-      leg.path = [];
-      for (const [j, point] of path.entries()) {
-        const before = path[j - 1], endFt = altitudeAt(point.height);
-        if (before) {
-          const startFt = altitudeAt(before.height), step = endFt >= startFt ? 100 : -100;
-          // A <=100 ft height interval bounds the graph's straight-line error
-          // while actual performance/ETA uses the curved ISA height relation.
-          for (let ft = (step > 0 ? Math.floor(startFt / 100) + 1 : Math.ceil(startFt / 100) - 1) * 100;
-            step > 0 ? ft < endFt : ft > endFt; ft += step) {
-            leg.path.push({ distanceNm: before.distanceNm + (point.distanceNm - before.distanceNm) *
-              (performanceHeight(ft) - before.height) / (point.height - before.height), altitudeFt: ft });
-          }
-        }
-        leg.path.push({ distanceNm: point.distanceNm, altitudeFt: endFt });
-      }
-      const explicitTarget = overrides.get(JSON.stringify([profilePointKey(leg.from), profilePointKey(leg.to)]))?.altitudeFt;
-      if (explicitTarget !== undefined && Math.max(...leg.path.map(p => p.altitudeFt)) < explicitTarget - 1) leg.issue = 'Cruise target not reached';
-      const elevation = arrivalElevation(leg.to);
-      const endFt = altitudeAt(end);
-      if (!leg.hold && arrivalsAboveField.has(leg.to) && elevation !== undefined && endFt > elevation + 1) {
-        const feet = (value: number) => (Math.round(value / 10) * 10).toLocaleString('en-US');
-        leg.issue = `${leg.to.ident}: arrive at ${feet(endFt)} ft MSL, ${feet(endFt - elevation)} ft above field elevation · selected descent ${aircraft.descent.rateFpm} ft/min`;
-      }
-      altitude = end;
-    }
-    // Automatic fixes divide one continuous climb/cruise/descent solution. They
-    // do not each impose another requirement to reach the default cruise target.
-    if (section.every(leg => leg.path.every(p => p.altitudeFt < intent.cruiseAltitudeFt - 1))) {
-      const unachieved = section.find(leg => !leg.issue && !leg.hold &&
-        !(leg.from.approachPhase === 'approach' && leg.to.approachPhase === 'approach') &&
-        overrides.get(JSON.stringify([profilePointKey(leg.from), profilePointKey(leg.to)]))?.altitudeFt === undefined);
-      if (unachieved) unachieved.issue = 'Cruise target not reached';
-    }
-    return [];
+    start = end;
   };
-  const solve = () => {
-    const pending = [run]; run = [];
-    while (pending.length) pending.push(...solveSection(pending.pop()!));
-  };
-  for (const leg of result.legs) {
-    if (!leg.issue && leg.minimumAltitudeFt !== undefined) {
-      for (const point of [leg.from, leg.to]) {
-        const elevation = arrivalElevation(point);
-        if (elevation !== undefined && leg.minimumAltitudeFt > elevation) arrivalsAboveField.add(point);
-      }
-      const conflict = [leg.from, leg.to].find(point => pointBounds(point).high < leg.minimumAltitudeFt!);
-      if (conflict) leg.issue = `${leg.from.ident} → ${leg.to.ident}: leg minimum ${leg.minimumAltitudeFt.toLocaleString('en-US')} ft conflicts with the crossing altitude at ${conflict.ident}`;
+  for (const position of profile.points) {
+    const { point } = position, bound = constraints.get(point)!;
+    const end = (position.incomingIndex ?? -1) + 1;
+    if (bound.ground) {
+      targetUntil(end, activeFt);
+      activeFt = cruise;
+      previous = undefined;
+      continue;
     }
-    if (!leg.issue && gradient(leg) === undefined) leg.issue = `${leg.from.ident} → ${leg.to.ident}: selected climb performance is unavailable`;
-    if (leg.issue || run.length && run.at(-1)!.to !== leg.from) solve();
-    if (!leg.issue) run.push(leg);
+    if (previous) position.changeFrom = previous;
+    const crossing = bound.crossing;
+    if (crossing?.relation === 'level') {
+      const { altitudeFt } = crossing;
+      const timing = previous && (crossing.timing ?? defaultAltitudeTiming(previous.altitudeFt, altitudeFt));
+      targetUntil(end, timing === 'start' ? altitudeFt : previous?.altitudeFt ?? cruise, timing);
+      activeFt = altitudeFt;
+      previous = { ident: point.ident, altitudeFt };
+    } else if (point === first?.from) {
+      previous = { ident: point.ident, altitudeFt: clamp(first.targetFt, boundsAt(bound, undefined, first)) };
+    }
   }
-  solve();
+  targetUntil(legs.length, activeFt);
+}
+
+function arrivalIssue(leg: ProfileLeg, point: PointConstraint, low: number, rate: number) {
+  const ground = point.fieldFt, end = leg.path.at(-1)!.altitudeFt;
+  if (ground === undefined) {
+    if (point.exact) return;
+    leg.arrivalStatus = 'unresolved';
+    return `${leg.to.ident}: field elevation unknown · set an exact crossing altitude to plan the arrival`;
+  }
+  if (end > ground + 1) {
+    leg.arrivalStatus = 'overhead';
+    const reason = point.low > ground ? 'manual crossing' : legBounds(leg).low > ground ? 'leg minimum' :
+      `selected descent ${rate} ft/min · ${((end - ground) / rate).toFixed(1)} more min to field elevation`;
+    return `${leg.to.ident}: arrive at ${feet(end)} ft MSL, ${feet(end - ground)} ft above field elevation · ${reason}`;
+  }
+  if (low < ground - 1 && (leg.path.at(-2)?.altitudeFt ?? end) < end - 1e-6) {
+    leg.arrivalStatus = 'unresolved';
+    return `${leg.to.ident}: path climbs to field elevation (${feet(ground)} ft MSL) · review arrival altitude`;
+  }
+  return undefined;
+}
+
+/** Advisory checks run only after the whole section is solved. They cannot
+ * change the path or turn a missed target into an infeasible leg. */
+function diagnoseSection(section: ProfileLeg[], constraints: ReadonlyMap<RouteWaypoint, PointConstraint>,
+  cruise: number, descentRate: number, issues: string[]) {
+  let lowest = Infinity, highest = -Infinity;
+  let span: { start: string; ft: number; low: number; high: number } | undefined;
+  for (const leg of section) {
+    const { low, high } = profileAltitudeRange(leg.path)!;
+    lowest = Math.min(lowest, low);
+    highest = Math.max(highest, high);
+    const from = constraints.get(leg.from)!, to = constraints.get(leg.to)!;
+    if (leg.hold) continue;
+    if (leg.savedTarget && (leg.targetFt < low - 1 || leg.targetFt > high + 1)) {
+      const nearest = clamp(leg.targetFt, { low, high });
+      leg.issue = `${leg.from.ident} → ${leg.to.ident}: Cruise target not reached · target ${feet(leg.targetFt)} ft, closest ${feet(nearest)} ft`;
+    }
+
+    // Automatic fixes do not break a pair of equal authored crossings.
+    if (from.exact || from.ground) {
+      span = from.exact && from.low !== from.fieldFt
+        ? { start: leg.from.ident, ft: from.low, low: from.low, high: from.low } : undefined;
+    }
+    if (span && clamp(span.ft, boundsAt(from, undefined, leg)) !== span.ft) span = undefined;
+    if (span) {
+      span.low = Math.min(span.low, low);
+      span.high = Math.max(span.high, high);
+      if (to.exact && to.low === span.ft && to.low !== to.fieldFt &&
+          (span.low < span.ft - 1 || span.high > span.ft + 1))
+        issues.push(`${span.start} → ${leg.to.ident}: planned ${feet(span.low)}–${feet(span.high)} ft between equal crossings`);
+    }
+    if (to.ground) {
+      const arrival = arrivalIssue(leg, to, low, descentRate);
+      if (arrival) {
+        if (leg.issue) issues.push(leg.issue);
+        leg.issue = arrival;
+      }
+    }
+    if (from.fieldFt !== undefined && (leg.path[1]?.altitudeFt ?? Infinity) < from.fieldFt - 1e-6)
+      issues.push(`${leg.from.ident}: path descends from field elevation · review departure altitude`);
+  }
+  // Only one default cruise warning per connected section.
+  if (highest < cruise - 1 || lowest > cruise + 1) {
+    const missed = section.find(leg => !leg.issue && !leg.hold && !leg.savedTarget && leg.targetFt === cruise &&
+      clamp(cruise, legBounds(leg)) === cruise &&
+      !(leg.from.approachPhase === 'approach' && leg.to.approachPhase === 'approach'));
+    if (missed) missed.issue = `Cruise target not reached · default ${feet(cruise)} ft, closest ${feet(clamp(cruise, { low: lowest, high: highest }))} ft`;
+  }
+}
+
+function publishCrossings(result: FlightProfile, constraints: ReadonlyMap<RouteWaypoint, PointConstraint>) {
   const heights = new Map<RouteWaypoint, Map<number, number>>();
+  const unreachable = new Map<RouteWaypoint, number>();
   const setHeight = (point: RouteWaypoint, position: ProfilePosition) => {
     if (!heights.has(point)) heights.set(point, new Map());
     heights.get(point)!.set(position.distanceNm, position.altitudeFt);
   };
-  for (const leg of result.legs) if (leg.path.length) {
-    setHeight(leg.from, leg.path[0]!); setHeight(leg.to, leg.path.at(-1)!);
+  for (const leg of result.legs) {
+    if (leg.performanceGap?.end.distanceNm === leg.endNm) unreachable.set(leg.to, leg.performanceGap.reachableFt);
+    if (leg.path.length) {
+      setHeight(leg.from, leg.path[0]!); setHeight(leg.to, leg.path.at(-1)!);
+    }
   }
   result.points = result.points.map(p => {
-    const bound = pointBounds(p.point);
-    const altitudeFt = heights.get(p.point)?.get(p.distanceNm) ?? (bound.low === bound.high ? bound.low : undefined);
-    return { ...p, ...(altitudeFt === undefined ? {} : { altitudeFt }) };
+    const reachableFt = unreachable.get(p.point);
+    if (reachableFt !== undefined) {
+      const bound = constraints.get(p.point)!;
+      const anchor = heights.get(p.point)?.get(p.distanceNm) ?? (bound.exact ? bound.low : bound.fieldFt);
+      return { ...p, reachableFt, anchorOnly: true as const, ...(anchor === undefined ? {} : { altitudeFt: anchor }) };
+    }
+    const altitudeFt = heights.get(p.point)?.get(p.distanceNm);
+    if (altitudeFt === undefined) {
+      const bound = constraints.get(p.point)!;
+      const anchor = bound.low <= bound.high && (bound.low === bound.fieldFt || bound.exact);
+      return anchor ? { ...p, altitudeFt: bound.low, anchorOnly: true as const } : p;
+    }
+    const limit = p.point.procedureAltitude;
+    if (limit && (limit.low !== null && altitudeFt < limit.low - 1e-6 ||
+        limit.high !== null && altitudeFt > limit.high + 1e-6)) {
+      const published = limit.low === null ? `≤ ${feet(limit.high!)}` : limit.high === null ? `≥ ${feet(limit.low)}` :
+        limit.low === limit.high ? feet(limit.low) : `${feet(limit.low)}–${feet(limit.high)}`;
+      result.issues.push(`${p.point.ident}: planned ${feet(altitudeFt)} ft conflicts with published ${published} ft`);
+    }
+    return { ...p, altitudeFt };
   });
-  result.issues = [...new Set(result.legs.flatMap(leg => leg.issue ? [leg.issue] : []))];
-  return result;
 }
-const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
+
+/** Prepare the fixed geometry, constraints and targets once per wind solution.
+ * A supplied baseline contributes geometry only. Never carry a previous path,
+ * failure or resolved altitude into the next pass. */
+export function createProfileSolver(plan: RoutePlan, intent = plan.profile ?? DEFAULT_ROUTE_PROFILE,
+  geometry: ReturnType<typeof routeProfileGeometry> = routeProfileGeometry(plan)) {
+  const points = geometry.points.map(({ point, distanceNm, incomingIndex }) =>
+    ({ point, distanceNm, ...(incomingIndex === undefined ? {} : { incomingIndex }) }));
+  const overrides = new Map(intent.legs.map(l => [profileLegKey(l.from, l.to), l]));
+  const legs = geometry.legs.map(({ from, to, coordinates, startNm, endNm, hold, estimated, routeLegIndex }): ProfileLeg => {
+    const key = profileLegKey(profilePointKey(from), profilePointKey(to)), override = overrides.get(key);
+    overrides.delete(key);
+    return { from, to, coordinates, startNm, endNm, hold, estimated,
+      ...(routeLegIndex === undefined ? {} : { routeLegIndex }),
+      targetFt: override?.altitudeFt ?? intent.cruiseAltitudeFt,
+      ...(override?.altitudeFt === undefined ? {} : { savedTarget: true }),
+      ...(override?.minimumAltitudeFt === undefined ? {} : { minimumAltitudeFt: override.minimumAltitudeFt }),
+      ...(override?.maximumAltitudeFt === undefined ? {} : { maximumAltitudeFt: override.maximumAltitudeFt }),
+      climb: override?.climb ?? { mode: intent.climbMode ?? 'cruise' }, path: [] };
+  });
+  const prepared: FlightProfile = { legs, points, orphaned: overrides.size, issues: [] };
+  const initialFt = legs[0]?.targetFt ?? intent.cruiseAltitudeFt;
+  const constraints = pointConstraints(plan, prepared, intent);
+  planLevels(prepared, constraints, intent.cruiseAltitudeFt);
+  constrainLegs(legs, constraints);
+  return (rates?: readonly (readonly ProfileRate[])[]): FlightProfile => {
+    const result: FlightProfile = { ...prepared, legs: legs.map(leg => ({ ...leg, path: [] })), issues: [] };
+    if (intent.aircraft) {
+      const sections = solveProfile(result.legs, constraints, initialFt, intent.aircraft, rates);
+      for (const section of sections) diagnoseSection(section, constraints, intent.cruiseAltitudeFt, intent.aircraft.descent.rateFpm, result.issues);
+      publishCrossings(result, constraints);
+    }
+    result.issues = [...new Set([...result.issues, ...result.legs.flatMap(leg => leg.issue ? [leg.issue] : [])])];
+    return result;
+  };
+}
+
+/** Published restrictions are advisory and never feed back into the solver. */
+export function calculateFlightProfile(plan: RoutePlan, intent = plan.profile ?? DEFAULT_ROUTE_PROFILE, rates?: readonly (readonly ProfileRate[])[]): FlightProfile {
+  return createProfileSolver(plan, intent)(rates);
+}

@@ -20,7 +20,8 @@ import { refinementTerminal, refinementPublishedCatalog } from '../fixtures/rout
 import { jsonIdentity } from '../../src/core/data/json-identity';
 import departures from '../fixtures/route-departures.json';
 import { departureNavigation } from '../fixtures/route-departure-navigation';
-import { attachRouteDepartures, captureRadialPositions, createRouteResolver, migrateRouteProfileClimb } from '@zlayer/domain';
+import { createRouteResolver } from '@zlayer/domain';
+import { normalizeResolvedRoute } from '../../src/layers/routes/resolver';
 import { EdgePanels, PanelDefaults } from '../../src/core/ui/edge-panels';
 import { FeatureDetailsPanel } from '../../src/workspace/feature-details-panel';
 import { createMetarClient } from '../../src/layers/metar-taf/metar/client';
@@ -146,18 +147,16 @@ function Fixture() {
   };
   const [plate, setPlate] = useState('');
   const [revision, refresh] = useState(0);
-  const resolved = useMemo(() => resolve(draft), [draft, revision]);
-  const normalized = useMemo(() => captureRadialPositions(attachRouteDepartures(migrateRouteProfileClimb(draft, resolved), resolved, terminal), resolved), [draft, resolved]);
-  useEffect(() => { if (draft !== normalized) setDraft(current => current === draft ? normalized : current); }, [draft, normalized, setDraft]);
-  const plan = useMemo(() => {
-    const plan = draft === normalized ? resolved : resolve(normalized);
+  const { plan, normalized } = useMemo(() => {
+    const result = normalizeResolvedRoute(draft, resolve(draft), resolve, terminal);
     if (new URLSearchParams(location.search).has('long-constraints')) {
       // Exercise compact NavLog layout independently of published procedure geometry.
-      const point = plan.waypoints.find(point => point.approachPhase);
+      const point = result.plan.waypoints.find(point => point.approachPhase);
       if (point) point.procedureConstraint = '≥ 13,000 ft · RNP 1 / ≥ 13,000 ft · ≤ 230 kt';
     }
-    return plan;
-  }, [draft, normalized, resolved]);
+    return result;
+  }, [draft, revision]);
+  useEffect(() => { if (draft !== normalized) setDraft(current => current === draft ? normalized : current); }, [draft, normalized, setDraft]);
   useEffect(() => {
     if (!new URLSearchParams(location.search).has('profile')) return;
     profilePlugins.terrain.input.set({ catalog, enabled: false, coverage: 'route', altitude: null,

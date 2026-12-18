@@ -50,9 +50,10 @@ that displayed result until the replacement is complete, so the initial climb
 does not jump to still air during every refresh. A failed refresh retains that
 matching result and its timestamps with **refresh failed** in the status and the
 full error in the disclosure. Route or performance edits, selected forecast-time changes and provider
-changes invalidate the old flight immediately. Loading or failure without a
-matching completed result shows the labeled still-air estimate. Retained results
-never extend the request deadline.
+changes invalidate the old flight immediately. Returning to an earlier departure
+selection starts a new calculation even if its timestamp matches an old request.
+Loading or failure without a matching completed result shows the labeled
+still-air estimate. Retained results never extend the request deadline.
 
 `useRouteFlight` computes the still-air baseline once per resolved plan and passes
 it into the wind solver. A foreground input identity owns cancellation; immutable
@@ -63,9 +64,9 @@ solution, rebinding its waypoints to the current plan for row lookups and edits.
 Resolver revisions and display metadata alone do not restart wind calculations.
 Completed requests can publish while a newer background refresh is pending, retaining their
 own provenance. Disposed owners cannot publish. Ordinary UI renders reuse the
-request and baseline. Summary rows and the open NavLog reuse
-the resulting profile and leg performance; consumption lookups index profile legs
-by waypoint occurrence.
+request and baseline. Each wind solve prepares the fixed geometry, crossing
+bounds and level targets once. Each pass computes fresh paths, reachable limits
+and diagnostics. The summary and open NavLog share the resulting rows.
 
 ## One wind-adjusted flight solution
 
@@ -87,14 +88,16 @@ station's current altitude. The solver expresses this capability in the integral
 height coordinate from [the altitude model](profile.md#altitude-calculation),
 multiplying the physical gradient by local TAS/IAS. The existing
 constraint solver integrates these capabilities in both directions and intersects
-their piecewise-linear envelopes. It retains crossings, whole-leg minima,
+their piecewise-linear envelopes. It retains crossing windows, level changes
+and their timing, legacy whole-leg limits,
 localized conflicts and the reachable arrival-above-field behavior.
 
-If a still-air constraint leaves a path unsolved, the first wind query uses a
-private sampling estimate between known altitude anchors. This allows a headwind
-to make a previously unreachable climb or descent crossing feasible. Unknown
-endpoints remain unknown. This estimate never becomes a displayed path or time:
-every returned result goes through the normal performance/constraint solver.
+When climb or descent performance falls short in still air, the first wind
+query can estimate a path between the two limiting bounds. For example, a
+climb into a window uses its lower edge and a descent uses its upper edge.
+This lets a headwind make a previously unreachable crossing feasible.
+Conflicting pilot inputs and unknown departure elevations get no such estimate.
+Every displayed path and time still passes through the performance and constraint solver.
 
 Time and fuel integrate the resulting path, split at every phase boundary and
 wind cell. This preserves the entered ft/min rather than changing time on a
@@ -105,12 +108,21 @@ above. These tolerances bound the iteration, not forecast error. Spatial
 sampling, fixed aircraft IAS/rates, ISA conditions, and
 the model grid remain planning approximations. Temperature, weight-dependent
 performance tables and procedure VNAV are not inferred.
-If wind makes a previously reachable hard crossing infeasible, retain that
-constraint diagnosis and withhold the affected path/time. Do not replace the
-missing path's winds with calm and resurrect the infeasible solution.
+If wind makes a hard crossing infeasible, keep that diagnosis and withhold the
+path and time for the full conflicting interval. An unsolved interval or an
+unflyable track breaks the forecast ETA. Subsequent independent legs use still
+air for altitude, time and fuel, with no forecast coverage or wind component.
+The preceding valid legs still iterate to convergence. A retry of the failing
+span can use the corrected time at its start, but its provisional times never
+reach subsequent legs or the displayed totals. Cumulative time and fuel
+remain unknown. A solved zero-duration leg needs no wind coverage.
 
-Each row shows circular time-averaged heading and distance/elapsed-time GS, rather
-than an arithmetic average of segment speeds. Heading is magnetic when WMM is
+For a solved leg, still-air and forecast calculations use the same cells and
+phase boundaries. Heading is a circular average weighted by elapsed time, even
+on a great-circle leg whose track changes in still air. GS is total distance
+divided by elapsed time. Beyond the 8,192-cell budget, the phase durations
+still give time, GS and fuel in still air. The average heading is unavailable.
+Heading is magnetic when WMM is
 available, otherwise explicitly true. **MH/TC** keeps this heading beside the
 original geometric true course, including when wind makes heading unavailable.
 Curved paths retain **Varies**. **GS/Wind** labels the combined groundspeed and wind-indicator column.

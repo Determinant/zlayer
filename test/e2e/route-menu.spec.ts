@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './route-test';
 
 const coordinateFormats = [
   [/^ForeFlight/, '374529N/1223030W'],

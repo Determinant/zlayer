@@ -8,7 +8,7 @@ adding more data sources. Current capabilities and planned work are listed separ
 ## Implemented baseline
 
 - [NavLog altitude planning](../../src/layers/routes/profile.md): compact crossing
-  edits, leg cruise targets and minima, saved aircraft performance, no-wind
+  windows, timed altitude changes across fixes, cruise comparisons, saved aircraft performance, no-wind
   Leg/Total time and fuel, a collapsible flight
   profile, and optional terrain maxima across an adjustable ±1–8 NM corridor,
   with hover/tap clearance inspection linked to a map marker.

@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './route-test';
 import type {} from '../browser/profile-probe';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
@@ -98,6 +98,34 @@ test('Routes publishes its solved profile while NavLog and the graph are closed'
   expect((await paths())!.at(-1)!.at(-1)!.altitudeFt).toBe(2000);
 });
 
+test('a permissive departure ceiling keeps the field start and the entire published path', async ({ page }) => {
+  await open(page, 'profile&profile-arrival');
+  await aircraft(page);
+  await crossing(page, 'KSJC', '60');
+  const path = () => page.evaluate(() => window.profileConnections.flight()?.legs[0]?.path);
+  const before = await path();
+  expect(before?.[0]?.altitudeFt).toBe(13);
+  const departure = page.getByRole('button', { name: 'Edit altitude at KSFO', exact: true });
+  await departure.click();
+  const dialog = page.getByRole('dialog', { name: 'KSFO altitude', exact: true });
+  await dialog.getByLabel('Crossing maximum ft MSL').fill('8500');
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(departure).toHaveAttribute('title', /Required ≤8,500 ft · Planned 13 ft/);
+  expect(await path()).toEqual(before);
+  await crossing(page, 'KSJC', '18000');
+  await expect(departure).toHaveText('≤8,500');
+  await expect(departure).toHaveAttribute('title', /Required ≤8,500 ft · Crossing unresolved/);
+  await departure.click();
+  await expect(dialog).toContainText('Planned crossing unavailable');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true }).click();
+  await expect(page.getByRole('dialog')).toContainText(/Reachable [\d,]+ ft · [\d,]+ ft short/);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await expect(page.locator('.profile-reachable')).toHaveCount(1);
+  await expect(page.locator('.profile-flight')).toHaveCount(0);
+});
+
 test('terrain recovery retains the plotted envelope and scale while coalescing repair notifications', async ({ page }) => {
   await open(page, 'profile&profile-probe');
   await aircraft(page);
@@ -140,6 +168,7 @@ for (const width of [320, 1280]) test(`selected approach keeps the profile conti
     }));
   });
   await open(page, 'profile&long-constraints');
+  await expect(page.getByText(/Procedure VNAV is not modeled/)).toBeVisible();
   await crossing(page, 'RW28R', '13');
   await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
   await expect(page.locator('.profile-flight')).toHaveCount(5);
@@ -177,6 +206,16 @@ for (const width of [320, 1280]) test(`selected approach keeps the profile conti
   await show(page);
   await expect(page.locator('.profile-flight')).toHaveCount(5);
   await expect(page.getByRole('button', { name: 'Edit altitude at RW28R', exact: true })).toHaveText('13');
+  await page.evaluate(() => {
+    const key = 'zlayer-plugin:routes:draft', draft = JSON.parse(localStorage.getItem(key)!);
+    draft.entries.pop();
+    localStorage.setItem(key, JSON.stringify(draft));
+  });
+  await page.reload(); await show(page);
+  await expect(page.getByRole('button', { name: 'Edit altitude at VIKYU', exact: true })).toHaveCount(1);
+  await expect(page.locator('.profile-caption')).not.toContainText('holds: 1 circuit');
+  await expect(page.locator('.profile-flight')).toHaveCount(2);
+  await expect(page.locator('.route-navlog-notes')).toContainText('profile end at RW28R');
 });
 
 async function open(page: Page, query = 'profile') {
@@ -193,11 +232,11 @@ async function show(page: Page) {
   await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 }
-async function crossing(page: Page, ident: string, altitude: string, cruise?: string) {
+async function crossing(page: Page, ident: string, altitude: string) {
   await page.getByRole('button', { name: `Edit altitude at ${ident}`, exact: true }).click();
   const dialog = page.getByRole('dialog', { name: `${ident} altitude`, exact: true });
-  await dialog.getByLabel('Crossing altitude ft MSL').fill(altitude);
-  if (cruise !== undefined) await dialog.getByLabel('Incoming leg cruise altitude ft MSL').fill(cruise);
+  await dialog.getByLabel('Crossing minimum ft MSL').fill(altitude);
+  await expect(dialog.getByLabel('Crossing maximum ft MSL')).toHaveValue(altitude);
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog).toBeHidden();
 }
@@ -214,7 +253,7 @@ async function aircraft(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
-test('a whole-leg minimum keeps a solid achievable descent and reports arrival above field elevation', async ({ page }, info) => {
+async function openArrival(page: Page) {
   await page.addInitScript(() => {
     if (localStorage.getItem('zlayer-plugin:routes:draft')) return;
     localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({ version: 2,
@@ -224,36 +263,92 @@ test('a whole-leg minimum keeps a solid achievable descent and reports arrival a
     }));
   });
   await open(page, 'profile&profile-arrival');
-  await crossing(page, '350000N1223000W', '0');
+  await page.getByRole('button', { name: 'Edit altitude at 350000N1223000W', exact: true }).click();
+  await page.getByLabel('Crossing maximum ft MSL').fill('0');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+}
+
+test('crossing windows and cross-fix timing survive reload and reset independently', async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openArrival(page);
+  const cruise = page.getByLabel('Default cruise altitude ft MSL');
+  await cruise.fill('19000');
+  await cruise.press('Enter');
+  await expect(page.getByText(/Still using 11,500 ft/)).toBeVisible();
+  await cruise.fill('11500');
+  await cruise.press('Enter');
+  await expect(page.getByText(/Still using/)).toHaveCount(0);
+  const edit = (ident: string) => page.getByRole('button', { name: `Edit altitude at ${ident}`, exact: true });
+  const selected = edit('374300N1223000W');
+  await selected.click();
+  const dialog = page.getByRole('dialog');
+  const min = dialog.getByLabel('Crossing minimum ft MSL');
+  const max = dialog.getByLabel('Crossing maximum ft MSL');
+  await min.fill('5000');
+  await expect(max).toHaveValue('5000');
+  await max.fill('4000');
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(max).toBeFocused();
+  await max.fill('6000');
+  await expect(dialog).toContainText('Cross between 5,000 and 6,000 ft');
+  await expect(dialog.getByRole('group', { name: 'Altitude change timing' })).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(selected).toHaveText('6,0005,000–6,000');
+  await page.reload(); await show(page);
+  await expect(selected).toHaveText('6,0005,000–6,000');
+  await crossing(page, '360000N1223000W', '7500');
+  await selected.click();
+  await max.fill('5000');
+  const start = dialog.getByRole('button', { name: 'Start at 360000N1223000W' });
+  await expect(dialog.getByRole('button', { name: 'Finish at 374300N1223000W' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(dialog).toContainText('Climb · 370000N1223000W → 374300N1223000W');
+  await expect(dialog).toContainText('Maintain 5,000 ft after crossing');
+  await expect(dialog.getByRole('button', { name: 'Apply', exact: true })).toBeInViewport();
+  expect(await dialog.locator('.profile-timing button').evaluateAll(buttons =>
+    buttons.every(b => b.scrollWidth <= b.clientWidth + 1 && b.scrollHeight <= b.clientHeight + 1))).toBe(true);
+  await dialog.screenshot({ path: info.outputPath('timing-compact.png') });
+  await start.click();
+  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(edit('370000N1223000W')).toHaveText('5,000');
+  await page.reload(); await show(page); await selected.click();
+  await expect(start).toHaveAttribute('aria-pressed', 'true');
+  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
+  await expect(edit('370000N1223000W')).toHaveText('7,500');
+  await expect(selected).not.toHaveAttribute('title', /Required/);
+});
+
+test('an exact level keeps a solid achievable descent and reports arrival above field elevation', async ({ page }, info) => {
+  await openArrival(page);
   const edit = page.getByRole('button', { name: 'Edit altitude at 374300N1223000W', exact: true });
   await edit.click();
   const dialog = page.getByRole('dialog', { name: '374300N1223000W altitude', exact: true });
-  await expect(dialog.getByText('370000N1223000W → 374300N1223000W minimum altitude', { exact: true })).toBeVisible();
-  await dialog.getByLabel('Incoming leg minimum altitude ft MSL').fill('11500');
+  await dialog.getByLabel('Crossing minimum ft MSL').fill('11500');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(edit).toHaveText('11,500·');
+  await expect(edit).toHaveText('11,500');
   await expect(page.getByRole('button', { name: 'Edit altitude at 360000N1223000W', exact: true })).toHaveText('11,500');
   await expect(page.getByRole('button', { name: 'Edit altitude at 370000N1223000W', exact: true })).toHaveText('11,500');
   await expect(page.locator('.profile-issues')).toContainText('above field elevation · selected descent 500 ft/min');
+  await expect(page.getByLabel('Route totals')).toContainText('Overhead');
   await expect(page.getByRole('button', { name: 'Expand altitude profile', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
   await expect(page.locator('.profile-flight')).toHaveCount(4);
   await expect(page.locator('.profile-flight[stroke-dasharray]')).toHaveCount(0);
+  await expect(page.locator('.profile-transition text')).toHaveText(['TOC', 'TOD']);
   const lastRow = page.locator('.route-navlog-row').last();
   await expect(lastRow.locator('.navlog-time')).toHaveText([/^\d+:\d{2}$/, /^\d+:\d{2}$/]);
   await expect(lastRow.locator('.navlog-gallons')).toHaveText([/^\d+\.\d$/, /^\d+\.\d$/]);
   await page.locator('.route-navlog-panel').screenshot({ path: info.outputPath('arrival-and-consumption.png') });
   await page.reload(); await show(page);
-  await expect(edit).toHaveText('11,500·');
+  await expect(edit).toHaveText('11,500');
   await edit.click();
-  await expect(dialog.getByLabel('Incoming leg minimum altitude ft MSL')).toHaveValue('11500');
-  await dialog.getByLabel('Incoming leg minimum altitude ft MSL').fill('');
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(dialog.getByLabel('Crossing minimum ft MSL')).toHaveValue('11500');
+  await dialog.getByRole('button', { name: 'Reset', exact: true }).click();
   await expect(page.locator('.profile-flight')).toHaveCount(4);
   await expect(page.locator('.profile-issues')).toHaveCount(0);
+  await expect(page.getByLabel('Route totals')).not.toContainText('Overhead');
   await edit.click();
-  await dialog.getByLabel('Crossing condition').selectOption('above');
-  await dialog.getByLabel('Crossing altitude ft MSL').fill('11500');
+  await dialog.getByLabel('Crossing minimum ft MSL').fill('11500');
+  await dialog.getByLabel('Crossing maximum ft MSL').fill('');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(edit).toHaveText('≥11,500');
   await expect(page.locator('.profile-flight')).toHaveCount(4);
@@ -594,21 +689,21 @@ test('altitude cells retain compact rows and edit an explicit fix and incoming l
   const heights = await page.locator('.route-navlog-row').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
   expect(heights).toEqual([32, 32]);
   await crossing(page, 'KSFO', '0');
-  await crossing(page, 'KSJC', '60', '6500');
-  await expect(page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true })).toHaveText('60·');
+  await crossing(page, 'KSJC', '60');
+  await expect(page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true })).toHaveText('60');
   await page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'KSJC altitude', exact: true });
-  await expect(dialog.getByText('KSFO → KSJC cruise target', { exact: true })).toBeVisible();
-  await expect(dialog.getByLabel('Incoming leg cruise altitude ft MSL')).toHaveValue('6500');
-  await dialog.getByLabel('Incoming leg cruise altitude ft MSL').fill('');
-  await expect(dialog.getByLabel('Incoming leg cruise altitude ft MSL')).toHaveAttribute('placeholder', 'Default · 5,500');
+  await expect(dialog).toContainText('Climb · KSFO → KSJC');
+  await expect(dialog.getByLabel('Crossing minimum ft MSL')).toHaveValue('60');
+  await expect(dialog.getByLabel('Crossing maximum ft MSL')).toHaveValue('60');
+  await expect(dialog.getByRole('group', { name: 'Altitude change timing' })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
   await aircraft(page);
   await page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true }).click();
   await expect(dialog.getByText('80 KIAS · 600 ft/min', { exact: true })).toBeVisible();
-  await expect(dialog.getByRole('option', { name: 'Default · Cruise climb', exact: true })).toHaveCount(1);
+  await expect(dialog.getByRole('option', { name: 'Cruise', exact: true })).toHaveCount(1);
   await expect(dialog.getByRole('option', { name: 'Cruise climb', exact: true })).toHaveCount(0);
   await dialog.getByLabel('Incoming leg climb performance').selectOption('custom');
   await dialog.getByLabel('Leg climb speed KIAS').fill('85');
@@ -644,14 +739,15 @@ test('altitude cells retain compact rows and edit an explicit fix and incoming l
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await page.evaluate(() => {
     const key = 'zlayer-plugin:routes:draft', draft = JSON.parse(localStorage.getItem(key)!);
-    draft.profile.legs[0].climb = { mode: 'cruise' };
+    const [from, to] = draft.profile.crossings;
+    draft.profile.legs = [{ from: from.point, to: to.point, climb: { mode: 'cruise' } }];
     localStorage.setItem(key, JSON.stringify(draft));
   });
   await page.reload(); await show(page);
   await page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true }).click();
   await expect(dialog.getByLabel('Incoming leg climb performance')).toHaveValue('default');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:routes:draft')!).profile.legs[0].climb)).toBeUndefined();
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:routes:draft')!).profile.legs)).toEqual([]);
   await page.getByRole('button', { name: 'Aircraft Performance', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Aircraft Performance', exact: true }).getByLabel('Cruise climb rate ft/min')).toHaveValue('600');
 });

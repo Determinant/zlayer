@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './route-test';
 import type {} from '../browser/wind-probe';
 import { gridFixture } from '../fixtures/awc-grids';
 import { WEATHER_NOW } from '../fixtures/awc-advisories';
@@ -19,6 +19,28 @@ async function open(page: Page, { unloaded = false, panel = false } = {}) {
   await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 }
+
+test('cruise comparisons request wind only on demand and preserve manual crossing limits', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Edit altitude at 370000N1210000W', exact: true }).click();
+  await page.getByLabel('Crossing maximum ft MSL').fill('10500');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
+  const before = await page.evaluate(() => window.windProbe.calls.length);
+  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  const compare = page.locator('.profile-compare');
+  await expect(compare).toBeVisible();
+  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(before);
+  await compare.locator('summary').click();
+  await expect(compare.locator('.profile-estimate').filter({ hasText: 'Forecast winds' })).toHaveCount(3);
+  expect(await page.evaluate(() => window.windProbe.calls.length)).toBeGreaterThan(before);
+  const field = page.getByLabel('Default cruise altitude ft MSL');
+  await expect(field).toHaveValue('11500');
+  await compare.getByRole('button', { name: 'Use 9,500 ft cruise target' }).click();
+  await expect(field).toHaveValue('9500');
+  await page.getByRole('button', { name: 'Edit altitude at 370000N1210000W', exact: true }).click();
+  await expect(page.getByLabel('Crossing maximum ft MSL')).toHaveValue('10500');
+});
 
 test.describe('ETD editing', () => {
   test.use({ timezoneId: 'America/Los_Angeles', hasTouch: true });
@@ -203,6 +225,30 @@ test('wind bridge updates headings, GS and shared totals; unload and stale respo
   await expect(page.locator('.navlog-wind')).toHaveCount(0);
 });
 
+test('returning to a previous departure cannot resurrect a superseded flight', async ({ page }) => {
+  await open(page);
+  const totals = page.getByLabel('Route totals');
+  const before = await totals.innerText();
+  const initial = Date.UTC(2026, 8, 21, 12);
+  await page.evaluate(t => { window.windProbe.deferred = true; window.windProbe.time(t + 3_600_000); }, initial);
+  await expect(totals).toHaveAttribute('title', 'Loading winds · still-air estimate');
+  const call = await page.evaluate(() => window.windProbe.calls.length - 1);
+  await page.evaluate(t => window.windProbe.time(t), initial);
+  await expect.poll(() => page.evaluate(i => window.windProbe.calls[i]!.signal.aborted, call)).toBe(true);
+  await expect(totals).toHaveAttribute('title', 'Loading winds · still-air estimate');
+  await expect(page.locator('.navlog-wind')).toHaveCount(0);
+  await expect(totals).not.toHaveText(before, { useInnerText: true });
+  await page.evaluate(i => { window.windProbe.calls[i]!.resolve(); window.windProbe.calls.at(-1)!.reject('Offline'); }, call);
+  await expect(totals).toHaveAttribute('title', 'Winds unavailable · still-air estimate');
+  await expect(page.locator('.navlog-wind')).toHaveCount(0);
+});
+
+test('zero-distance visits do not turn full forecast coverage into partial coverage', async ({ page }) => {
+  await seed(page, 11500, '370000N1220000W');
+  await page.goto('/test/browser/routes.html?profile&profile-probe&wind-probe');
+  await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
+});
+
 test('unchanged wind context publications leave the settled flight and profile stable', async ({ page }) => {
   await page.clock.install();
   await open(page);
@@ -226,7 +272,7 @@ test('unchanged altitude controls and background wind refresh preserve the first
   await page.evaluate(() => window.windProbe.time(null));
   await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '370000N1220000W altitude', exact: true });
-  await dialog.getByLabel('Crossing altitude ft MSL').fill('0');
+  await dialog.getByLabel('Crossing maximum ft MSL').fill('0');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   const totals = page.getByLabel('Route totals');
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
@@ -322,7 +368,7 @@ test('the full app keeps a settled wind solution stable between five-minute refr
 test('unchanged route resolution preserves the completed climb and row performance without another wind calculation', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Crossing altitude ft MSL').fill('0');
+  await page.getByRole('dialog').getByLabel('Crossing maximum ft MSL').fill('0');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
   await page.getByRole('button', { name: 'Expand altitude profile' }).click();
@@ -355,7 +401,7 @@ test('a failed background wind refresh retains the climb and provenance until a 
   await open(page);
   await page.evaluate(() => window.windProbe.time(null));
   await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Crossing altitude ft MSL').fill('0');
+  await page.getByRole('dialog').getByLabel('Crossing maximum ft MSL').fill('0');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   const totals = page.getByLabel('Route totals');
   await expect(totals).toHaveAttribute('title', 'Forecast winds');

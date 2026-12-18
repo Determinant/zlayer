@@ -1,5 +1,17 @@
 import type { ApproachLeg } from '@zlayer/contracts';
 
+/** Only compare unambiguous fixed crossings expressed in feet. Flight levels,
+ * conditional legs and complex restrictions remain available as source text. */
+export function terminalAltitude(leg: ApproachLeg) {
+  if (!leg.altitude || !['IF', 'TF', 'CF', 'DF', 'RF', 'AF'].includes(leg.path)) return;
+  const { first, second, restriction } = leg.altitude;
+  if (!/^-?\d+$/.test(first)) return;
+  const ft = Number(first);
+  if (restriction === 'B' && /^-?\d+$/.test(second)) return { low: Math.min(ft, Number(second)), high: Math.max(ft, Number(second)) };
+  if (second || !['', '+', '-'].includes(restriction)) return;
+  return { low: restriction === '-' ? null : ft, high: restriction === '+' ? null : ft };
+}
+
 export function terminalConstraint(leg: ApproachLeg): string {
   const labels: string[] = [];
   const altitude = (value: string) => value.startsWith('FL') ? value : `${Number(value).toLocaleString('en-US')} ft`;

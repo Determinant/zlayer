@@ -3,7 +3,7 @@ import { profilePointKey, type FlightProfile, type RouteWaypoint } from '@zlayer
 import type { TerrainProfile } from '../terrain/public';
 import { clearanceColor } from '../terrain/data';
 import { useProfileView } from './use-profile-view';
-import { createProfileInspector, type ProfileFocus } from './profile-inspection';
+import { createProfileInspector, profileTransitions, type ProfileFocus } from './profile-inspection';
 import { profileAirspaceAt, profileAirspacePrecedence, profileAirspaceSlices, type AirspaceCrossing } from './profile-airspace';
 import { ProfileAirspaceDetails, ProfileAirspaceShapes } from './profile-airspace-view';
 
@@ -30,15 +30,25 @@ export function ProfileChart({ profile, terrain, airspace = [], cruiseFt, onPoin
   const navigation = useProfileView(width, left, right, clearInspection), { view } = navigation;
   const total = Math.max(profile.points.at(-1)?.distanceNm ?? 0, profile.legs.at(-1)?.endNm ?? 0);
   const startNm = view.start * total, endNm = view.end * total;
-  const elevations = [...profile.legs.flatMap(l => [l.targetFt, ...l.path.map(p => p.altitudeFt)]), ...(terrain?.bins.flatMap(b => b.elevationFt === null ? [] : [b.elevationFt]) ?? [])];
-  const low = Math.min(0, Math.floor(Math.min(0, ...elevations) / 1000) * 1000);
-  const high = Math.max(2000, Math.ceil(Math.max(cruiseFt, ...elevations) * 1.12 / 1000) * 1000);
+  const { low, high } = useMemo(() => {
+    let min = 0, max = cruiseFt;
+    const include = (ft: number) => { min = Math.min(min, ft); max = Math.max(max, ft); };
+    for (const leg of profile.legs) {
+      include(leg.targetFt);
+      for (const p of leg.reachablePath ?? leg.path) include(p.altitudeFt);
+    }
+    for (const p of profile.points) if (p.altitudeFt !== undefined) include(p.altitudeFt);
+    for (const bin of terrain?.bins ?? []) if (bin.elevationFt !== null) include(bin.elevationFt);
+    return { low: Math.floor(min / 1000) * 1000, high: Math.max(2000, Math.ceil(max * 1.12 / 1000) * 1000) };
+  }, [profile, terrain, cruiseFt]);
   const sections = useMemo(() => {
     const resolved = profileAirspaceSlices(airspace, terrain, low);
     return { ...resolved, slices: profileAirspacePrecedence(resolved.slices) };
   }, [airspace, terrain, low]);
   const x = (nm: number) => left + (nm - startNm) / Math.max(.01, endNm - startNm) * (right - left);
   const y = (ft: number) => bottom - (ft - low) / (high - low) * (bottom - top);
+  const transitions = useMemo(() => profileTransitions(profile), [profile]);
+  let labelEnd = left;
   const inspect = useMemo(() => createProfileInspector(profile), [profile]);
   const inspection = useMemo(() => active && inspectedNm !== undefined ? inspect(inspectedNm, terrain) : undefined, [active, inspect, inspectedNm, terrain]);
   useLayoutEffect(() => { onInspect?.(inspection?.coordinate); }, [onInspect, inspection]);
@@ -128,6 +138,10 @@ export function ProfileChart({ profile, terrain, airspace = [], cruiseFt, onPoin
         </path>)}
         {profile.legs.map((leg, i) => <g key={i}>
           <line x1={x(leg.startNm)} x2={x(leg.endNm)} y1={y(leg.targetFt)} y2={y(leg.targetFt)} className="profile-target" />
+          {leg.reachablePath && <path className="profile-reachable"
+            d={leg.reachablePath.map((p, j) => `${j ? 'L' : 'M'}${x(p.distanceNm)},${y(p.altitudeFt)}`).join(' ')}>
+            <title>{leg.issue}</title>
+          </path>}
           {leg.path.length > 0 && <path d={leg.path.map((p, j) => `${j ? 'L' : 'M'}${x(p.distanceNm)},${y(p.altitudeFt)}`).join(' ')}
             className="profile-flight" strokeDasharray={leg.estimated ? '5 3' : undefined}>
             <title>{leg.hold ? `${leg.from.ident}: one hold circuit` : `${leg.from.ident} → ${leg.to.ident}`}{leg.estimated ? ' · estimated routing' : ''}{leg.to.approachPhase === 'missed' ? ' · missed approach' : ''}</title>
@@ -138,6 +152,18 @@ export function ProfileChart({ profile, terrain, airspace = [], cruiseFt, onPoin
           return <g key={profilePointKey(p.point)}>
             {labelled && <line x1={x(p.distanceNm)} x2={x(p.distanceNm)} y1={top} y2={bottom} className="profile-fix-line" />}
             {p.altitudeFt !== undefined && <circle cx={x(p.distanceNm)} cy={y(p.altitudeFt)} r="2.8" className="profile-fix" />}
+          </g>;
+        })}
+        {transitions.map(({ distanceNm, altitudeFt, label }) => {
+          const cx = x(distanceNm), cy = y(altitudeFt), half = label.length * 3.5;
+          if (cx < left || cx > right) return null;
+          const tx = Math.min(right - half, Math.max(left + half, cx));
+          const fits = tx - half >= labelEnd;
+          if (fits) labelEnd = tx + half + 4;
+          return <g key={distanceNm} className="profile-transition">
+            <title>{label} · {distanceNm.toFixed(1)} NM · {Math.round(altitudeFt).toLocaleString('en-US')} ft MSL</title>
+            <circle cx={cx} cy={cy} r="2" />
+            {fits && <text x={tx} y={Math.max(top + 10, cy - 6)} textAnchor="middle">{label}</text>}
           </g>;
         })}
         {inspection && (() => {
