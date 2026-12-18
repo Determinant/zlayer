@@ -13,8 +13,9 @@
 .route-navlog-panel {
   display: flex; flex-direction: column;
   visibility: hidden; transition: visibility 0s linear 180ms;
-  /* Keep usable scroll space on short screens, bounded by the live workspace. */
-  max-height: min(350px, max(220px, calc(var(--workspace-height) * .55)), max(0px, calc(var(--workspace-height) - 52px)));
+  /* Grow only as far as the content needs. Keep the handle inside the workspace. */
+  --navlog-default-height: clamp(220px, calc(var(--workspace-height) * .55), 350px);
+  max-height: min(max(var(--navlog-default-height), var(--navlog-height, 0px)), max(0px, calc(var(--workspace-height) - 52px)));
   overflow: hidden; border: 1px solid var(--border-345168); border-top: 0; border-radius: 0 0 9px 9px;
   background: var(--surface-101f30); color: var(--text-d6e9f4);
 }
@@ -76,6 +77,7 @@
   margin: 0 auto; padding: 4px 22px 0; border: 0; color: var(--text-b4c3cd); background: transparent;
   cursor: pointer; pointer-events: auto;
 }
+.route-navlog.is-open .route-navlog-bezel { cursor: ns-resize; touch-action: none; user-select: none; }
 .route-navlog-bezel::before {
   content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 24px;
   border: 1px solid var(--border-d8effa-a180); border-top: 0; border-radius: 0 0 7px 7px; background: var(--surface-07101d-a922);

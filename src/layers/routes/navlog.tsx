@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { DEFAULT_ROUTE_PROFILE, isRouteProfileIntent, routePointLabel, type ProfileConsumption, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
 import { formatWaypointLabel } from '../../core/format/coordinates';
 import { useBackDismiss } from '../../core/ui/pwa-back';
@@ -49,6 +49,7 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
   notams?: LayerStore<NotamsApi | undefined> | undefined;
 }) {
   const root = useRef<HTMLDivElement>(null), returnFocus = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const { profile, log } = flight;
   const { rows, incomplete, landing, metricsStyle } = useMemo(() => {
@@ -89,7 +90,7 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
       event.preventDefault(); event.stopPropagation(); close();
     }}>
     <div className="route-navlog-reveal">
-      <section id={id} className="route-navlog-panel" aria-label="NavLog" inert={!open} aria-hidden={!open}>
+      <section ref={panel} id={id} className="route-navlog-panel" aria-label="NavLog" inert={!open} aria-hidden={!open}>
         <div className="route-navlog-heading">
           <h3 className="ui-panel-title">NavLog</h3>
           <span className={`ui-note${flight.windError ? ' navlog-warning' : ''}`} role="status" title={`${flight.windStatus}${flight.departureTime === undefined ? '' : ` · Departure ${new Date(flight.departureTime).toISOString().slice(0, 16).replace('T', ' ')}Z`}${flight.forecast ? ` · HRRR run ${new Date(flight.forecast.runTime).toISOString().slice(0, 16).replace('T', ' ')}Z` : ''}`}>{status === 'loading' ? 'Resolving route…' : rows.length ? flight.windStatus : ''}</span>
@@ -161,15 +162,54 @@ export const RouteNavLog = memo(function RouteNavLog({ id, open, onToggle, plan,
           onEditDraft(draft => draft.entries === plan.entries ? { ...draft, profile } : draft);
           return true;
         }} />}
-      <button type="button" className="route-navlog-bezel" aria-label={open ? 'Hide NavLog' : 'Show NavLog'} title={open ? 'Hide NavLog' : 'Show NavLog'}
-        aria-expanded={open} aria-controls={id} onClick={open ? close : onToggle}>
-        <svg viewBox="0 0 24 16" aria-hidden="true"><path d={open ? 'M7 3h10m-10 9 5-5 5 5' : 'M7 3h10m-10 4 5 5 5-5'} /></svg>
-      </button>
+      <NavLogBezel id={id} panel={panel} open={open} onToggle={open ? close : onToggle} />
     </div>
   </div>;
 // Retain the closing animation and scroll position, but freeze hidden rows.
 // Opening always renders the latest plan, callbacks and source revision.
 }, (previous, next) => !previous.open && !next.open);
+
+function NavLogBezel({ id, panel, open, onToggle }: {
+  id: string; panel: RefObject<HTMLElement | null>; open: boolean; onToggle(): void;
+}) {
+  const drag = useRef({ x: 0, y: 0, height: 0, moved: false });
+  // Size only the mounted drawer. Dragging doesn't rerender the table or profile.
+  const resize = (height: number) => panel.current!.style.setProperty('--navlog-height', `${height}px`);
+  const hint = 'Drag or use ↑/↓ to resize. Home restores the default height.';
+  return <button type="button" className="route-navlog-bezel" aria-label={open ? 'Hide NavLog' : 'Show NavLog'}
+    title={open ? `Hide NavLog · ${hint}` : 'Show NavLog'} aria-description={open ? hint : undefined}
+    aria-expanded={open} aria-controls={id}
+    onPointerDown={event => {
+      if (!event.isPrimary) { drag.current.moved = true; return; }
+      if (event.button !== 0) return;
+      drag.current = { x: event.clientX, y: event.clientY, height: panel.current!.offsetHeight, moved: false };
+      if (open) event.currentTarget.setPointerCapture(event.pointerId);
+    }}
+    onPointerMove={event => {
+      if (!open || !event.isPrimary || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      const delta = event.clientY - drag.current.y;
+      if (!drag.current.moved && Math.hypot(event.clientX - drag.current.x, delta) < 4) return;
+      drag.current.moved = true;
+      resize(drag.current.height + delta);
+    }}
+    onTouchEnd={event => {
+      // A quick drag can consume the next synthesized click. Handle a tap once.
+      if (!open || !event.cancelable) return;
+      event.preventDefault();
+      if (!drag.current.moved && !event.touches.length) onToggle();
+    }}
+    onClick={event => { if (!drag.current.moved || event.detail === 0) onToggle(); }}
+    onKeyDown={event => {
+      if (!open) return;
+      if (event.key === 'Home') panel.current!.style.removeProperty('--navlog-height');
+      else if (event.key === 'ArrowDown') resize(panel.current!.offsetHeight + 32);
+      else if (event.key === 'ArrowUp') resize(panel.current!.offsetHeight - 32);
+      else return;
+      event.preventDefault(); event.stopPropagation();
+    }}>
+    <svg viewBox="0 0 24 16" aria-hidden="true"><path d={open ? 'M7 3h10m-10 9 5-5 5 5' : 'M7 3h10m-10 4 5 5 5-5'} /></svg>
+  </button>;
+}
 
 type MetricValues = readonly [string, string, string];
 function metricValues(distanceNm: number | null, consumption: ProfileConsumption): MetricValues {

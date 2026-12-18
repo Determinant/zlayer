@@ -588,6 +588,11 @@ the map. Its bezel tab remains visible while stowed, including before the first
 opening, and toggles the drawer. The visible tab stays 24px high and 72px wide
 on larger screens. On phones it shifts left and narrows to 64px to clear the map
 zoom controls; its transparent tap area extends to 44px high on touch devices.
+Drag the open drawer's bottom tab down to show more rows or up to return to
+the default height. With the tab focused, Up and Down resize by 32px and Home
+restores the default. The drawer grows only as far as its content and available
+map height allow, keeping the tab reachable. The preferred height survives
+closing and reopening the drawer until the route bar unmounts.
 The Route menu also toggles NavLog. Closing
 with the bezel or Escape returns focus to the opener, either the tab or the Route
 button. Closed rows retain their last rendered content and scroll

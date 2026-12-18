@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './route-test';
-import { longRoute } from './route-editor-helpers';
+import { center, longRoute } from './route-editor-helpers';
 
 async function showNavLog(page: Page) {
   await page.getByRole('button', { name: 'Route actions', exact: true }).click();
@@ -125,6 +125,37 @@ test('NavLog fits narrow and short viewports, keeps sticky headings, and leaves 
   await expect(page.getByRole('button', { name: 'Show NavLog', exact: true })).toBeInViewport({ ratio: 1 });
 });
 
+test('dragging the open NavLog bezel resizes without toggling or shrinking below the default', async ({ page }) => {
+  await longRoute(page);
+  await showNavLog(page);
+  const panel = page.getByRole('region', { name: 'NavLog', exact: true });
+  const bezel = page.getByRole('button', { name: 'Hide NavLog', exact: true });
+  const drag = async (delta: number) => {
+    const { x, y } = await center(bezel);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + delta, { steps: 5 });
+    await page.mouse.up();
+    await expect(bezel).toBeInViewport({ ratio: 1 });
+  };
+  await expect(panel).toHaveCSS('height', '350px');
+  await drag(120);
+  await expect(panel).toHaveCSS('height', '470px');
+  await bezel.click();
+  await expect(panel).toBeHidden();
+  await showNavLog(page);
+  await expect(panel).toHaveCSS('height', '470px');
+  await drag(-180);
+  await expect(panel).toHaveCSS('height', '350px');
+  await bezel.press('ArrowDown');
+  await expect(panel).toHaveCSS('height', '382px');
+  await bezel.press('Home');
+  await expect(panel).toHaveCSS('height', '350px');
+  await drag(410);
+  const bounds = (await panel.boundingBox())!;
+  expect(Math.abs(page.viewportSize()!.height - bounds.y - bounds.height - 52)).toBeLessThanOrEqual(1);
+});
+
 test('empty routes remain useful and reduced motion still opens and closes cleanly', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/test/browser/routes.html');
@@ -132,6 +163,10 @@ test('empty routes remain useful and reduced motion still opens and closes clean
   await page.getByRole('menuitem', { name: 'Clear Route', exact: true }).click();
   await showNavLog(page);
   await expect(page.getByText('Add waypoints to build a NavLog.')).toBeVisible();
+  const panel = page.getByRole('region', { name: 'NavLog', exact: true });
+  const emptyHeight = (await panel.boundingBox())!.height;
+  await page.getByRole('button', { name: 'Hide NavLog', exact: true }).press('ArrowDown');
+  expect((await panel.boundingBox())!.height).toBe(emptyHeight);
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transition-duration', '1e-05s');
   const input = page.getByRole('textbox', { name: 'Add route waypoint', exact: true });
   await input.fill('KSFO KSJC');
@@ -145,6 +180,25 @@ test('empty routes remain useful and reduced motion still opens and closes clean
 
 test.describe('touch NavLog', () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test('the drawer follows a touch drag, fits short landscape and restores its height on return', async ({ page }) => {
+    await longRoute(page);
+    await showNavLog(page);
+    const panel = page.getByRole('region', { name: 'NavLog', exact: true });
+    const bezel = page.getByRole('button', { name: 'Hide NavLog', exact: true });
+    const { x, y } = await center(bezel);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 100 }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await expect(panel).toHaveCSS('height', '450px');
+    await page.setViewportSize({ width: 568, height: 320 });
+    await expect(bezel).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(panel).toHaveCSS('height', '450px');
+    await bezel.tap();
+    await expect(panel).toBeHidden();
+  });
+
   test('the bezel stays reachable with a full touch target', async ({ page }, info) => {
     await longRoute(page);
     const panel = page.getByRole('region', { name: 'NavLog', exact: true });
