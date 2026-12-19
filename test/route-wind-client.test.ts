@@ -5,6 +5,7 @@ import { GridClient } from '../src/layers/weather-awc/grids/client';
 import { createRouteWindClient } from '../src/layers/weather-awc/grids/route-wind-client';
 import type { ForecastManifest, ForecastFrame } from '../src/layers/weather-awc/grids/native-source';
 import { interpolateWind } from '../src/layers/weather-awc/grids/loading';
+import { deferred } from './helpers/deferred';
 import { gridFixture } from './fixtures/awc-grids';
 import { WEATHER_NOW } from './fixtures/awc-advisories';
 
@@ -13,6 +14,7 @@ function fixture(t: TestContext) {
   const client = new GridClient('https://app.test/');
   const record = { manifest: gridFixture('winds').manifest, checkedAt: WEATHER_NOW, loading: false };
   t.mock.method(client, 'catalog', async () => record);
+  t.mock.method(client, 'saved', () => true);
   const remember = t.mock.method(client, 'remember', async () => true);
   const load = t.mock.method(client, 'load', async (manifest: ForecastManifest, frame: ForecastFrame) => {
     const count = manifest.grid.width * manifest.grid.height;
@@ -25,32 +27,23 @@ function fixture(t: TestContext) {
   return { client, record, load, remember, point, sample: createRouteWindClient(client) };
 }
 
-test('cold and warm route columns do not wait for a map interpolation', async t => {
+test('cold and warm route columns do not wait for a map interpolation', { timeout: 2000 }, async t => {
   const { sample, point, load, remember } = fixture(t);
   const first = await sample([point], signal());
   assert.equal(load.mock.callCount(), 2);
-  let enter!: () => void, release!: () => void;
-  const entered = new Promise<void>(resolve => { enter = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const map = interpolateWind(signal(), async () => { enter(); await gate; });
-  await entered;
-  let settled = false;
-  const warm = sample([{ ...point, altitudeFt: 7500 }], signal()).then(result => { settled = true; return result; });
-  let cold: ReturnType<typeof sample> | undefined;
+  const entered = deferred(), release = deferred();
+  const map = interpolateWind(signal(), async () => { entered.resolve(); await release.promise; });
+  await entered.promise;
+  // The map stays blocked until both the warm and cold reads complete.
   try {
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(settled, true, 'a cached route must not wait for the map job');
-    const result = await warm;
-    assert.ok(Math.abs(result.samples[0]!.eastKt - first.samples[0]!.eastKt - 20 * 1000 / 5500) < 1e-6);
+    const warm = await sample([{ ...point, altitudeFt: 7500 }], signal());
+    assert.ok(Math.abs(warm.samples[0]!.eastKt - first.samples[0]!.eastKt - 20 * 1000 / 5500) < 1e-6);
     assert.equal(load.mock.callCount(), 2);
     assert.equal(remember.mock.callCount(), 1, 'solver iterations do not serialize the same offline catalog repeatedly');
-    settled = false;
-    cold = sample([{ ...point, coordinate: [-110, 37] }], signal()).then(result => { settled = true; return result; });
-    await new Promise<void>(resolve => setImmediate(resolve));
-    assert.equal(settled, true, 'cold route inputs also proceed while the map holds its interpolation state');
-    assert.ok((await cold).samples[0]);
+    const cold = await sample([{ ...point, coordinate: [-110, 37] }], signal());
+    assert.ok(cold.samples[0]);
     assert.equal(load.mock.callCount(), 4);
-  } finally { release(); await map; await warm; await cold; }
+  } finally { release.resolve(); await map; }
 });
 
 test('concurrent cold queries share columns; new coordinates and source identities resample', async t => {
@@ -86,55 +79,35 @@ test('an input failure stops the pressure search and a later attempt can recover
   assert.equal(recovered.samples.length, 1); assert.ok(recovered.samples[0]);
 });
 
-test('a cancelled input cannot populate the cache for its replacement request', async t => {
+for (const shared of [false, true]) test(shared
+  ? 'cancelling one consumer preserves the shared input'
+  : 'a cancelled input cannot populate the replacement cache', async t => {
   const { sample, point, client, load } = fixture(t);
-  const read = client.load.bind(client);
-  let enter!: () => void, release!: () => void;
-  const entered = new Promise<void>(resolve => { enter = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  let first = true;
+  const entered = deferred(), release = deferred(), read = client.load.bind(client);
   t.mock.method(client, 'load', async (...args: Parameters<GridClient['load']>) => {
     const value = await read(...args);
-    if (first) { first = false; enter(); await gate; }
+    entered.resolve(); await release.promise;
+    if (shared) args[2].throwIfAborted();
     return value;
   });
-  const controller = new AbortController(), pending = sample([point], controller.signal);
-  await entered;
-  const cancelled = assert.rejects(pending, { name: 'AbortError' });
-  controller.abort();
-  await cancelled;
-  const replacement = sample([point], signal());
-  release(); await cancelled;
-  assert.ok((await replacement).samples[0]);
-  assert.equal(load.mock.callCount(), 3, 'the aborted level must be loaded again, followed by its bracket');
-});
-
-test('cancelling one route consumer preserves a shared input for the other', async t => {
-  const { sample, point, client, load } = fixture(t);
-  const read = client.load.bind(client);
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  t.mock.method(client, 'load', async (...args: Parameters<GridClient['load']>) => {
-    const value = await read(...args); await gate; args[2].throwIfAborted(); return value;
-  });
   const controller = new AbortController();
-  const first = sample([point], controller.signal), second = sample([point], signal());
-  const cancelled = assert.rejects(first, { name: 'AbortError' });
-  await new Promise<void>(resolve => setImmediate(resolve));
-  controller.abort(); await cancelled; release();
-  assert.ok((await second).samples[0]);
-  assert.equal(load.mock.callCount(), 2);
+  const cancelled = assert.rejects(sample([point], controller.signal), { name: 'AbortError' });
+  const second = shared ? sample([point], signal()) : undefined;
+  await entered.promise;
+  controller.abort(); await cancelled;
+  const remaining = second ?? sample([point], signal());
+  release.resolve();
+  assert.ok((await remaining).samples[0]);
+  assert.equal(load.mock.callCount(), shared ? 2 : 3, 'only a fully cancelled level needs reloading');
 });
 
 test('cancelling during a catalog save rejects late results and lets a replacement retry persistence', async t => {
   const { sample, point, client } = fixture(t);
-  let enter!: () => void, release!: () => void;
-  const entered = new Promise<void>(resolve => { enter = resolve; });
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  const remember = t.mock.method(client, 'remember', async () => { enter(); await gate; return true; });
+  const entered = deferred(), release = deferred();
+  const remember = t.mock.method(client, 'remember', async () => { entered.resolve(); await release.promise; return true; });
   const controller = new AbortController(), pending = sample([point], controller.signal);
   const cancelled = assert.rejects(pending, { name: 'AbortError' });
-  await entered; controller.abort(); release(); await cancelled;
+  await entered.promise; controller.abort(); release.resolve(); await cancelled;
   assert.ok((await sample([point], signal())).samples[0]);
   assert.equal(remember.mock.callCount(), 2, 'an obsolete completion cannot mark the replacement catalog as saved');
 });

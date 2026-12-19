@@ -189,7 +189,9 @@ airway/TEC expansion and edit rules. See
 
 Every airway segment must publish a boolean `gap` from FAA `AWY_SEG_GAP_FLAG`.
 Only explicitly present segments with `gap: false` may be traversed in either
-direction. Exports without gap flags fail validation. Rebuild and upload `nav/`
+direction. Within a component the resolver requires unique fix identifiers and
+unique unordered endpoint pairs along the requested path. A later segment cannot
+override an earlier gap. Exports without gap flags fail validation. Rebuild and upload `nav/`
 with `npm run build:nav` in faa-regs; a dated local rebuild requires
 `--source-dir=/path/to/zips --cycle=YYYY-MM-DD`. Chart MBTiles need no rebuild.
 Invalid cached airway documents are discarded and retried on the next load.

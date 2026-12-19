@@ -81,9 +81,9 @@ export type AirwayRouteExpansion = {
 
 type IndexedAirway = {
   record: AirwayRecord;
-  pointIndexes: Map<string, number>;
+  pointIndexes: Map<string, number | undefined>;
   pointTypes: Map<string, string>;
-  segments: Map<string, AirwaySegment>;
+  segments: Map<string, AirwaySegment | undefined>;
 };
 
 type ChainState = {
@@ -121,15 +121,19 @@ export function createAirwayChainResolver(
     const ident = normalizeIdentifier(record.ident);
     if (!isAirwayIdentifier(ident) || record.regulatory === false) continue;
     const records = byIdentifier.get(ident) ?? [];
-    records.push({
-      record,
-      pointIndexes: new Map(
-        record.points.map((point, index) => [normalizeIdentifier(point), index]),
-      ),
-      pointTypes: pointTypesFor(record),
-      segments: new Map(record.segments.flatMap(segment => segment.to
-        ? [[segmentKey(segment.from, segment.to), segment]] : [])),
+    // An identifier or unordered edge cannot disambiguate repeated occurrences.
+    // Keep disputed keys unusable even if a later row says the edge is open.
+    const pointIndexes: IndexedAirway['pointIndexes'] = new Map();
+    record.points.forEach((point, index) => {
+      const key = normalizeIdentifier(point);
+      pointIndexes.set(key, pointIndexes.has(key) ? undefined : index);
     });
+    const segments: IndexedAirway['segments'] = new Map();
+    for (const segment of record.segments) if (segment.to) {
+      const key = segmentKey(segment.from, segment.to);
+      segments.set(key, segments.has(key) ? undefined : segment);
+    }
+    records.push({ record, pointIndexes, pointTypes: pointTypesFor(record), segments });
     byIdentifier.set(ident, records);
   }
   for (const records of byIdentifier.values()) {
@@ -217,6 +221,7 @@ function pathOnAirway(
   const identifiers = indexed.record.points
     .slice(start, end + 1)
     .map(normalizeIdentifier);
+  if (identifiers.some(ident => indexed.pointIndexes.get(ident) === undefined)) return undefined;
   if (direction === 'reverse') identifiers.reverse();
   const segments = identifiers.slice(0, -1).map((from, index) =>
     indexed.segments.get(segmentKey(from, identifiers[index + 1]!)));

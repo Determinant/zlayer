@@ -234,6 +234,14 @@ log-pressure interpolation, exact-height/missing-bracket handling, terrain masks
 identity, migration, direction and bounded barb placement. These representative
 records do not qualify every operational cycle or device.
 
+`test/route-winds.test.ts` checks height and time interpolation before position
+blending, terrain masks, missing records, bounds and acquisition limits.
+`test/route-wind-client.test.ts` covers shared cold loads, warm reads during map
+interpolation, source and geometry changes, failure, cancellation and freshness.
+`test/weather-catalog-storage.test.ts` exercises failed saves and file eviction
+before a warm retry. `test/e2e/weather-route-winds.spec.ts` checks regional
+requests as ETAs change, pressure and surface samples, reuse and offline reopening.
+
 Browser cases in `test/e2e/weather-winds.spec.ts` and `weather-native.spec.ts` cover
 combined displays, pressure-input reuse, selected-altitude offline reopening,
 shared progress and camera movement without forecast acquisition. The existence
@@ -242,8 +250,9 @@ VFR/IFR charts, touch/keyboard behavior and WebGL recovery remain release checks
 
 ## Route sampling
 
-The public `routeWindContext` snapshot supplies selected time and a source/retry
-revision. `selectDepartureTime` lets NavLog's ETD control set any future UTC instant
+The public `routeWindContext` snapshot supplies a future departure or Now, a
+weather history flag and a source/retry revision. Past map selections leave
+flight planning on Now. `selectDepartureTime` lets NavLog's ETD control set any future UTC instant
 on that shared selection; `null` selects Now. It rejects past or invalid timestamps.
 Typed departures survive catalog/overlay changes and expire into Now. `sampleRouteWinds`
 accepts at most 8,192 position/MSL-altitude/time points
@@ -262,11 +271,15 @@ preserves a check needed by another; the last cancellation aborts acquisition.
 With AWC unloaded, the optional bridge revokes queries and Routes shows no wind
 data. With only the toolbox or overlays off, route demand uses the same files.
 
-The route client retains bilinear sampling geometry and deduplicates the surrounding
-grid cells shared by route stations. It keeps up to 4 MiB / 128 compact pressure/terrain
-arrays for these cells, keyed by immutable source identity. Altitude and ETA iterations
-reuse these columns. Core's shared-request lifecycle coalesces cold extraction for
-identical geometry; cancelling one consumer preserves work needed by another.
+Map slices, regional block grouping and route sampling share one index of
+forecast hours, pressure levels and surface anchors per immutable catalog.
+The route client retains bilinear weights and deduplicates neighboring cells
+within each tile. Stations outside the grid or forecast horizon return missing
+samples without requesting terrain or wind. Each altitude or ETA iteration
+requests only the tiles needed at each hour and pressure group, including any
+extra hours needed to bridge missing records. The client keeps up to 4 MiB /
+128 compact arrays keyed by source and tile. Core coalesces cold extraction
+for identical geometry. Cancelling one consumer preserves work needed by another.
 Native inputs use AWC's shared acquisition, decoding and persistence. Saved map
 planes remain reusable. Catalogs advertising regional blocks supply adjacent
 levels together, retaining their requested columns in this same LRU; the
@@ -274,10 +287,15 @@ levels together, retaining their requested columns in this same LRU; the
 format, cache limits and the distinction between the two delivery views.
 Neither cold nor warm route queries wait for a complete map interpolation.
 Aborted or superseded geometry cannot populate its replacement.
-Successful catalog persistence is remembered per immutable catalog, avoiding repeated
-serialization during solver iterations; cancelled queries cannot publish a late
-save result. Freshness uses the same offline and
-clock-rollback rules as the toolbox.
+
+Publishing the offline catalog requires a usable sample and storage receipts
+for every input used. Under the catalog lock, each publication attempt checks
+that the files still exist, including terrain, pressure planes and regional
+blocks. A failed save or missing file preserves the previous pointer and leaves
+live samples available. A fresh online catalog check lets the next query retry
+unsaved inputs. Once publication succeeds, solver iterations reuse that result
+without repeating the inventory check or serialization. Cancellation prevents
+late publication. Freshness follows the toolbox's offline and clock-rollback rules.
 
 A failed input read rejects the calculation so Routes can offer **Retry winds**.
 It is not interpreted as a missing pressure level or outside geographic coverage;
@@ -300,7 +318,9 @@ terrain leaves that cell unavailable.
 When pressure levels cannot bracket a low-altitude query, route sampling lazily
 loads that hour's 10 m anchor and interpolates U/V between it and the lowest valid
 upper pressure level. Within the anchor's shallow 10 m layer it holds the surface
-vector constant, still respecting the actual model-terrain mask. This bounded
+vector constant. The model-terrain mask alone determines the lower limit.
+Reconstructing terrain from the rounded 10 m height can exclude valid cells
+just above ground. This bounded
 near-surface estimate does not extend upward without an upper bracket. Cruise
 queries that already have a pressure bracket never load the surface artifact.
 The source columns share the existing admission, file cache and compact LRU;
@@ -309,14 +329,16 @@ interpolator continues to use pressure levels.
 
 Height-interpolated U/V interpolate linearly between the surrounding available
 forecast hours, including catalog gaps and missing HGT/U/V at an existing hour.
-Missing records trigger an outward search for the nearest valid enclosing times,
-bounded by the catalog horizon. Unbracketed heights, terrain masks and inverted
-height columns stop that search. Each hour evaluates only stations whose ETAs need
-it, plus explicit missing-record searches; a departure climb does not load its
+Missing interior records trigger a search for the nearest valid enclosing
+times. A missing sample at the first or last forecast time has no enclosing
+pair and returns immediately. Unbracketed heights, terrain masks and inverted
+height columns stop that search. Stations are grouped once by their bracketing
+hours. Each hour processes its group once, and an outward search evaluates only
+the missing station at additional hours. A departure climb does not load its
 low levels at every later cruise hour. The two surrounding hours load concurrently,
 and failure cancels the other input. An exact hour starts one search. A batch keeps
-at most 4 MiB of source columns for interpolation and revisited hours, sharing the
-same arrays with the retained route cache; it never retains a full vertical cube.
+at most 4 MiB of source columns for interpolation and revisited hours. It shares
+regional arrays with the route cache and never retains a full vertical cube.
 Cell-center bilinear weights then
 blend these complete vectors, renormalizing over usable neighbors when some cells
 are masked or unbracketed. All missing neighbors return an explicit missing sample.

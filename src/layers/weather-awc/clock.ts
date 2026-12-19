@@ -1,5 +1,10 @@
 import type { WeatherState } from './controller';
 
+/** A pinned map observation can stay in history after a flight ETD expires. */
+export function routeDepartureTime({ selectedTime, now }: WeatherState) {
+  return selectedTime !== null && selectedTime > now ? selectedTime : null;
+}
+
 /** Follow advisory boundaries and expire observations after app suspension. */
 export function mountWeatherClock(read: () => WeatherState, publish: () => void) {
   let timer: ReturnType<typeof setTimeout>;
@@ -7,7 +12,7 @@ export function mountWeatherClock(read: () => WeatherState, publish: () => void)
   const schedule = () => {
     clearTimeout(timer);
     const state = read(), p = state.preferences;
-    const departure = state.selectedTimeSource === 'departure' ? state.selectedTime : null;
+    const departure = routeDepartureTime(state);
     const active = p.awcGairmet || p.awcFreezing || p.awcSigmet || p.awcConvective || p.awcCwa ||
       p.awcPireps || p.awcRadar || p.awcProgs || p.awcWindBarbs || p.awcGridMode !== 'none';
     const live = p.awcEnabled && active;

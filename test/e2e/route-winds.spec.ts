@@ -11,12 +11,34 @@ async function seed(page: Page, cruiseAltitudeFt = 11500, middle = '370000N12100
   })), { cruiseAltitudeFt, middle });
 }
 
+async function showNavLog(page: Page) {
+  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+}
+
+async function showDepartureClimb(page: Page) {
+  await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '370000N1220000W altitude', exact: true });
+  await dialog.getByLabel('Crossing maximum ft MSL').fill('0');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  const totals = page.getByLabel('Route totals');
+  await expect(totals).toHaveAttribute('title', 'Forecast winds');
+  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
+  return { totals, climb: page.locator('.profile-flight').first() };
+}
+
+const windCalls = (page: Page) => page.evaluate(() => window.windProbe.calls.length);
+const finishRefresh = (page: Page) => page.evaluate(() => {
+  window.windProbe.deferred = false;
+  window.windProbe.calls.at(-1)!.resolve();
+});
+
 async function open(page: Page, { unloaded = false, panel = false } = {}) {
   await seed(page);
   await page.goto(`/test/browser/routes.html?profile&profile-probe&wind-probe${unloaded ? '&wind-unloaded' : ''}${panel ? '&profile-panel' : ''}`);
   await expect(page.getByLabel('Route totals')).toHaveAttribute('title', unloaded ? 'No wind data · still-air estimate' : 'Forecast winds');
-  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+  await showNavLog(page);
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
 }
 
@@ -26,14 +48,14 @@ test('cruise comparisons request wind only on demand and preserve manual crossin
   await page.getByLabel('Crossing maximum ft MSL').fill('10500');
   await page.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
-  const before = await page.evaluate(() => window.windProbe.calls.length);
+  const before = await windCalls(page);
   await page.getByRole('button', { name: 'Expand altitude profile' }).click();
   const compare = page.locator('.profile-compare');
   await expect(compare).toBeVisible();
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(before);
+  expect(await windCalls(page)).toBe(before);
   await compare.locator('summary').click();
   await expect(compare.locator('.profile-estimate').filter({ hasText: 'Forecast winds' })).toHaveCount(3);
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBeGreaterThan(before);
+  expect(await windCalls(page)).toBeGreaterThan(before);
   const field = page.getByLabel('Default cruise altitude ft MSL');
   await expect(field).toHaveValue('11500');
   await compare.getByRole('button', { name: 'Use 9,500 ft cruise target' }).click();
@@ -56,8 +78,7 @@ test.describe('ETD editing', () => {
     await page.getByRole('tab', { name: 'Cloud', exact: true }).click();
     await page.getByRole('combobox', { name: 'Forecast overlay', exact: true }).selectOption('cloudCover');
     await expect(page.locator('.awc-grid-status')).toContainText('Valid ');
-    await page.getByRole('button', { name: 'Route actions', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+    await showNavLog(page);
     const etd = page.getByLabel('Estimated departure time UTC');
     const timeline = page.getByRole('slider', { name: 'Weather forecast time' });
     const now = page.getByRole('button', { name: 'Set departure to Now' });
@@ -75,8 +96,13 @@ test.describe('ETD editing', () => {
     await expect(etd).toHaveValue('2026-09-22 21:00');
     await page.getByRole('button', { name: 'Next weather time', exact: true }).click();
     await expect(etd).toHaveValue('2026-09-22 22:00');
+    await page.clock.fastForward(65 * 60_000);
+    await expect(timeline).toHaveAttribute('aria-valuetext', 'Sep 22 · 22:00Z');
+    await expect(etd).toHaveValue('2026-09-22 22:05');
+    await expect(now).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByText('UTC · Weather history · ETD Now', { exact: true })).toBeVisible();
     await now.click();
-    await expect(timeline).toHaveAttribute('aria-valuetext', /Now · Sep 22 · 21:00Z/);
+    await expect(timeline).toHaveAttribute('aria-valuetext', /Now · Sep 22 · 22:05Z/);
     await expect(now).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -84,12 +110,14 @@ test.describe('ETD editing', () => {
     const time = Date.UTC(2026, 8, 21, 12);
     await page.clock.install({ time }); await open(page);
     const etd = page.getByLabel('Estimated departure time UTC'), now = page.getByRole('button', { name: 'Set departure to Now' });
-    for (const size of [{ width: 320, height: 568 }, { width: 375, height: 667 }, { width: 393, height: 852 }, { width: 430, height: 932 }, { width: 568, height: 320 },
-      { width: 599, height: 700 }, { width: 600, height: 700 }, { width: 601, height: 700 }, { width: 640, height: 700 },
-      { width: 744, height: 1133 }, { width: 832, height: 906 }, { width: 852, height: 393 }, { width: 1440, height: 900 }]) {
-      await page.setViewportSize(size);
-      await expect(etd).toBeVisible(); await expect(etd).toBeEnabled();
-      await etd.fill('2026-09-21T13:17'); await etd.press('Enter');
+    // Edit once on the narrowest phone. Check the same value across the
+    // short landscape, 600px layout boundary and both profile toolbar layouts.
+    await page.setViewportSize({ width: 320, height: 568 });
+    await expect(etd).toBeEnabled();
+    await etd.fill('2026-09-21T13:17'); await etd.press('Enter');
+    for (const [width, height] of [[320, 568], [393, 852], [600, 700], [601, 700],
+      [640, 700], [744, 1133], [832, 906], [1440, 900], [568, 320]] as const) {
+      await page.setViewportSize({ width, height });
       await expect(etd).toHaveValue('2026-09-21 13:17');
       await expect(etd).toBeInViewport(); await expect(now).toBeInViewport();
       expect(await page.locator('.profile-toolbar').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
@@ -100,7 +128,7 @@ test.describe('ETD editing', () => {
       const disclosure = (await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).boundingBox())!;
       const profile = (await page.locator('.navlog-profile').boundingBox())!;
       expect(aircraft.y).toBeCloseTo(disclosure.y, 0);
-      expect(bounds.x).toBeGreaterThanOrEqual(0); expect(button.x + button.width).toBeLessThanOrEqual(size.width);
+      expect(bounds.x).toBeGreaterThanOrEqual(0); expect(button.x + button.width).toBeLessThanOrEqual(width);
       expect(bounds.y).toBeCloseTo(cruise.y, 0); expect(bounds.height).toBeCloseTo(cruise.height, 0);
       expect(bounds.height).toBeCloseTo(button.height, 0);
       if (profile.width <= 640) {
@@ -114,21 +142,20 @@ test.describe('ETD editing', () => {
         context.font = style.font;
         return context.measureText(element.value).width + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) <= element.clientWidth;
       })).toBe(true);
-      if ([320, 393, 568, 601, 744, 1440].includes(size.width)) await page.screenshot({ path: testInfo.outputPath(`navlog-etd-${size.width}.png`) });
-      if (size.height === 320) {
-        await page.locator('.route-navlog-row').first().scrollIntoViewIfNeeded();
-        await expect(page.locator('.route-navlog-row').first()).toBeInViewport();
-      }
-      await now.click(); await expect(etd).toHaveValue('2026-09-21 12:00');
+      if ([320, 393, 568, 601, 744, 1440].includes(width)) await page.screenshot({ path: testInfo.outputPath(`navlog-etd-${width}.png`) });
     }
+    const row = page.locator('.route-navlog-row').first();
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport();
+    await now.click(); await expect(etd).toHaveValue('2026-09-21 12:00');
     // The live visual viewport can shrink without changing layout media queries.
     await page.setViewportSize({ width: 393, height: 852 });
     await page.evaluate(() => document.documentElement.style.setProperty('--viewport-height', '450px'));
     const panel = (await page.locator('.route-navlog-panel').boundingBox())!;
     expect(panel.height).toBeGreaterThanOrEqual(220); expect(panel.y + panel.height).toBeLessThanOrEqual(450);
     await expect(etd).toBeInViewport();
-    await page.locator('.route-navlog-row').first().scrollIntoViewIfNeeded();
-    await expect(page.locator('.route-navlog-row').first()).toBeInViewport();
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toBeInViewport();
     await page.evaluate(() => document.documentElement.style.removeProperty('--viewport-height'));
     await page.evaluate(time => window.windProbe.time(time + 3600000), time);
     await expect(etd).toHaveValue('2026-09-21 13:00');
@@ -147,25 +174,25 @@ test.describe('ETD editing', () => {
   test('ETD rejects past or incomplete input, preserves drafts, and Now uses the current instant', async ({ page }) => {
     await page.clock.install({ time: Date.UTC(2026, 8, 21, 12, 2, 13) }); await open(page);
     const etd = page.getByLabel('Estimated departure time UTC'), now = page.getByRole('button', { name: 'Set departure to Now' });
-    const calls = await page.evaluate(() => window.windProbe.calls.length);
+    const calls = await windCalls(page);
     await etd.fill('2026-09-21T12:01'); await etd.press('Enter');
     await expect(page.getByRole('alert')).toHaveText('ETD cannot be in the past. Use Now or a future time.');
     await expect(etd).toHaveAttribute('aria-invalid', 'true');
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    expect(await windCalls(page)).toBe(calls);
     await etd.fill(''); await etd.press('Enter');
     await expect(page.getByRole('alert')).toHaveText('Enter a valid UTC time as YYYY-MM-DD HH:mm.');
     await etd.fill('2027-02-30 13:17'); await etd.press('Enter');
     await expect(page.getByRole('alert')).toHaveText('Enter a valid UTC time as YYYY-MM-DD HH:mm.');
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    expect(await windCalls(page)).toBe(calls);
     await etd.focus(); await etd.press('Escape');
     await expect(page.getByRole('region', { name: 'NavLog', exact: true })).toBeVisible();
     await expect(etd).toHaveValue('2026-09-21 12:00');
     await etd.fill('2026-09-22T03:19');
     await page.evaluate(() => window.windProbe.republish());
     await expect(etd).toHaveValue('2026-09-22T03:19');
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    expect(await windCalls(page)).toBe(calls);
     await etd.press('Enter');
-    await expect.poll(() => page.evaluate(() => window.windProbe.calls.length)).toBeGreaterThan(calls);
+    await expect.poll(() => windCalls(page)).toBeGreaterThan(calls);
     expect(await page.evaluate(() => window.windProbe.calls.at(-1)!.points[0]!.time)).toBeGreaterThanOrEqual(Date.UTC(2026, 8, 22, 3, 19));
     await now.click();
     await expect(etd).toHaveValue('2026-09-21 12:02'); await expect(page.getByRole('alert')).toHaveCount(0);
@@ -252,7 +279,7 @@ test('zero-distance visits do not turn full forecast coverage into partial cover
 test('unchanged wind context publications leave the settled flight and profile stable', async ({ page }) => {
   await page.clock.install();
   await open(page);
-  const calls = await page.evaluate(() => window.windProbe.calls.length);
+  const calls = await windCalls(page);
   await page.getByRole('spinbutton', { name: 'Default cruise altitude ft MSL' }).focus();
   await page.getByRole('button', { name: 'Expand altitude profile' }).click();
   const totals = await page.getByLabel('Route totals').innerText();
@@ -261,7 +288,7 @@ test('unchanged wind context publications leave the settled flight and profile s
     await page.clock.runFor(1000);
     await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
     await expect(page.getByLabel('Route totals')).toHaveText(totals, { useInnerText: true });
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    expect(await windCalls(page)).toBe(calls);
   }
   await expect(page.locator('.profile-caption')).toContainText('ISA performance estimate');
 });
@@ -270,18 +297,11 @@ test('unchanged altitude controls and background wind refresh preserve the first
   await page.clock.install();
   await open(page, { panel: true });
   await page.evaluate(() => window.windProbe.time(null));
-  await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: '370000N1220000W altitude', exact: true });
-  await dialog.getByLabel('Crossing maximum ft MSL').fill('0');
-  await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-  const totals = page.getByLabel('Route totals');
-  await expect(totals).toHaveAttribute('title', 'Forecast winds');
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
-  await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
+  const { totals, climb } = await showDepartureClimb(page);
   const zoom = page.getByRole('slider', { name: 'Profile horizontal zoom' });
   await zoom.fill('20');
   await page.clock.runFor(100);
-  const climb = page.locator('.profile-flight').first(), initial = (await climb.getAttribute('d'))!;
+  const initial = (await climb.getAttribute('d'))!;
   const initialTotals = await totals.innerText();
   const metadata = page.locator('.route-navlog-heading [role="status"]');
   await page.getByRole('tab', { name: 'Clearance', exact: true }).click();
@@ -289,21 +309,21 @@ test('unchanged altitude controls and background wind refresh preserve the first
   for (const input of [page.getByLabel('Default cruise altitude ft MSL'), page.getByRole('spinbutton', { name: 'Cruise altitude', exact: true })]) {
     await input.focus(); await input.press('Enter');
     await page.clock.runFor(100);
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+    expect(await windCalls(page)).toBe(calls);
     await expect(totals).toHaveAttribute('title', 'Forecast winds');
     await expect(climb).toHaveAttribute('d', initial);
   }
   for (const trigger of ['revision', 'clock']) {
-    const calls = await page.evaluate(() => window.windProbe.calls.length), provenance = (await metadata.getAttribute('title'))!;
+    const calls = await windCalls(page), provenance = (await metadata.getAttribute('title'))!;
     await page.evaluate(() => { window.windProbe.deferred = true; });
     if (trigger === 'revision') await page.evaluate(() => window.windProbe.update());
     else await page.clock.fastForward(300_001);
-    await expect.poll(() => page.evaluate(() => window.windProbe.calls.length)).toBeGreaterThan(calls);
+    await expect.poll(() => windCalls(page)).toBeGreaterThan(calls);
     await expect(climb).toHaveAttribute('d', initial);
     await expect(totals).toHaveText(initialTotals, { useInnerText: true });
     await expect(totals).toHaveAttribute('title', 'Forecast winds · refreshing winds');
     expect((await metadata.getAttribute('title'))!.replace(' · refreshing winds', '')).toBe(provenance);
-    await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.calls.at(-1)!.resolve(); });
+    await finishRefresh(page);
     await expect(totals).toHaveAttribute('title', 'Forecast winds');
     await expect(climb).toHaveAttribute('d', initial);
     if (trigger === 'clock') await expect(metadata).not.toHaveAttribute('title', provenance);
@@ -312,14 +332,14 @@ test('unchanged altitude controls and background wind refresh preserve the first
   await page.evaluate(() => { window.windProbe.deferred = true; window.windProbe.wind = { eastKt: -20, northKt: 10 }; window.windProbe.update(); });
   await expect(totals).toHaveAttribute('title', 'Forecast winds · refreshing winds');
   await expect(climb).toHaveAttribute('d', initial);
-  await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.calls.at(-1)!.resolve(); });
+  await finishRefresh(page);
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   await expect(climb).not.toHaveAttribute('d', initial);
   await expect(zoom).toHaveAttribute('aria-valuetext', '2.0 times zoom');
   await page.evaluate(() => { window.windProbe.deferred = true; window.windProbe.time(Date.UTC(2026, 8, 22)); });
   await expect(totals).toHaveAttribute('title', 'Loading winds · still-air estimate');
   await expect(page.locator('.navlog-wind')).toHaveCount(0);
-  await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.calls.at(-1)!.resolve(); });
+  await finishRefresh(page);
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   // Foreground edits and provider revocation must never keep an obsolete path.
   await page.evaluate(() => { window.windProbe.deferred = true; window.windProbe.update(); });
@@ -342,8 +362,7 @@ test('the full app keeps a settled wind solution stable between five-minute refr
   await page.goto('/');
   const totals = page.getByLabel('Route totals');
   await expect(totals).toHaveAttribute('title', 'Forecast winds', { timeout: 30_000 });
-  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+  await showNavLog(page);
   // Observe even transient Loading-winds publications, not only the final DOM.
   const changes = page.evaluate(() => new Promise<string[]>(resolve => {
     const target = document.querySelector('[aria-label="Route totals"]')!;
@@ -367,21 +386,16 @@ test('the full app keeps a settled wind solution stable between five-minute refr
 
 test('unchanged route resolution preserves the completed climb and row performance without another wind calculation', async ({ page }) => {
   await open(page);
-  await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Crossing maximum ft MSL').fill('0');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
-  await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
-  const climb = page.locator('.profile-flight').first(), before = (await climb.getAttribute('d'))!;
+  const { totals, climb } = await showDepartureClimb(page);
+  const before = (await climb.getAttribute('d'))!;
   const rows = await page.locator('.route-navlog-row').allTextContents();
   const calls = await page.evaluate(() => { window.windProbe.deferred = true; return window.windProbe.calls.length; });
   await page.evaluate(() => window.dispatchEvent(new Event('route-fixture-refresh')));
   await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expect(page.getByLabel('Route totals')).toHaveAttribute('title', 'Forecast winds');
+  await expect(totals).toHaveAttribute('title', 'Forecast winds');
   await expect(climb).toHaveAttribute('d', before);
   expect(await page.locator('.route-navlog-row').allTextContents()).toEqual(rows);
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(calls);
+  expect(await windCalls(page)).toBe(calls);
 });
 
 test('wind status includes estimated routing while its distance and time remain unmeasured', async ({ page }) => {
@@ -400,14 +414,8 @@ test('a failed background wind refresh retains the climb and provenance until a 
   await page.clock.install();
   await open(page);
   await page.evaluate(() => window.windProbe.time(null));
-  await page.getByRole('button', { name: 'Edit altitude at 370000N1220000W', exact: true }).click();
-  await page.getByRole('dialog').getByLabel('Crossing maximum ft MSL').fill('0');
-  await page.getByRole('button', { name: 'Apply', exact: true }).click();
-  const totals = page.getByLabel('Route totals');
-  await expect(totals).toHaveAttribute('title', 'Forecast winds');
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
-  await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
-  const climb = page.locator('.profile-flight').first(), before = (await climb.getAttribute('d'))!;
+  const { totals, climb } = await showDepartureClimb(page);
+  const before = (await climb.getAttribute('d'))!;
   const total = await totals.innerText();
   const metadata = page.locator('.route-navlog-heading [role="status"]');
   const provenance = (await metadata.getAttribute('title'))!.split(' · Departure ')[1]!;
@@ -424,7 +432,7 @@ test('a failed background wind refresh retains the climb and provenance until a 
   await page.getByRole('button', { name: 'Retry winds', exact: true }).click();
   await expect(totals).toHaveAttribute('title', 'Forecast winds · refreshing winds');
   await expect(climb).toHaveAttribute('d', before);
-  await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.calls.at(-1)!.resolve(); });
+  await finishRefresh(page);
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   await expect(climb).not.toHaveAttribute('d', before);
   expect((await metadata.getAttribute('title'))!.split(' · Departure ')[1]).not.toBe(provenance);
@@ -453,8 +461,7 @@ test('Retry winds bypasses a failed catalog backoff in the full app', async ({ p
   const totals = page.getByLabel('Route totals');
   await expect(totals).toHaveAttribute('title', 'Winds unavailable · still-air estimate');
   expect(checks).toBe(1);
-  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+  await showNavLog(page);
   failing = false;
   // No clock advance: the shared thirty-second backoff is still active.
   await page.getByRole('button', { name: 'Retry winds', exact: true }).click();
@@ -467,15 +474,15 @@ test('AWC is optional: unloaded routes make no wind queries and revocation cance
   await open(page, { unloaded: true });
   const totals = page.getByLabel('Route totals');
   await expect(page.locator('.route-navlog-heading')).toContainText('No wind data');
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(0);
+  expect(await windCalls(page)).toBe(0);
   await page.evaluate(() => { window.windProbe.deferred = true; window.windProbe.connection.activate(); });
-  await expect.poll(() => page.evaluate(() => window.windProbe.calls.length)).toBe(1);
+  await expect.poll(() => windCalls(page)).toBe(1);
   await page.evaluate(() => window.windProbe.connection.deactivate());
   await expect(totals).toHaveAttribute('title', 'No wind data · still-air estimate');
   expect(await page.evaluate(() => window.windProbe.calls[0]!.signal.aborted)).toBe(true);
   await page.evaluate(() => { window.windProbe.calls[0]!.resolve(); window.windProbe.update(); });
   await expect(page.locator('.navlog-wind')).toHaveCount(0);
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(1);
+  expect(await windCalls(page)).toBe(1);
   await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.connection.activate(); });
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   await expect(page.locator('.navlog-wind').first()).toHaveAttribute('aria-label', /Tailwind: 20 kt/);
@@ -487,10 +494,10 @@ test('a hung wind query times out, ignores late completion and recovers through 
   await page.evaluate(() => { window.windProbe.deferred = true; window.windProbe.update(); });
   const totals = page.getByLabel('Route totals');
   await expect(totals).toHaveAttribute('title', 'Forecast winds · refreshing winds');
-  const count = await page.evaluate(() => window.windProbe.calls.length);
+  const count = await windCalls(page);
   await page.evaluate(() => window.windProbe.republish());
   await page.clock.runFor(100);
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(count);
+  expect(await windCalls(page)).toBe(count);
   expect(await page.evaluate(() => window.windProbe.calls.at(-1)!.signal.aborted)).toBe(false);
   await page.clock.fastForward(180_001);
   await expect(totals).toHaveAttribute('title', 'Forecast winds · refresh failed');
@@ -513,7 +520,7 @@ test('forecast updates cannot extend the deadline for initial wind loading', asy
     await page.clock.fastForward(60_000);
     await page.evaluate(() => window.windProbe.update());
     await page.clock.runFor(1);
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(1);
+    expect(await windCalls(page)).toBe(1);
     expect(await page.evaluate(() => window.windProbe.calls[0]!.signal.aborted)).toBe(false);
   }
   await page.clock.fastForward(60_001);
@@ -522,7 +529,7 @@ test('forecast updates cannot extend the deadline for initial wind loading', asy
   await page.evaluate(() => { window.windProbe.calls.forEach(call => call.resolve()); window.windProbe.update(); });
   await page.clock.runFor(1);
   await expect(totals).toHaveAttribute('title', 'Winds unavailable · still-air estimate');
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(1);
+  expect(await windCalls(page)).toBe(1);
   await page.evaluate(() => { window.windProbe.deferred = false; });
   await page.getByRole('button', { name: 'Retry winds', exact: true }).click();
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
@@ -536,22 +543,22 @@ test('background updates let a healthy calculation finish and coalesce to one la
     const count = window.windProbe.calls.length;
     window.windProbe.deferred = true; window.windProbe.update(); return count;
   });
-  await expect.poll(() => page.evaluate(() => window.windProbe.calls.length)).toBe(count + 1);
+  await expect.poll(() => windCalls(page)).toBe(count + 1);
   for (let i = 0; i < 3; i++) {
     await page.evaluate(() => window.windProbe.update());
     await page.clock.runFor(100);
-    expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(count + 1);
+    expect(await windCalls(page)).toBe(count + 1);
     expect(await page.evaluate(() => window.windProbe.calls.at(-1)!.signal.aborted)).toBe(false);
     await expect(totals).toHaveText(initial, { useInnerText: true });
     await expect(totals).toHaveAttribute('title', 'Forecast winds · refreshing winds');
   }
-  await page.evaluate(() => { window.windProbe.deferred = false; window.windProbe.calls.at(-1)!.resolve(); });
+  await finishRefresh(page);
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   // Two iterations per solution: the active one and exactly one queued refresh.
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(count + 4);
+  expect(await windCalls(page)).toBe(count + 4);
   expect(await page.evaluate(index => window.windProbe.calls[index]!.signal.aborted, count)).toBe(false);
   await page.clock.runFor(1000);
-  expect(await page.evaluate(() => window.windProbe.calls.length)).toBe(count + 4);
+  expect(await windCalls(page)).toBe(count + 4);
 });
 
 test('one route summary remains visible after Fit on a phone and rows stay compact', async ({ browser }, info) => {

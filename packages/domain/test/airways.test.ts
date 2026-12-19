@@ -216,6 +216,24 @@ test('airway gaps and missing segment records break paths in both directions and
   assert.equal(createAirwayPathResolver(data)('V55', 'DQN', 'FWA').ok, false);
 });
 
+test('repeated points and conflicting reverse segments cannot erase a published gap', () => {
+  const repeated = airway('v1', 'V1', ['AAA', 'XXX', 'BBB', 'XXX', 'CCC', 'DDD']);
+  repeated.segments[1]!.gap = true;
+  const duplicate = airway('v2', 'V2', ['AAA', 'BBB', 'CCC']);
+  duplicate.segments[0]!.gap = true;
+  duplicate.segments.push({ from: 'BBB', to: 'AAA', gap: false, sequence: 40 });
+  const data = airways([repeated, duplicate, airway('v3', 'V3', ['CCC', 'END'])]);
+  const resolve = createAirwayPathResolver(data);
+  for (const id of ['V1', 'V2']) {
+    assert.deepEqual(resolve(id, 'AAA', 'CCC'), { ok: false, reason: 'no-path' });
+    assert.deepEqual(resolve(id, 'CCC', 'AAA'), { ok: false, reason: 'no-path' });
+    assert.equal(createAirwayChainResolver(data)([id, 'V3'], 'AAA', 'END').ok, false);
+  }
+  assert.equal(resolve('V1', 'XXX', 'CCC').ok, false);
+  assert.equal(resolve('V1', 'CCC', 'DDD').ok, true);
+  assert.equal(resolve('V2', 'BBB', 'CCC').ok, true);
+});
+
 function airway(id: string, ident: string, points: string[]): AirwayRecord {
   return {
     id,

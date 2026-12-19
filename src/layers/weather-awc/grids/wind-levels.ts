@@ -1,4 +1,4 @@
-import type { ForecastManifest, SourceFrame, WindFrame } from './native-source';
+import { surfaceWindFrame, type ForecastManifest, type NativeFrame, type NativeManifest, type SourceFrame, type WindFrame } from './native-source';
 
 export const WIND_ALTITUDES = [
   ...Array.from({ length: 35 }, (_, i) => (i + 1) * 500),
@@ -29,6 +29,31 @@ export function restoredWindAltitude(saved: Record<string, unknown>): number {
   return WIND_ALTITUDES.reduce((best, level) => Math.abs(level - previous) < Math.abs(best - previous) ? level : best, 5000);
 }
 
+type WindHour<F extends SourceFrame = SourceFrame> = { validTime: number; levels: F[]; surface?: NativeFrame };
+const forecasts = new WeakMap<ForecastManifest, WindHour[]>();
+
+/** Map slices, route queries and regional delivery share the immutable catalog order. */
+export function windHours(manifest: NativeManifest): WindHour<NativeFrame>[];
+export function windHours(manifest: ForecastManifest): WindHour[];
+export function windHours(manifest: ForecastManifest): WindHour[] {
+  const cached = forecasts.get(manifest);
+  if (cached) return cached;
+  const byTime = new Map<number, WindHour>();
+  for (const frame of manifest.frames) {
+    let hour = byTime.get(frame.validTime);
+    if (!hour) {
+      hour = { validTime: frame.validTime, levels: [] };
+      byTime.set(frame.validTime, hour);
+    }
+    if (surfaceWindFrame(frame)) hour.surface = frame;
+    else if (frame.pressureHpa !== undefined) hour.levels.push(frame);
+  }
+  const hours = [...byTime.values()].filter(hour => hour.levels.length).sort((a, b) => a.validTime - b.validTime);
+  for (const hour of hours) hour.levels.sort((a, b) => b.pressureHpa! - a.pressureHpa!);
+  forecasts.set(manifest, hours);
+  return hours;
+}
+
 const selections = new WeakMap<ForecastManifest, Map<number, WindFrame[]>>();
 /** Keep source catalogs immutable; selected height slices are derived descriptors. */
 export function windFrames(manifest: ForecastManifest, altitude: number): WindFrame[] {
@@ -37,22 +62,15 @@ export function windFrames(manifest: ForecastManifest, altitude: number): WindFr
   if (!levels) { levels = new Map(); selections.set(manifest, levels); }
   const cached = levels.get(altitude);
   if (cached) return cached;
-  const times = new Map<number, SourceFrame[]>();
-  for (const frame of manifest.frames) {
-    if (frame.pressureHpa === undefined) continue;
-    const frames = times.get(frame.validTime) ?? []; frames.push(frame); times.set(frame.validTime, frames);
-  }
   const pressureHpa = altitude >= 18000 ? windPressure(altitude) : undefined;
   const frames: WindFrame[] = [];
-  for (const [validTime, source] of times) {
-    source.sort((a, b) => b.pressureHpa! - a.pressureHpa!);
+  for (const { validTime, levels: source } of windHours(manifest)) {
     let selected = source;
     if (pressureHpa !== undefined) {
       const below = source.filter(f => f.pressureHpa! >= pressureHpa).pop(), above = source.find(f => f.pressureHpa! <= pressureHpa);
       if (!below || !above) continue;
       selected = below === above ? [below] : [below, above];
     }
-    if (!selected.length) continue;
     frames.push({ validTime, windAltitude: altitude, altitudeFtMsl: pressureHpa === undefined ? altitude : null,
       ...(pressureHpa === undefined ? {} : { pressureHpa }), levels: selected,
       sources: [...new Set(selected.flatMap(f => f.sources))] });

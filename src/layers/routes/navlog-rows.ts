@@ -83,10 +83,20 @@ function legNavigation(leg: RouteLeg, flight: FlightLegPerformance | undefined, 
   const bearing = trueTrack(start, end);
   if (!Number.isFinite(bearing)) return unavailable;
   const course = formatCourse(bearing, 'T');
-  // Wind changes heading, never the geometric true course. Convert only heading
-  // to magnetic, once; missing magnetic data keeps an explicitly true heading.
+  // Without aircraft performance the only available heading is the initial bearing.
   const heading = flight ? flight.headingTrue : bearing;
   if (flight?.blocked || heading === null) return { course, heading: '—' };
+  if (model && flight?.headingSamples?.length) {
+    let east = 0, north = 0;
+    for (const { coordinate, eastMinutes, northMinutes } of flight.headingSamples) {
+      const field = magneticField(model, coordinate, 0, time);
+      if (!field || field.horizontal < 6000) return { course, heading: formatCourse(heading, 'T') };
+      // Rotate each vector into its local magnetic frame before averaging.
+      east += (eastMinutes * field.north - northMinutes * field.east) / field.horizontal;
+      north += (northMinutes * field.north + eastMinutes * field.east) / field.horizontal;
+    }
+    return { course, heading: formatCourse(Math.atan2(east, north) * 180 / Math.PI, 'M') };
+  }
   const field = model ? magneticField(model, start, 0, time) : null;
   return { course, heading: field && field.horizontal >= 6000
     ? formatCourse(magneticBearing(heading, field.declination), 'M') : formatCourse(heading, 'T') };

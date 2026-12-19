@@ -111,7 +111,7 @@ export function solveProfile(legs: ProfileLeg[], constraints: ReadonlyMap<RouteW
     return value;
   };
   const feet = (value: number) => altitudes.get(value) ?? altitudeFromPerformance(value);
-  while (pending.length) {
+  sections: while (pending.length) {
     const section = anchoredSection(pending.pop()!, legs[0]!, constraints);
     if (!section.length) continue;
     const fixes = [section[0]!.from, ...section.map(leg => leg.to)];
@@ -162,6 +162,21 @@ export function solveProfile(legs: ProfileLeg[], constraints: ReadonlyMap<RouteW
       const goal = points[i + 1]!.fieldFt;
       const end = clamp(goal === undefined ? target : height(goal),
         { low: Math.max(b.low, altitude - down), high: Math.min(b.high, altitude + up) });
+      // Zero vertical capability can permit an airborne level-off. At a field
+      // it would substitute cruise at ground level for takeoff or landing.
+      const field = points[i]!.fieldFt;
+      const departure = field !== undefined && altitude === height(field) && Math.max(target, end) > altitude &&
+        capability.knots[0]!.climbPerNm === 0;
+      const arrival = goal !== undefined && end === height(goal) && Math.max(target, altitude) > end &&
+        capability.knots.at(-1)!.descentPerNm === 0;
+      if (!leg.hold && leg.endNm > leg.startNm && (departure || arrival)) {
+        leg.windBlocked = true;
+        leg.issue = departure ? `${leg.from.ident}: wind prevents the departure climb` : `${leg.to.ident}: wind prevents the final descent`;
+        if (arrival && !departure) leg.arrivalStatus = 'unresolved';
+        if (i) pending.push(section.slice(0, i));
+        if (i + 1 < section.length) pending.push(section.slice(i + 1));
+        continue sections;
+      }
       leg.path = samplePath(altitude, end, target, capability, feet);
       altitude = end;
     }

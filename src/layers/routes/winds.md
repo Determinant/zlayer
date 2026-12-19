@@ -13,11 +13,13 @@ in Settings stops wind demand and shows **No wind data · still-air estimate**.
 Routes never loads the provider automatically. A loaded AWC provider can answer
 route queries with its toolbox closed or overlays off.
 
-AWC's selected forecast time is departure time. The NavLog profile header's **ETD**
+AWC's selected future time sets departure time. The NavLog profile header's **ETD**
 control accepts any future UTC date/time to the minute, including between published
 forecast hours. Invalid or past entry cannot change the plan. Its separate **Now**
 button restores the current instant; elapsed typed departures also return to Now.
-Both controls update the same selection; **Synced with Weather** states that relationship.
+Both controls update the same selection. A past observation or an elapsed pinned
+frame remains visible on the weather map while ETD follows Now. Browsing history
+does not restart a flight calculation for each past timestamp.
 ETD has no separate route persistence. In **Now**, each new calculation request uses
 the current instant, including after route or cruise edits and source revisions.
 The five-minute refresh does not round departure back to the interval boundary.
@@ -92,6 +94,12 @@ their piecewise-linear envelopes. It retains crossing windows, level changes
 and their timing, legacy whole-leg limits,
 localized conflicts and the reachable arrival-above-field behavior.
 
+If wind prevents progress at climb speed in the first cell of a required
+departure climb, the flight cannot start. The same rule applies at descent speed
+in the last cell of a landing. The solver reports the affected phase, withholds
+the path and breaks ETA. It cannot substitute level cruise at field elevation.
+An airborne level segment uses cruise TAS even if climb or descent is unavailable.
+
 When climb or descent performance falls short in still air, the first wind
 query can estimate a path between the two limiting bounds. For example, a
 climb into a window uses its lower edge and a descent uses its upper edge.
@@ -112,18 +120,26 @@ If wind makes a hard crossing infeasible, keep that diagnosis and withhold the
 path and time for the full conflicting interval. An unsolved interval or an
 unflyable track breaks the forecast ETA. Subsequent independent legs use still
 air for altitude, time and fuel, with no forecast coverage or wind component.
-The preceding valid legs still iterate to convergence. A retry of the failing
-span can use the corrected time at its start, but its provisional times never
-reach subsequent legs or the displayed totals. Cumulative time and fuel
-remain unknown. A solved zero-duration leg needs no wind coverage.
+Every station reached before a blockage still iterates, including stations
+within the affected leg. A late still-air ETA can put the first attempt in
+stronger wind than the aircraft will encounter. The next pass shifts the
+unsolved part of that leg or constraint interval by the last known ETA
+correction. These provisional times never reach subsequent legs or displayed
+totals. Cumulative time and fuel remain unknown while the blockage persists.
+A solved zero-duration leg needs no wind coverage.
 
 For a solved leg, still-air and forecast calculations use the same cells and
 phase boundaries. Heading is a circular average weighted by elapsed time, even
 on a great-circle leg whose track changes in still air. GS is total distance
 divided by elapsed time. Beyond the 8,192-cell budget, the phase durations
 still give time, GS and fuel in still air. The average heading is unavailable.
-Heading is magnetic when WMM is
-available, otherwise explicitly true. **MH/TC** keeps this heading beside the
+For magnetic heading, the integrator groups time-weighted true heading vectors
+by great-circle span (up to 20 NM). NavLog rotates each sum by WMM declination at
+the span midpoint before taking the circular mean. It uses the departure date
+and the model's zero-height fallback. A missing model or horizontal field below
+6,000 nT at any sample keeps the entire heading explicitly true. Without aircraft
+performance the initial bearing uses variation at the start.
+**MH/TC** keeps this heading beside the
 original geometric true course, including when wind makes heading unavailable.
 Curved paths retain **Varies**. **GS/Wind** labels the combined groundspeed and wind-indicator column.
 The shared runway SVG arrows point up for
@@ -170,19 +186,15 @@ The archive uses west-positive variation; ZLayer uses east-positive declination.
 Converting that sign made magnetic headings identical. These measurements apply
 to that comparison, not forecast accuracy or operational qualification.
 
-`packages/domain/test/route-flight.test.ts` checks unflyable tracks,
-calm equivalence, head/tailwind climb reach, 500 ft/min continuity,
-phase fuel conservation, ETA advancement through estimated connections and altitude shear.
-They also check wind-resolved still-air conflicts against independent distance
-integration and retain unknown departure heights/ETAs.
-`test/route-winds.test.ts` checks height/time interpolation before position blending,
-terrain-masked neighbors, missing intermediate records, invalid bounds and bounded
-source acquisition. `test/route-wind-client.test.ts`
-checks warm-column reuse during map interpolation, shared cold loads, source and
-geometry invalidation, input failure, cancellation and freshness. Focused browser cases cover bridge
+`packages/domain/test/route-flight.test.ts` checks blocked tracks and a flyable
+track in increasing crosswind with and without a midpoint. It also covers calm
+equivalence, climb reach, 500 ft/min continuity, phase fuel, estimated connections,
+altitude shear, wind-resolved constraints against independent distance integration
+and unknown departure heights or ETAs.
+See [AWC verification](../weather-awc/grids/winds.md#verification) for sampling,
+acquisition and offline recovery. Focused browser cases cover bridge
 revocation/reconnect, coalesced background refreshes, hung-query timeout/retry,
 first-climb stability during refresh and failure, terrain recovery without
 rescaling, equivalent route reloads, true-course
-preservation, stale results, shared totals, phone rows, native pressure
-sampling, reuse and offline reopening. These are implementation regressions;
+preservation, stale results, shared totals and phone rows. These are implementation regressions;
 independent operational comparison and physical-device qualification remain separate.

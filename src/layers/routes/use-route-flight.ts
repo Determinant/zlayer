@@ -15,7 +15,7 @@ type FlightInput = ReturnType<typeof routeFlightInput> & { api: WeatherAwcApi | 
 type FlightRequest = { owner: { input: FlightInput; attempt: number; online: boolean }; departureTime: number };
 type Snapshot = { request: FlightRequest; flight: RouteFlight; forecast?: RouteWinds };
 type Result = { request: FlightRequest; snapshot?: Snapshot; error?: string; timedOut?: boolean };
-export type DepartureSelection = { time: number | null; select(time: number | null): void };
+export type DepartureSelection = { time: number | null; weatherHistory: boolean; select(time: number | null): void };
 export type RouteFlightState = RouteFlight & { log: ReturnType<typeof navLogRows>; windStatus: string; windError?: string; departureTime?: number;
   departureSelection?: DepartureSelection; forecast?: RouteWinds; retryWinds?: () => void };
 
@@ -38,7 +38,7 @@ export function useRouteFlight(plan: RoutePlan, provider: LayerStore<WeatherAwcA
   const source = provider ?? absent;
   const api = useSyncExternalStore(source.subscribe, source.getSnapshot, absent.getSnapshot);
   const settings = api?.routeWindContext ?? noContext;
-  const { selectedTime, revision } = useSyncExternalStore(settings.subscribe, settings.getSnapshot, noContext.getSnapshot), online = useOnline();
+  const { selectedTime, weatherHistory = false, revision } = useSyncExternalStore(settings.subscribe, settings.getSnapshot, noContext.getSnapshot), online = useOnline();
   const resolved = useMemo(() => routeFlightInput(plan), [plan]), { baseline } = resolved;
   const [result, setResult] = useState<Result>();
   const [attempt, setAttempt] = useState(0);
@@ -120,7 +120,7 @@ export function useRouteFlight(plan: RoutePlan, provider: LayerStore<WeatherAwcA
   return { ...displayed, log, windStatus: windStatus + (snapshot?.forecast?.stale ? ' · outdated forecast' : '') + refreshStatus,
     ...(current?.error && api && enabled ? { windError: current.error, retryWinds: () => { api.retryRouteWinds(); setAttempt(value => value + 1); } } : {}),
     ...(api ? { departureTime,
-      departureSelection: { time: selectedTime, select: time => {
+      departureSelection: { time: selectedTime, weatherHistory, select: time => {
         api.selectDepartureTime(time);
         if (time === null) setAttempt(value => value + 1);
       } } } : {}),

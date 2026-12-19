@@ -24,9 +24,7 @@ async function loadFrame(product: AwcGridProduct, online: boolean, select: (mani
 const api = {
   saveCatalog: (manifest: ForecastManifest) => client.remember(manifest),
   async savedCatalog(product: AwcGridProduct) { return (await client.restore(product)).manifest; },
-  routeWinds(altitudes: number[], time = Date.now()) {
-    return routeWinds(altitudes.map(altitudeFt => ({ coordinate: [-100, 38], altitudeFt, time })), new AbortController().signal);
-  },
+  routeWinds: (points: Parameters<typeof routeWinds>[0]) => routeWinds(points, new AbortController().signal),
   async timeline(product: AwcGridProduct, altitude: number, online: boolean) {
     const signal = new AbortController().signal;
     const manifest = online ? await client.refresh(product, signal) : (await client.restore(product, signal)).manifest;

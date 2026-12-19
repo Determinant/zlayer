@@ -24,26 +24,23 @@ export function windBlockCells(grid: NativeManifest['grid'], cells: readonly num
 /** AWC owns both delivery views. Core coalesces/authenticates each immutable block;
  * only the compact requested columns survive extraction. */
 export async function loadWindBlockColumns(baseUrl: string, manifest: NativeManifest, group: WindBlockGroup,
-  cells: ReturnType<typeof windBlockCells>, count: number, signal: AbortSignal, online: boolean): Promise<Float32Array[]> {
+  tile: number, cells: readonly { cell: number }[], signal: AbortSignal, online: boolean) {
   const identity = await digest(new TextEncoder().encode(windBlockKey(manifest, group)).buffer);
   const path = windBlockPath(manifest, group, identity);
-  const values = group.frames.map(() => new Float32Array(count * (group.terrain ? 1 : 4)));
-  const controller = new AbortController(), work = AbortSignal.any([signal, controller.signal]);
-  try {
-    await Promise.all([...cells].map(async ([tile, samples]) => {
-      const source = { url: new URL(`${path}/${tile}.gz`, baseUrl).href, identity: `${identity}/${tile}` };
-      const geometry = windBlockGeometry(manifest.grid, tile);
-      const block = await files.derive({ ...source, label: 'Regional wind input', signal: work, cacheOnly: !online, run: acquireForecast,
-        create: signal => downloadPrepared(source, signal, WIND_BLOCK_MAX_BYTES),
-        validate: (bytes, signal) => inWorker(signal, worker => worker.call<WindBlock>(remote =>
-          remote.decodeWindBlock(bytes, geometry, manifest.fields, group.frames.length, group.terrain))) });
-      work.throwIfAborted();
-      if (group.terrain) samples.forEach(({ index, cell }) => { values[0]![index] = block.terrain![cell]!; });
-      else block.levels.forEach((level, i) => level.forEach((band, b) => {
-        const read = readBand(band);
-        samples.forEach(({ index, cell }) => { values[i]![index * 4 + b] = read(cell); });
-      }));
-    }));
+  const source = { url: new URL(`${path}/${tile}.gz`, baseUrl).href, identity: `${identity}/${tile}` };
+  const geometry = windBlockGeometry(manifest.grid, tile);
+  const { value: block, saved } = await files.deriveResult({ ...source, label: 'Regional wind input', signal, cacheOnly: !online, run: acquireForecast,
+    create: signal => downloadPrepared(source, signal, WIND_BLOCK_MAX_BYTES),
+    validate: (bytes, signal) => inWorker(signal, worker => worker.call<WindBlock>(remote =>
+      remote.decodeWindBlock(bytes, geometry, manifest.fields, group.frames.length, group.terrain))) });
+  signal.throwIfAborted();
+  const levels = group.terrain ? [Float32Array.from(cells, ({ cell }) => block.terrain![cell]!)] : block.levels.map(level => {
+    const values = new Float32Array(cells.length * 4);
+    level.forEach((band, b) => {
+      const read = readBand(band);
+      cells.forEach(({ cell }, index) => { values[index * 4 + b] = read(cell); });
+    });
     return values;
-  } finally { controller.abort(); }
+  });
+  return { value: { levels, file: { source, retained: files.retained } }, saved };
 }

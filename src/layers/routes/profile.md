@@ -50,9 +50,11 @@ while collapsed. The aircraft button shares the application's settings glyph.
 applies it. Invalid or past input shows an error without changing the flight.
 The separate **Now** button resets to the current instant and resumes the live
 clock. Typed departures return to Now when they elapse, including after app
-suspension. The controls align with Cruise, with **UTC · Synced with Weather**
-below them: changing ETD updates Weather's timeline, and changing the timeline
-updates ETD. A typed time survives field changes and unavailable forecast data;
+suspension. The controls align with Cruise. **UTC · Synced with Weather** means
+changing ETD updates Weather's timeline and selecting a future frame sets ETD.
+When a pinned frame elapses or the pilot browses past observations, Weather keeps
+its selection and **UTC · Weather history · ETD Now** appears below the controls.
+A typed time survives field changes and unavailable forecast data, and
 route winds interpolate within coverage. Unloading AWC disables the controls with
 **Enable AWC Weather**.
 When Terrain uses **Route + Clearance**, its **Cruise altitude** control and the

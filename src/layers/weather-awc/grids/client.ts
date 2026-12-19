@@ -163,8 +163,8 @@ export class GridClient {
     const manifest = await restoreGridCatalog(this.baseUrl, product, this.native, signal);
     return { ...(manifest ? { manifest } : {}), loading: false };
   }
-  remember(manifest: ForecastManifest, signal = new AbortController().signal): Promise<boolean> {
-    return rememberGridCatalog(this.baseUrl, manifest, this.native, signal);
+  remember(manifest: ForecastManifest, signal = new AbortController().signal, ready?: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
+    return rememberGridCatalog(this.baseUrl, manifest, this.native, signal, ready);
   }
   /** Read live metadata; the controller saves it after a matching file receipt. */
   async refresh(product: AwcGridProduct, signal: AbortSignal): Promise<ForecastManifest> {

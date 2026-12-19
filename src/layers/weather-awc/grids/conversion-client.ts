@@ -70,14 +70,14 @@ export async function loadConvertedGrid(baseUrl: string, selection: ConvertedSel
       try {
         const terrain = wind.kind === 'native-wind'
           ? await loadWindTerrain(baseUrl, wind.manifest, wind.frame.levels[0]!, signal, online) : undefined;
-        await step(remote => remote.startWind(geometry, wind.frame.windAltitude, terrain));
+        await step(remote => remote.startWind(geometry, wind.frame.windAltitude, terrain?.value));
         let low = windSeed(wind.frame.levels, wind.frame.windAltitude), high = low, index = low;
         for (;;) {
           signal.throwIfAborted();
           let needed: { below: boolean; above: boolean };
           if (wind.kind === 'native-wind') {
             const level = wind.frame.levels[index]!;
-            const packed = await loadWindPressure(baseUrl, wind.manifest, level, signal, online);
+            const { value: packed } = await loadWindPressure(baseUrl, wind.manifest, level, signal, online);
             needed = await step(remote => remote.windLevel(level.pressureHpa!, packed.bands));
           } else {
             const level = wind.frame.levels[index]!;

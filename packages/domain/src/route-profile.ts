@@ -121,6 +121,7 @@ export function profileAltitudeAt(path: readonly ProfilePosition[], distance: nu
 }
 export type ProfileLeg = ProfileGeometryLeg & {
   targetFt: number; savedTarget?: true; minimumAltitudeFt?: number; maximumAltitudeFt?: number; path: ProfilePosition[]; issue?: string;
+  windBlocked?: true;
   /** Limiting bounds of a failed performance check. These are not a solved path. */
   performanceGap?: { start: ProfilePosition; end: ProfilePosition; reachableFt: number };
   /** Display only. Never integrated for time, fuel, wind, glide or clearance. */

@@ -67,6 +67,24 @@ test('still air, unavailable winds and calm forecasts agree on average heading a
   }
 });
 
+test('magnetic heading averages local variation and wind by elapsed time along the leg', async () => {
+  const plan = resolve({ ...routeDraftFromText('400000N1050000W 400000N0900000W'), profile });
+  // Independent short-step integration of WMM and the wind triangle. Declination
+  // changes from +7.53° to -2.27° and the slower eastern half takes more time.
+  const still = navLogRows(plan, model, time).destination!;
+  assert.equal(still.course, '085°T');
+  assert.equal(still.heading, '087°M'); // 87.09°
+  const flight = await calculateWindFlight(plan, time, async points => points.map(p => p.coordinate[0] < -97.5
+    ? { eastKt: 45, northKt: 20 } : { eastKt: -45, northKt: -10 }), new AbortController().signal);
+  const row = navLogRows(plan, model, time, flight.profile, flight.legs).destination!;
+  assert.equal(row.heading, '088°M'); // 87.73°
+  assert.equal(row.course, still.course);
+  const polar = resolve({ ...routeDraftFromText('750000N0400000W 750000N0800000W'), profile });
+  const fallback = navLogRows(polar, null, time).destination!;
+  assert.match(fallback.heading, /°T$/);
+  assert.equal(navLogRows(polar, model, time).destination!.heading, fallback.heading, 'a weak field anywhere keeps the entire average true');
+});
+
 test('beyond the wind sample budget, NavLog retains analytical still-air totals without inventing an average heading', async () => {
   const plan = resolve({ ...routeDraftFromText('000000N0000000E 000000N1500000E'), profile });
   const row = navLogRows(plan, null, time).destination!;

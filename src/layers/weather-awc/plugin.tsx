@@ -17,6 +17,7 @@ import { weatherAwcPreferences } from './preferences';
 import { pluginStorage } from './storage';
 import type { WeatherAwcApi } from './public';
 import { createRouteWindClient } from './grids/route-wind-client';
+import { routeDepartureTime } from './clock';
 
 export function createWeatherAwcPlugin() {
   const endpoint = import.meta.env?.VITE_ZLAYERS_AWC_FEED_URL?.trim();
@@ -37,7 +38,8 @@ export function createWeatherAwcPlugin() {
   const input = createLayerInput<WeatherAwcInput & { revision?: string }>();
   const sampleRouteWinds = createRouteWindClient(grids);
   const routeWindContext = selectLayerStore(controller, state => ({
-    selectedTime: state.selectedTime,
+    selectedTime: routeDepartureTime(state),
+    weatherHistory: state.selectedTime !== null && state.selectedTime <= state.now,
     revision: `${state.forecastRetry}/${state.wind.products.winds.manifest?.checkedAt ?? ''}`,
   }));
   function Details() {

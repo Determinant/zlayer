@@ -524,7 +524,9 @@ required names in route export. See the [design and validation notes](radial-dis
 
 Adjacent airway tokens form one bounded chain between entry and exit fixes. Traversal
 can run in either direction but cannot cross a published gap or disconnected
-geographic component. The shortest valid shared transition is inserted internally;
+geographic component. Within one component, a repeated fix identifier or duplicate
+edge in either direction makes that portion unusable. Unaffected sections remain
+available. The shortest valid shared transition is inserted internally and
 equivalent flown paths use the first crossover in the direction of travel. Equal-cost
 candidates with different paths require an explicit transition fix.
 

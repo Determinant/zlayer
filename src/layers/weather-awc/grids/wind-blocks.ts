@@ -1,6 +1,7 @@
 import { gridKey } from './identity';
 import { terrainKey } from './model-terrain';
-import { surfaceWindFrame, type NativeFrame, type NativeManifest } from './native-source';
+import { windHours } from './wind-levels';
+import type { NativeFrame, NativeManifest } from './native-source';
 import { inflateGridBytes, unpackGrid, type GridBand } from './packed';
 
 /** Delivery layout only: no resampling or change to the native field values. */
@@ -13,12 +14,8 @@ export type WindBlock = { levels: GridBand[][]; terrain?: Float32Array<ArrayBuff
 
 export function windBlockGroups(manifest: NativeManifest): WindBlockGroup[] {
   const groups: WindBlockGroup[] = [{ terrain: true, frames: [manifest.frames[0]!] }];
-  const hours = [...new Set(manifest.frames.map(frame => frame.validTime))].sort((a, b) => a - b);
-  for (const hour of hours) {
-    const frames = manifest.frames.filter(frame => frame.validTime === hour);
-    const surface = frames.find(surfaceWindFrame);
+  for (const { surface, levels } of windHours(manifest)) {
     if (surface) groups.push({ terrain: false, frames: [surface] });
-    const levels = frames.filter(frame => frame.pressureHpa !== undefined).sort((a, b) => b.pressureHpa! - a.pressureHpa!);
     for (let i = 0; i < levels.length; i += WIND_BLOCK_LEVELS) groups.push({ terrain: false, frames: levels.slice(i, i + WIND_BLOCK_LEVELS) });
   }
   return groups;

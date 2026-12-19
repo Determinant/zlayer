@@ -2,7 +2,8 @@ import type { MapContextAction } from '../../core/map/selection';
 import type { FlightWindPoint, WindVector } from '@zlayer/domain';
 import type { LayerStore } from '../../core/layers/store';
 
-export type RouteWindContext = { selectedTime: number | null; revision: string };
+/** Flight planning uses a future selection or Now, even while inspecting past weather. */
+export type RouteWindContext = { selectedTime: number | null; weatherHistory?: boolean; revision: string };
 export type RouteWinds = { samples: readonly (WindVector | null)[]; runTime: number; checkedAt?: number; stale: boolean };
 export type WeatherAwcApi = {
   primaryAction?(point: { x: number; y: number }): MapContextAction | undefined;

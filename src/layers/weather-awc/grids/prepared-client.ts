@@ -14,6 +14,7 @@ const pressureLevels = pluginStorage.files('pressure-levels', {
 const terrain = pluginStorage.files('model-terrain', {
   maxEntries: 4, maxBytes: 32 * 1024 * 1024, maxFileBytes: 8 * 1024 * 1024, maxUnusedMs: 48 * 3600000,
 });
+export type WindFile = { source: { url: string; identity: string }; retained: typeof pressureLevels.retained };
 export const digest = async (bytes: ArrayBuffer) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
   .map(n => n.toString(16).padStart(2, '0')).join('');
 
@@ -46,10 +47,12 @@ export function downloadPrepared(source: { url: string; identity: string }, sign
  * each input, so a map interpolation cannot hold up an entire route calculation.
  * Returned buffers are borrowed: consumers must not mutate or transfer them. */
 async function loadWindInput<T>(baseUrl: string, manifest: NativeManifest, frame: NativeFrame, modelTerrain: boolean,
-  signal: AbortSignal, online: boolean, validate: (bytes: ArrayBuffer, signal: AbortSignal) => Promise<T>): Promise<T> {
+  signal: AbortSignal, online: boolean, validate: (bytes: ArrayBuffer, signal: AbortSignal) => Promise<T>) {
   const source = await preparedSource(baseUrl, manifest, frame, modelTerrain);
-  return (modelTerrain ? terrain : pressureLevels).derive({ ...source, label: 'Wind interpolation input', signal, cacheOnly: !online, run: acquireForecast,
+  const files = modelTerrain ? terrain : pressureLevels;
+  const result = await files.deriveResult({ ...source, label: 'Wind interpolation input', signal, cacheOnly: !online, run: acquireForecast,
     create: signal => downloadPrepared(source, signal, modelTerrain ? 8 * 1024 * 1024 : MAX_ARTIFACT_BYTES), validate });
+  return { ...result, file: { source, retained: files.retained } };
 }
 
 export function loadWindPressure(baseUrl: string, manifest: NativeManifest, frame: NativeFrame, signal: AbortSignal, online: boolean) {

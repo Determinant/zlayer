@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { GridClient } from '../src/layers/weather-awc/grids/client';
+import { createRouteWindClient } from '../src/layers/weather-awc/grids/route-wind-client';
+import { gridFixture } from './fixtures/awc-grids';
 import { HRRR_DOWNLOAD_ROOT, isNativeManifest } from '../src/layers/weather-awc/grids/native-source';
 import { encodeNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
 import { gridKey } from '../src/layers/weather-awc/grids/identity';
@@ -26,6 +28,46 @@ function fixture(t: TestContext) {
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Catalog restoration must stay offline'); });
   return { ...cache, values, storage, client, deny: (value: boolean) => { denied = value; } };
 }
+
+for (const failure of ['file write', 'eviction after pointer failure']) test(`route winds preserve and recover the offline forecast after ${failure}`, async t => {
+  const { namespace, client: native, deny } = fixture(t);
+  const client = new GridClient(native.baseUrl), sample = createRouteWindClient(client);
+  const now = Math.floor(Date.now() / 3600_000) * 3600_000;
+  const old = gridFixture('winds', 1, now - 3600_000);
+  let source = old, checkedAt = now;
+  t.mock.method(client, 'catalog', async () => ({ manifest: source.manifest, checkedAt, loading: false }));
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    const bytes = Buffer.from(source.files[String(url).slice(client.baseUrl.length)]!, 'base64');
+    return new Response(bytes, { headers: { 'content-length': String(bytes.length) } });
+  });
+  const query = () => sample([{ coordinate: [-110, 37], altitudeFt: 6000, time: source.manifest.runTime }], new AbortController().signal);
+  assert.ok((await query()).samples[0]);
+  source = gridFixture('winds', 2, now);
+  const { cache, stored } = namespace('zlayers-plugin-files-v1:weather-awc:grids');
+  const put = cache.put;
+  const writes = t.mock.method(cache, 'put', async (...args: Parameters<typeof put>) => {
+    if (failure === 'file write' && new URL(String(args[0])).pathname.endsWith('-700.zwg.gz')) throw new Error('File storage full');
+    await put(...args);
+  });
+  deny(failure !== 'file write');
+  assert.ok((await query()).samples[0]);
+  deny(false);
+  if (failure !== 'file write') {
+    const keys = [...stored.keys()].filter(key => key.includes(source.manifest.generation));
+    assert.equal(keys.length, 2);
+    stored.delete(keys[0]!);
+  }
+  assert.ok((await query()).samples[0], 'warm columns remain usable after a storage failure');
+  const reopened = new GridClient(client.baseUrl);
+  const restored = (await reopened.restore('winds')).manifest!;
+  assert.equal(restored.generation, old.manifest.generation);
+  for (const frame of restored.frames.slice(0, 2)) assert.ok(await reopened.load(restored, frame, new AbortController().signal, false));
+  assert.equal(writes.mock.callCount(), 2, 'the warm query does not repeat either input save');
+  writes.mock.restore();
+  checkedAt++;
+  assert.ok((await query()).samples[0]);
+  assert.equal((await reopened.restore('winds')).manifest?.generation, source.manifest.generation, 'a new catalog check retries the failed save');
+});
 
 test('complete native catalogs migrate out of the settings quota and restore every source identity offline', async t => {
   const { values, storage, client } = fixture(t);

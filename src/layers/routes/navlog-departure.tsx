@@ -47,7 +47,7 @@ export function NavLogDeparture({ selection, active }: { selection: DepartureSel
       }} />
     <button type="button" className="ui-button ui-button--quiet ui-button--slim" disabled={!selection}
       aria-label="Set departure to Now" aria-pressed={selected === null} onClick={reset}>Now</button>
-    <small id={help}>{selection ? 'UTC · Synced with Weather' : 'Enable AWC Weather'}</small>
+    <small id={help}>{!selection ? 'Enable AWC Weather' : selection.weatherHistory ? 'UTC · Weather history · ETD Now' : 'UTC · Synced with Weather'}</small>
     {error && <span className="profile-departure-error" role="alert">{error}</span>}
   </div>;
 }

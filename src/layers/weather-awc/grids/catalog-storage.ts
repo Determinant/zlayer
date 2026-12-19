@@ -40,7 +40,8 @@ export async function restoreGridCatalog(endpoint: string, product: AwcGridProdu
   } catch { signal.throwIfAborted(); return undefined; }
 }
 
-export async function rememberGridCatalog(endpoint: string, manifest: ForecastManifest, native: boolean, signal: AbortSignal): Promise<boolean> {
+export async function rememberGridCatalog(endpoint: string, manifest: ForecastManifest, native: boolean, signal: AbortSignal,
+  ready?: (signal: AbortSignal) => Promise<boolean>): Promise<boolean> {
   try {
     const locks = globalThis.navigator?.locks;
     if (!locks) return false;
@@ -62,7 +63,8 @@ export async function rememberGridCatalog(endpoint: string, manifest: ForecastMa
       }
       const result = await catalogs.deriveResult({ ...input, retention: { ...input.retention, keep }, create: async () => bytes });
       signal.throwIfAborted();
-      if (!result.saved) return false;
+      if (!result.saved || ready && !await ready(signal)) return false;
+      signal.throwIfAborted();
       const value = JSON.stringify({ version: 1, endpoint,
         ...(native ? { hrrrSource: HRRR_DOWNLOAD_ROOT } : {}), sha256, checkedAt: manifest.checkedAt });
       if (slot.read() !== value) slot.write(value);

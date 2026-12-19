@@ -15,7 +15,7 @@ import { radarFixture } from './fixtures/radar';
 import { pirepFixture } from './fixtures/pireps';
 import { createWeatherController, forecastPreparation, type WeatherState } from '../src/layers/weather-awc/controller';
 import { createWeatherSelectors, forecastChanges, reconcileWeatherTime } from '../src/layers/weather-awc/selection';
-import { mountWeatherClock } from '../src/layers/weather-awc/clock';
+import { mountWeatherClock, routeDepartureTime } from '../src/layers/weather-awc/clock';
 import { weatherAwcPreferences } from '../src/layers/weather-awc/preferences';
 import { createWeatherMap, ADVISORY_LAYERS } from '../src/layers/weather-awc/map';
 import { WEATHER_LAYER_ANCHOR, ROUTE_LINE_ANCHOR, MapLayerHost } from '../src/core/map/layer';
@@ -352,6 +352,23 @@ test('typed departures accept future UTC minutes without inventing forecast stop
   controller.selectDepartureTime(null);
   assert.equal(controller.getSnapshot().selectedTime, null);
   assert.equal(controller.getSnapshot().now, Date.now());
+});
+
+test('a pinned weather frame stays on the map while its flight departure returns to Now with overlays off', t => {
+  t.after(() => clock.stop());
+  environment(t);
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
+  const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }),
+    refresh: async product => advisorySnapshot(product) } });
+  t.after(() => controller.detach());
+  const frame = WEATHER_NOW + HOUR;
+  let state: WeatherState = { ...controller.getSnapshot(), selectedTime: frame, selectedTimeSource: 'timeline' };
+  const clock = mountWeatherClock(() => state, () => { state = reconcileWeatherTime(state, Date.now(), () => [frame]); });
+  assert.equal(routeDepartureTime(state), frame);
+  t.mock.timers.tick(HOUR);
+  assert.equal(state.selectedTime, frame);
+  assert.equal(routeDepartureTime(state), null);
+  assert.equal(routeDepartureTime({ ...state, selectedTime: WEATHER_NOW - 60_000 }), null, 'radar history cannot set an ETD in the past');
 });
 
 test('rescheduling at the departure boundary expires the selection immediately with weather off', t => {

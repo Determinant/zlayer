@@ -128,6 +128,9 @@ interpolate between enclosing forecast times, while map/advisory products retain
 their own frame-selection rules and explicit source times. Past ETD input is
 rejected. A typed departure survives catalog and overlay changes, then returns to
 Now when it elapses, including with overlays off or after app suspension.
+Only future timeline selections set a flight departure. A pinned frame that
+has elapsed or a historical radar observation stays selected on the map while
+NavLog uses Now.
 
 G-AIRMET uses the last 0/3/6/9/12-hour snapshot at or before selection, within its
 package and less than one three-hour cadence old. It never shows a future snapshot
