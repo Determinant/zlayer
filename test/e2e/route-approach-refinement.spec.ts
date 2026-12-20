@@ -1,7 +1,7 @@
 import { expect, test } from './route-test';
 import type { GeoJSONSource, Map as MapLibreMap } from 'maplibre-gl';
 import catalog from '../fixtures/route-approaches.json' with { type: 'json' };
-import { refinementTerminal, refinementPublishedCatalog } from '../fixtures/route-approach-refinement';
+import { refinementTerminal, refinementPublishedCatalog, routeFaaId } from '../fixtures/route-approach-refinement';
 
 // Exercise each geometry regression once. The picker-specific cases below own
 // narrow/desktop layout coverage; repeating this corpus adds no layout assertion.
@@ -23,7 +23,7 @@ for (const [id, title, entry] of [
   await page.setViewportSize({ width: 320, height: 900 });
   const terminal = refinementTerminal(id!), p = terminal.approaches!.procedures[0]!, template = catalog.airports[0]!;
   await page.route('**/route-approaches.json', route => route.fulfill({ json: refinementPublishedCatalog(id!, title!) ?? { ...catalog, airports: [
-    { ...template, id: p.airport, faaId: p.airport.slice(1), icaoId: p.airport, procedures: [
+    { ...template, id: p.airport, faaId: routeFaaId(p.airport), icaoId: p.airport, procedures: [
       { ...template.procedures.find(p => p.id === 'ils')!, name: title },
     ] },
   ] } }));

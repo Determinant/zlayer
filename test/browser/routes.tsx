@@ -16,7 +16,7 @@ import approachRoutes from '../fixtures/route-approach-legs.json';
 import moffettRoutes from '../fixtures/route-approach-nuq.json';
 import northBayRoutes from '../fixtures/route-approach-north-bay.json';
 import { arizonaTerminal } from '../fixtures/route-approach-arizona';
-import { refinementTerminal, refinementPublishedCatalog } from '../fixtures/route-approach-refinement';
+import { refinementTerminal, refinementPublishedCatalog, routeFaaId } from '../fixtures/route-approach-refinement';
 import { jsonIdentity } from '../../src/core/data/json-identity';
 import departures from '../fixtures/route-departures.json';
 import { departureNavigation } from '../fixtures/route-departure-navigation';
@@ -60,7 +60,7 @@ const refinedCenter = refined?.final.find(l => l.fix?.role === 'MAP')?.fix?.coor
 const navigation: FeatureCollectionResponse = { type: 'FeatureCollection', features: ['KSFO', 'KSJC', 'KNUQ', 'O69', 'KAPC', 'KSTS', ...(refined ? [refined.airport] : arizona ? ['KIWA'] : [])].map((ident, i) => ({
   type: 'Feature', id: ident, geometry: { type: 'Point', coordinates: [
     [-122.375, 37.619], [-121.929, 37.362], [-122.049, 37.416], [-122.605, 38.258], [-122.281, 38.213], [-122.813, 38.509], refinedCenter ?? [-111.655, 33.307],
-  ][i]! as [number, number] }, properties: { ident, faaId: ident.replace(/^K/, ''), ...(ident.startsWith('K') ? { icaoId: ident } : {}) },
+  ][i]! as [number, number] }, properties: { ident, faaId: routeFaaId(ident), ...(ident === 'O69' ? {} : { icaoId: ident }) },
 })), meta: { layer: 'airports', revision: '2026-09-03', returned: arizona || refined ? 7 : 6, truncated: false } };
 if (coded) {
   navigation.features.push({ type: 'Feature', id: 'KSNA', properties: { ident: 'KSNA', faaId: 'SNA', icaoId: 'KSNA' },

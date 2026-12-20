@@ -46,14 +46,14 @@ for (const width of [320, 1280]) test(`VTF connects the incoming route and prese
   await page.getByLabel('Approach map', { exact: true }).screenshot({ path: testInfo.outputPath(`vtf-connections-${width}.png`) });
 });
 
-for (const [airportId, name, entry, kind] of [
-  ['O69', 'VOR RWY 29', 'SGD', 'approach-missed'],
-  ['KAPC', 'ILS Z OR LOC Z RWY 01L', 'REBAS', 'approach-intercept'],
-  ['KSTS', 'ILS OR LOC RWY 32', 'PYE', 'leg'],
+for (const [airportId, faaId, name, entry, kind] of [
+  ['O69', 'O69', 'VOR RWY 29', 'SGD', 'approach-missed'],
+  ['KAPC', 'APC', 'ILS Z OR LOC Z RWY 01L', 'REBAS', 'approach-intercept'],
+  ['KSTS', 'STS', 'ILS OR LOC RWY 32', 'PYE', 'leg'],
 ] as const) test(`${airportId} bounded approach connection appears in preview and survives reload`, async ({ page }, testInfo) => {
   const template = catalog.airports[0]!;
   await page.route('**/route-approaches.json', route => route.fulfill({ json: { ...catalog, airports: [
-    { ...template, id: airportId, faaId: airportId, icaoId: airportId === 'O69' ? null : airportId,
+    { ...template, id: airportId, faaId, icaoId: airportId === 'O69' ? null : airportId,
       procedures: [{ ...template.procedures.find(p => p.id === 'ils')!, name }] },
   ] } }));
   await page.route('**/route-approach-legs.json', route => route.fulfill({ json: northBay }));
