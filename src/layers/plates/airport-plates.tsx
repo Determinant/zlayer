@@ -62,10 +62,10 @@ export function AirportPlates({
     return () => { current = false; };
   }, [source]);
 
-  const groups = airportPlateGroups(feature,
+  const { groups, ambiguous } = useMemo(() => airportPlateGroups(feature,
     procedures.catalog && resource ? { catalog: procedures.catalog, url: resource.url, resource } : undefined,
     supplements.catalog ? { catalog: supplements.catalog, url: savedSupplement?.url ?? supplementCatalogUrl(revision) } : undefined,
-    window.location.href);
+    window.location.href), [feature, resource, procedures.catalog, supplements.catalog, savedSupplement?.url, revision]);
 
   return (
     <div className="procedure-groups content-reveal">
@@ -95,7 +95,8 @@ export function AirportPlates({
       {supplements.loading && <LoadingPlaceholder label="Loading Chart Supplement…" rows={3} />}
       {procedures.error && <p className="ui-note procedure-state is-error">{procedures.error}</p>}
       {supplements.error && <p className="ui-note procedure-state is-error">{supplements.error}</p>}
-      {!groups.length && !procedures.loading && !supplements.loading && !procedures.error && !supplements.error &&
+      {ambiguous && <p className="ui-note procedure-state is-error" role="status">Multiple airports match these identifiers. Ambiguous plates are unavailable.</p>}
+      {!ambiguous && !groups.length && !procedures.loading && !supplements.loading && !procedures.error && !supplements.error &&
         <p className="ui-note procedure-state">No plates published for this airport.</p>}
     </div>
   );

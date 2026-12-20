@@ -565,7 +565,9 @@ test('large valid snapshots restore from the async file cache without a large lo
   assert.deepEqual(await new PirepClient(endpoint).restore(signal), { loading: false }, 'damaged bytes cannot claim a restored snapshot');
 });
 
-test('live readiness precedes optional saving and a delayed restore cannot replace live data', async t => {
+for (const newer of [true, false]) test(
+  newer ? 'live readiness precedes optional saving and a delayed restore cannot replace live data'
+    : 'a newer delayed PIREP restore vetoes an older live response and protects the saved file', async t => {
   const { PirepClient } = await import('../src/layers/weather-awc/pireps/client');
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   const { cache } = browserCache(t);
@@ -584,6 +586,18 @@ test('live readiness precedes optional saving and a delayed restore cannot repla
   });
   const client = new PirepClient(endpoint), restore = client.restore(signal);
   await started;
+  if (!newer) {
+    live = { ...live, checkedAt: NOW - 60_000, reports: [], issues: [] };
+    let published = false;
+    const rejected = assert.rejects(client.refresh(signal, () => { published = true; }), /older source/);
+    await new Promise(resolve => setImmediate(resolve));
+    release();
+    await rejected;
+    assert.equal(published, false);
+    assert.equal((await restore).snapshot?.checkedAt, NOW);
+    assert.equal((await new PirepClient(endpoint).restore(signal)).snapshot?.checkedAt, NOW);
+    return;
+  }
   live = { ...live, checkedAt: NOW + 1000 };
   let ready = false;
   const put = cache.put;

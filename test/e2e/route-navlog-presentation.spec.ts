@@ -8,7 +8,7 @@ const layouts = [
   { name: 'enlarged', width: 640, height: 450, theme: 'dark', density: 2, spacing: true },
 ] as const;
 
-async function open(page: Page, theme: string, spacing: boolean) {
+async function open(page: Page, theme: string, spacing: boolean, retrying = false) {
   await page.addInitScript(() => {
     localStorage.setItem('zlayer-plugin:routes:profile-airspace', JSON.stringify({ version: 1, value: false }));
     localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({ version: 2,
@@ -18,7 +18,7 @@ async function open(page: Page, theme: string, spacing: boolean) {
           climb: { cruise: { iasKt: 80, rateFpm: 600 } }, descent: { iasKt: 100, rateFpm: 500 } } },
     }));
   });
-  await page.goto('/test/browser/routes.html?profile&profile-probe&wind-probe');
+  await page.goto('/test/browser/routes.html?profile&profile-probe&wind-probe' + (retrying ? '&retrying' : ''));
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
   if (spacing) await page.addStyleTag({ content: `
     .route-navlog :is(p, li, label, button, input, select, span, summary, h2, h3, h4, dt, dd),
@@ -70,6 +70,15 @@ async function profileLegendFits(page: Page) {
   expect(bounds.distance - bounds.items.at(-1)!.right).toBeGreaterThanOrEqual(6);
   expect(bounds.value.left - bounds.terrain.right).toBeGreaterThanOrEqual(5);
 }
+
+test('NavLog protects unmatched settings throughout a reference retry despite a previous ready result', async ({ page }) => {
+  await open(page, 'dark', false, true);
+  const issues = page.getByRole('region', { name: 'Altitude planning issues' });
+  await expect(issues).toContainText('until the route is fully resolved');
+  await expect(issues.getByRole('button', { name: 'Clear unmatched' })).toHaveCount(0);
+  await page.evaluate(() => window.dispatchEvent(new Event('route-fixture-refresh')));
+  await expect(issues.getByRole('button', { name: 'Clear unmatched' })).toBeEnabled();
+});
 
 for (const layout of layouts) {
   test(`NavLog conditional states and source details fit ${layout.name}`, async ({ browser }, info) => {

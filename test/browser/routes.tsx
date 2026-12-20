@@ -189,7 +189,7 @@ function Fixture() {
   }, []);
   return <main className="app-shell">
     <header style={{ padding: 12 }}>Route regression checks</header>
-    <RouteBar plan={plan} status="ready" catalog={catalog} navigationData={references}
+    <RouteBar plan={plan} status="ready" pending={revision === 0 && new URLSearchParams(location.search).has('retrying')} catalog={catalog} navigationData={references}
       terrain={profilePlugins.routes.terrain}
       weather={profilePlugins.routes.weather}
       notams={profilePlugins.routes.notams}

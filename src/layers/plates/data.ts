@@ -1,5 +1,5 @@
 import { bookUrl } from '@zlayer/contracts';
-import { featureIdentifiers } from '@zlayer/domain';
+import { normalizeIdentifier } from '@zlayer/domain';
 import type {
   GeoPointFeature,
   ProcedureAirport,
@@ -57,16 +57,23 @@ export function hasAirportPlates(feature: GeoPointFeature): boolean {
   return feature.properties.referenceSource !== 'awc-station' && (feature.properties.kind === 'airport' || Boolean(feature.properties.faaId));
 }
 
-export function findProcedureAirport(
-  catalog: ProcedureCatalog,
-  feature: GeoPointFeature,
-): ProcedureAirport | undefined {
-  const identifiers = new Set(featureIdentifiers(feature));
-  return catalog.airports.find((airport) =>
-    identifiers.has(airport.id) ||
-    identifiers.has(airport.faaId) ||
-    (airport.icaoId !== null && identifiers.has(airport.icaoId))
-  );
+/** Match published codes in their own namespaces. Only untyped legacy
+ * features may use an alias. Conflicting evidence never identifies a plate. */
+export function findProcedureAirport(catalog: ProcedureCatalog, feature: GeoPointFeature): ProcedureAirport | 'ambiguous' | undefined {
+  const { referenceSource, icaoId, faaId, ident } = feature.properties;
+  if (referenceSource === 'awc-station') return undefined;
+  const icao = normalizeIdentifier(icaoId), faa = normalizeIdentifier(faaId);
+  const alias = !icao && !faa ? normalizeIdentifier(ident) : undefined;
+  let best: ProcedureAirport | 'ambiguous' | undefined, strength = -1;
+  for (const airport of catalog.airports) {
+    if (faa && airport.faaId !== faa || icao && airport.icaoId && airport.icaoId !== icao) continue;
+    const score = Number(!!icao && airport.icaoId === icao) + Number(!!faa && airport.faaId === faa);
+    if (!score && !(alias && [airport.id, airport.faaId, airport.icaoId].includes(alias))) continue;
+    if (score < strength) continue;
+    best = score === strength ? 'ambiguous' : airport;
+    strength = score;
+  }
+  return best;
 }
 
 export function groupProcedures(airport: ProcedureAirport): ProcedureGroup[] {
@@ -82,7 +89,8 @@ export function groupProcedures(airport: ProcedureAirport): ProcedureGroup[] {
 /** Readers and route pickers share document targeting and edition identity. */
 export function procedureSelection(catalog: ProcedureCatalog, airport: ProcedureAirport,
   procedure: ProcedureRecord, catalogUrl: string, baseUrl: string, resource?: ProcedureResourceRecord): ProcedureSelection {
-  return { airport, procedure, document: procedureDocument(catalog, procedure, catalogUrl, baseUrl),
+  return { airport: { id: airport.id }, procedure: { id: procedure.id, name: procedure.name, kind: procedure.kind },
+    document: procedureDocument(catalog, procedure, catalogUrl, baseUrl),
     cycle: catalog.cycle, effectiveDate: catalog.effectiveDate, expirationDate: catalog.expirationDate,
     ...(resource ? { catalog: { ...resource, url: new URL(resource.url, baseUrl).href } } : {}) };
 }

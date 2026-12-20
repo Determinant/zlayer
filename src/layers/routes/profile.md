@@ -43,6 +43,10 @@ available width, including on tablets. NavLog reserves at least 220px of height
 when space allows, bounded by the live workspace height. Its content scrolls
 vertically in short landscape windows and when the keyboard reduces that space.
 
+Terrain, airspace and TFR queries share one horizontal path identity. They
+start on demand with the profile open. Stowing the drawer suspends these
+queries and preserves the mounted plot for reopening.
+
 **Profile** above the table expands the graph; it starts collapsed and remembers
 the choice. The default cruise altitude, ETD and aircraft settings stay accessible
 while collapsed. The aircraft button shares the application's settings glyph.
@@ -379,8 +383,11 @@ added legs use the aircraft's cruise-climb data.
 Point keys combine the owning entry ID with the existing feature/coordinate/phase/
 occurrence identity. Leg keys name both endpoints in order. Insertion, reorder,
 replacement, reference changes and route reversal cannot transfer an override to
-a different point or reversed edge. Unmatched settings remain visible in Profile
-and can be explicitly cleared. Expansion that creates new entry identities can
+a different point or reversed edge. Profile reports unchecked settings during
+reference loading, retries, partial failures and unresolved routing. **Clear unmatched**
+becomes available only after a successful, settled reference load with all entries
+resolved. The action rechecks draft identity before deleting settings.
+Expansion that creates new entry identities can
 leave unmatched settings; it never guesses a mapping. A fresh route import or
 clear starts a new plan.
 

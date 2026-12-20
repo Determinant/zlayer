@@ -57,7 +57,10 @@ export function createWeatherAwcPlugin() {
       const action = controller.pirepAction(point); return action && { ...action, select: scope.command(action.select) };
     }), contextActions: scope.command(point => [controller.pirepAction(point), ...controller.contextActions(point)].filter(action => !!action)
       .map(action => ({ ...action, select: scope.command(action.select) }))) }),
-    connect(_bridge, scope) { scope.observe(input, value => { if (value) controller.configure(value); }); },
+    connect(_bridge, scope) {
+      scope.add(controller.connectClock());
+      scope.observe(input, value => { if (value) controller.configure(value); });
+    },
     controls: [{ id: 'weather-awc', section: { id: 'awc-weather', title: 'AWC Weather' }, Component: () => <WeatherControls controller={controller} /> }],
     panels: [
       { id: 'weather-awc-pireps', title: 'PIREP in View', Component: () => <PirepDetails controller={controller} />, close: controller.closePireps },

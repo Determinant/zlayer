@@ -1,20 +1,22 @@
 import { pluginStorage } from './storage';
-import { isRecord, isProcedureResourceRecord } from '@zlayer/contracts';
+import { isIsoDate, isNonEmptyString, isNonNegativeInteger, isProcedureKind, isRecord, isProcedureResourceRecord, isSha256 } from '@zlayer/contracts';
 import type { ProcedureSelection } from './data';
 
 export function isProcedureSelection(value: unknown): value is ProcedureSelection | null {
   if (value === null) return true;
   if (!isRecord(value) || !isRecord(value.airport) || !isRecord(value.procedure) || !isRecord(value.document)) return false;
   const document = value.document;
-  return typeof value.airport.id === 'string' && typeof value.procedure.id === 'string' && typeof value.procedure.name === 'string'
+  return isNonEmptyString(value.airport.id) && isNonEmptyString(value.procedure.id) && isNonEmptyString(value.procedure.name)
+    && (value.procedure.kind === undefined || isProcedureKind(value.procedure.kind))
     && (value.catalog === undefined || isProcedureResourceRecord(value.catalog))
-    && typeof value.cycle === 'string' && [value.effectiveDate, value.expirationDate].every(date =>
-      typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)))
+    && isNonEmptyString(value.cycle) && isIsoDate(value.effectiveDate) && isIsoDate(value.expirationDate)
+    && value.effectiveDate < value.expirationDate
     && [document.url, document.nativeUrl].every(url => typeof url === 'string' && /^https?:\/\//.test(url))
-    && Number.isInteger(document.pageIndex) && Number(document.pageIndex) >= 0
-    && ['combined-volume', 'faa-individual', 'chart-supplement'].includes(String(document.source))
+    && isNonNegativeInteger(document.pageIndex)
+    && (document.source === 'combined-volume' || document.source === 'faa-individual' || document.source === 'chart-supplement')
+    && (document.pageCount === undefined || typeof document.pageCount === 'number' && document.pageIndex < document.pageCount)
     && (document.namedDestination === undefined || typeof document.namedDestination === 'string')
-    && (document.sha256 === undefined || typeof document.sha256 === 'string')
+    && (document.sha256 === undefined || isSha256(document.sha256))
     && [document.pageCount, document.byteLength].every(number => number === undefined ||
       (typeof number === 'number' && Number.isSafeInteger(number) && number > 0));
 }

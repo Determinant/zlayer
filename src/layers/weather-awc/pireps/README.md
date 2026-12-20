@@ -430,6 +430,12 @@ identity ends that consecutive history. This also composes with location recover
 Original source fields remain unchanged; no device time supplies an observation
 or receipt.
 
+A current network response can display while the disk read is pending. When
+the saved pointer is newer, the client first validates its file. An older
+network response cannot replace a valid restored snapshot. Missing or corrupt
+files do not veto recovery. Windows with Web Locks compare the pointer again
+when committing a save.
+
 ## Time, display and inspection
 
 Age filters are 30, 60 and 90 minutes, initially 90. Now follows the weather clock.

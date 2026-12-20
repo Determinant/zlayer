@@ -1,6 +1,5 @@
-import type { GeoPointFeature, NavigationData } from '@zlayer/contracts';
+import type { FeatureCollectionResponse, GeoPointFeature, NavigationData } from '@zlayer/contracts';
 import { isAirportFeature, routeCoordinateFeature } from '@zlayer/domain';
-import { metarDetailRows } from '../metar-taf/api';
 import { navaidMorse, type NavaidMorse } from './navaid-morse';
 import { airportFrequencyRows, type AirportFrequencyDisplay } from './airport-frequencies';
 
@@ -12,11 +11,10 @@ export type FeatureDetailRow = {
   morse?: NavaidMorse;
 };
 
-export function featureDetailRows(feature: GeoPointFeature, includeWeather = true): FeatureDetailRow[] {
+export function featureDetailRows(feature: GeoPointFeature): FeatureDetailRow[] {
   const properties = feature.properties;
   const airport = isAirportFeature(feature);
   return compactRows([
-    ...(includeWeather ? metarDetailRows(properties).filter(row => row.label !== 'Raw') : []),
     !airport ? row('Type', properties.type ?? properties.facilityType ?? properties.kind) : undefined,
     row(properties.referenceSource === 'awc-station' ? 'Station elevation' : 'Elevation', formatNumber(properties.elevationFt, ' ft')),
     !airport ? frequencyRow(feature) : undefined,
@@ -24,7 +22,6 @@ export function featureDetailRows(feature: GeoPointFeature, includeWeather = tru
     ...(airport ? airportFrequencyRows([...(properties.frequencies ?? []), ...(properties.terminalFrequencies ?? []),
       ...(properties.centerFrequencies ?? [])]) : []),
     !airport ? row('ARTCC', properties.lowArtcc) : undefined,
-    includeWeather ? row('Raw', properties.rawMetar, true) : undefined,
     coordinateRow(feature),
   ]);
 }
@@ -70,13 +67,35 @@ function formatNumber(value: number | undefined, suffix: string): string | undef
     : undefined;
 }
 
+// Key by the immutable collection so retiring an edition also drops its index.
+// Most IDs have one record. Preserve source order if several editions share it.
+const indexes = new WeakMap<FeatureCollectionResponse, Map<string, GeoPointFeature | GeoPointFeature[]>>();
+function byId(collection: FeatureCollectionResponse, id: string) {
+  let index = indexes.get(collection);
+  if (!index) {
+    index = new Map();
+    for (const point of collection.features) {
+      if (point.id === undefined) continue;
+      const previous = index.get(point.id);
+      if (Array.isArray(previous)) previous.push(point);
+      else index.set(point.id, previous ? [previous, point] : point);
+    }
+    indexes.set(collection, index);
+  }
+  return index.get(id);
+}
+
 /** Restore nested detail data after MapLibre serializes properties for rendering. */
 export function resolveNavigationFeature(feature: GeoPointFeature, data: NavigationData): GeoPointFeature {
   if (feature.id === undefined) return feature;
+  const { dataSourceKey, dataRevision } = feature.properties;
+  const matches = (point: GeoPointFeature) => point.properties.dataSourceKey === dataSourceKey &&
+    point.properties.dataRevision === dataRevision;
   for (const collection of Object.values(data)) {
-    const original = collection?.features.find(candidate => candidate.id === feature.id &&
-      candidate.properties.dataSourceKey === feature.properties.dataSourceKey &&
-      candidate.properties.dataRevision === feature.properties.dataRevision);
+    if (!collection) continue;
+    const hit = byId(collection, feature.id);
+    if (!hit) continue;
+    const original = Array.isArray(hit) ? hit.find(matches) : matches(hit) ? hit : undefined;
     if (original) return original;
   }
   return feature;

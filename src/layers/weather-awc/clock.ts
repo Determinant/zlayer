@@ -1,12 +1,14 @@
-import type { WeatherState } from './controller';
+import type { WeatherSelection, WeatherProducts } from './state';
+
+type ClockState = Pick<WeatherSelection, 'selectedTime' | 'now' | 'preferences'> & Pick<WeatherProducts, 'products'>;
 
 /** A pinned map observation can stay in history after a flight ETD expires. */
-export function routeDepartureTime({ selectedTime, now }: WeatherState) {
+export function routeDepartureTime({ selectedTime, now }: Pick<WeatherSelection, 'selectedTime' | 'now'>) {
   return selectedTime !== null && selectedTime > now ? selectedTime : null;
 }
 
 /** Follow advisory boundaries and expire observations after app suspension. */
-export function mountWeatherClock(read: () => WeatherState, publish: () => void) {
+export function mountWeatherClock(read: () => ClockState, publish: () => void, mapAttached = () => true) {
   let timer: ReturnType<typeof setTimeout>;
   let stopped = false;
   const schedule = () => {
@@ -15,7 +17,7 @@ export function mountWeatherClock(read: () => WeatherState, publish: () => void)
     const departure = routeDepartureTime(state);
     const active = p.awcGairmet || p.awcFreezing || p.awcSigmet || p.awcConvective || p.awcCwa ||
       p.awcPireps || p.awcRadar || p.awcProgs || p.awcWindBarbs || p.awcGridMode !== 'none';
-    const live = p.awcEnabled && active;
+    const live = mapAttached() && p.awcEnabled && active;
     if (stopped || departure === null && !live || document.visibilityState === 'hidden') return;
     const now = Date.now();
     const boundaries = live ? Object.values(state.products).flatMap(product =>

@@ -8,6 +8,17 @@ The workspace observes `opened` to select the reader panel. Data-only catalog re
 remain usable independently of the viewer plugin’s enablement.
 `data.ts` owns `procedureSelection`, used by the airport list and route pickers
 to carry the same document target and edition metadata into the viewer.
+The saved selection retains only the airport ID and procedure ID, name and kind
+alongside that target and edition. Older selections with extra catalog fields
+remain readable. Restoration checks the document source, dates, supplied digest
+and page bounds.
+
+Airport lookup rejects conflicting ICAO or FAA codes. Agreement on both
+outranks a partial match when one code is missing. Only features without
+typed codes use legacy procedure aliases. Equal best matches leave the
+affected plates unavailable and show a warning. Chart Supplements use the
+published FAA ID, falling back to a distinct legacy ident only when that ID
+is absent. The online and saved readers retain all pages for that airport.
 
 The airport picker, exact-page PDF.js viewer, whole-file document cache and regional
 downloads are implemented. [Offline storage](../../../docs/features/offline-storage.md) defines the current
@@ -25,7 +36,10 @@ obtains its data API through the bridge; Plates retains PDF lifecycle ownership.
 New `ProcedureSelection` values pin the catalog resource. `page-context.ts` resolves
 the displayed book page through that exact catalog, URL/hash and page index, carrying
 airport FAA/ICAO IDs, procedure/amendment metadata and that airport's catalog entries
-for per-reference coverage checks. Approach, departure, arrival, takeoff minimums,
+for per-reference coverage checks. Each immutable catalog has one lazily built
+volume/page index of active procedures, weakly held for its lifetime. Each lookup
+still verifies the exact book identity and preserves all shared-page matches.
+Approach, departure, arrival, takeoff minimums,
 DVA and radar minimums support matching context. A shared minimums page exposes only
 airport/section choices explicitly indexed to that physical page. Opening a catalog
 entry selects its section; paging elsewhere requires choosing that page's section.

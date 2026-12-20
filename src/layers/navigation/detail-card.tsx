@@ -38,7 +38,7 @@ export function FeatureDetailCard({ feature, revision, placement, onClose, actio
   const navaid = feature.properties.kind === 'navaid';
   const selectedTab = tabs.some(t => t.value === tab) ? tab : 'info';
   const activeTab = identification ? undefined : selectedTab;
-  const detailRows = featureDetailRows(feature, false);
+  const detailRows = featureDetailRows(feature);
   const needsTerrainElevation = feature.properties.kind === 'coordinate' && !detailRows.some(row => row.label === 'Elevation');
   if (needsTerrainElevation) {
     detailRows.splice(1, 0, { label: 'Elevation', value: '' });

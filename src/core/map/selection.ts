@@ -1,4 +1,11 @@
+import type { MapGeoJSONFeature } from 'maplibre-gl';
 import type { GeoPointFeature } from '@zlayer/contracts';
+
+export const MAP_DRAG_THRESHOLD_PX = 6;
+export type MapPointFeature = MapGeoJSONFeature & { geometry: GeoPointFeature['geometry'] };
+export function isPointFeature(feature: MapGeoJSONFeature): feature is MapPointFeature {
+  return feature.geometry.type === 'Point';
+}
 
 /** Route occurrence identity belongs to the selection, never to reusable navigation
  * data. Keys identify direct entries or individual children of published items. */

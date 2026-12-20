@@ -404,6 +404,27 @@ test('client isolates endpoint identity, rejects future publications and corrupt
   assert.equal((await client.refresh('clouds', signal())).generation, manifest.generation);
 });
 
+test('a restored or live forecast cannot regress its source time or model run', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
+  const latest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');
+  const olderRun = gridFixture('winds', 2, WEATHER_NOW - 3600000).manifest;
+  t.mock.method(client, 'restore', async () => ({ manifest: latest, loading: false }));
+  let next = { ...latest, checkedAt: latest.checkedAt - 60_000 };
+  t.mock.method(client, 'refresh', async () => next);
+  for (const candidate of [next, { ...olderRun, checkedAt: WEATHER_NOW, publishedAt: WEATHER_NOW }]) {
+    next = candidate;
+    client.retryCatalog('winds');
+    const rejected = await client.catalog('winds', signal());
+    assert.equal(rejected.manifest, latest);
+    assert.equal(rejected.checkedAt, undefined);
+    assert.match(rejected.error!, /regressed/);
+  }
+  t.mock.timers.setTime(WEATHER_NOW - 3600000);
+  next = olderRun;
+  client.retryCatalog('winds');
+  assert.equal((await client.catalog('winds', signal())).manifest, olderRun);
+});
+
 test('forecast catalog checks share work and freshness across route and overlay consumers', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const manifest = gridFixture('winds').manifest, client = new GridClient('https://app.test/');

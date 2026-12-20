@@ -57,13 +57,15 @@ export function ProcedurePicker({ panel, ident, title, label, onClose, children 
 export function procedurePickerPlates(catalog: ProcedureCatalog | undefined, feature: GeoPointFeature,
   resource: ProcedureResourceRecord | undefined, onClose: ProcedurePickerProps<unknown>['onClose'],
   onOpenPlate: ProcedurePickerProps<unknown>['onOpenPlate']) {
-  const airport = catalog && findProcedureAirport(catalog, feature);
+  const match = catalog && findProcedureAirport(catalog, feature);
+  const airport = match === 'ambiguous' ? undefined : match;
   const openPlate = catalog && airport && resource && onOpenPlate ? (procedure: ProcedureRecord) => {
     const selection = procedureSelection(catalog, airport, procedure, resource.url, window.location.href, resource);
     onClose(false);
     onOpenPlate(selection);
   } : undefined;
-  return { airport, openPlate };
+  return { airport, openPlate, plateWarning: match === 'ambiguous'
+    ? 'Multiple airports match these identifiers. Procedure plates are unavailable.' : undefined };
 }
 
 export function procedurePlateName(name: string): string {

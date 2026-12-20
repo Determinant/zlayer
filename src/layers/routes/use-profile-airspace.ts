@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { TerrainProfilePath } from '../terrain/public';
 import { intersectAirspaceProfile, loadAirspaceProfile } from './airspace-client';
 import type { AirspaceProfile } from './airspace-source';
-import { profileAirspaceBounds, profileTfrVolumes, type AirspaceCrossing, type ProfileAirspace } from './profile-airspace';
+import { profileAirspaceBounds, profileTfrVolumes, type AirspaceCrossing } from './profile-airspace';
 import { createLayerStore, type LayerStore } from '../../core/layers/store';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import type { NotamsApi, TfrDisplayState } from '../notams/public';
@@ -11,13 +11,12 @@ const FRESH_MS = 60 * 60 * 1000;
 type Result = { key: string; data?: AirspaceProfile; error?: string };
 const empty: AirspaceCrossing[] = [];
 const absent = createLayerStore<NotamsApi | undefined>(undefined), noTfrs = createLayerStore<TfrDisplayState | undefined>(undefined);
-export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean) {
-  const serialized = JSON.stringify(paths);
-  const request = useMemo(() => JSON.parse(serialized) as TerrainProfilePath[], [serialized]);
-  const bounds = useMemo(() => profileAirspaceBounds(request), [request]);
+export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean, pathKey = active ? JSON.stringify(paths) : '') {
+  const request = useMemo(() => paths, [pathKey]);
+  const bounds = useMemo(() => active ? profileAirspaceBounds(request) : [], [active, request]);
   const [attempt, setAttempt] = useState(0), [result, setResult] = useState<Result>();
   const pending = useRef<AbortController | undefined>(undefined);
-  const latest = useRef<Result | undefined>(undefined), key = JSON.stringify([serialized, attempt]);
+  const latest = useRef<Result | undefined>(undefined), key = `${attempt}:${pathKey}`;
   const fresh = (r: Result | undefined) => r?.key === key && !!r.data &&
     Date.now() >= r.data.loadedAt && Date.now() - r.data.loadedAt < FRESH_MS;
   useEffect(() => {
@@ -46,13 +45,14 @@ export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean)
     retry: () => setAttempt(v => v + 1) };
 }
 
-export function useProfileTfrs(paths: TerrainProfilePath[], active: boolean, provider?: LayerStore<NotamsApi | undefined>) {
+export function useProfileTfrs(paths: TerrainProfilePath[], active: boolean, provider?: LayerStore<NotamsApi | undefined>,
+  pathKey = active ? JSON.stringify(paths) : '') {
   const api = useLayerSnapshot(active ? provider ?? absent : absent);
   const state = useLayerSnapshot(api?.tfrs ?? noTfrs);
-  const volumes = useMemo(() => profileTfrVolumes(state?.areas ?? [], paths), [state?.areas, paths]);
+  const volumes = useMemo(() => state?.areas.length ? profileTfrVolumes(state.areas, paths) : [], [state?.areas, paths]);
   // Timing and freshness never restart intersections. Geometry/altitude changes do.
-  const serialized = useMemo(() => JSON.stringify([paths, volumes]), [paths, volumes]);
-  const request = useMemo(() => JSON.parse(serialized) as [TerrainProfilePath[], ProfileAirspace[]], [serialized]);
+  const serialized = useMemo(() => pathKey + JSON.stringify(volumes), [pathKey, volumes]);
+  const request = useMemo(() => [paths, volumes] as const, [serialized]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ key: string; attempt: number; api: NotamsApi; data?: AirspaceCrossing[]; error?: string }>();
   const latest = useRef(result);

@@ -8,7 +8,7 @@ import type { RadarClient } from './radar/client';
 import type { RadarMotionClient } from './radar/motion-client';
 import type { GlobalPressureClient } from './progs/pressure-client';
 import type { ProgsCoverageClient } from './progs/coverage-client';
-import type { WeatherState } from './controller';
+import type { WeatherProducts, WeatherSelection } from './state';
 import { catalogRefresh, stopRefresh } from './catalog-refresh';
 
 export type WeatherClients = {
@@ -28,7 +28,8 @@ const PIREP_REFRESH_MS = 60_000;
  * Selection reconciliation and renderer receipts belong to the parent. */
 export function createProductRefresh({ advisories: client, progs: progsClient, radar: radarClient,
   pireps: pirepClient, motion: motionClient, coverage: coverageClient, pressure: pressureClient }: WeatherClients,
-  read: () => WeatherState, publish: (patch: Partial<WeatherState>) => void) {
+  read: () => WeatherProducts & Pick<WeatherSelection, 'preferences'>,
+  publish: (patch: Partial<WeatherProducts>) => void) {
   let schedulers: Partial<Record<ProductGroup, OnDemandRefresh>> = {};
   let progsRestore: AbortController | undefined, pirepsRestore: AbortController | undefined;
   let restored = false;
@@ -162,7 +163,7 @@ export function createProductRefresh({ advisories: client, progs: progsClient, r
         progsRestore?.abort(); progsRestore = undefined;
         progsClient?.release?.();
         publish({ retainedProgsTimes: read().progs.forecast.snapshot?.frames.map(frame => frame.validTime) ?? read().retainedProgsTimes,
-          progs: { analysis: { loading: false }, forecast: { loading: false } }, progsRenderError: undefined });
+          progs: { analysis: { loading: false }, forecast: { loading: false } } });
       }
       if (coverageEnabled && !nextCoverage) coverageClient?.release?.();
       const nextPressure = nextProgs && p.awcProgsIsobars;

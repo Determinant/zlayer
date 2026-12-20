@@ -34,7 +34,7 @@ export function RouteTerminalPicker(props: Props) {
     onChange: onPreviewChange, enabled: !showLegacy });
   useEffect(() => { setProcedureId(undefined); setRunwayId(undefined); setPathId(undefined); setLegacy(false); }, [key, feature.id, kind]);
   const catalog = plates.data?.effectiveDate === data?.metadata.effectiveDate ? plates.data : undefined;
-  const { airport, openPlate } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
+  const { airport, openPlate, plateWarning } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
   const charts = airport && groupProcedures(airport).find(group => group.kind === kind)?.procedures || [];
   const plate = pending && charts.find(p => procedurePlateName(p.name) === procedurePlateName(name(pending.ident)));
   const choose = (id: string) => {
@@ -57,6 +57,7 @@ export function RouteTerminalPicker(props: Props) {
           {procedures.some(p => p.id === selected.procedureId) && <button className="ui-button" type="button" onClick={() => choose(selected.procedureId)}>Change runway / transition</button>}
           <button type="button" className="ui-button ui-button--danger" onClick={() => onSelect(undefined)}>Remove {label}</button>
         </div></section>}
+      {plateWarning && <p role="status">{plateWarning}</p>}
       {routes.loading && <p role="status">Loading {label}s…</p>}
       {(!routeResource || !revision) && <p role="status">{label} data is unavailable for this route’s data edition.</p>}
       {routes.error && <div role="alert"><p>{label}s could not be loaded.</p><button className="ui-button" type="button" onClick={routes.retry}>Retry</button></div>}

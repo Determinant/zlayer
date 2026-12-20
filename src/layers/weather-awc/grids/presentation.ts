@@ -18,9 +18,13 @@ export function pointForecastGroups(data: readonly DecodedGrid[]): DecodedGrid[]
   return [...groups.values()];
 }
 
+export function forecastFreshUntil(checkedAt: number, manifest: ForecastManifest): number {
+  return Math.min(checkedAt + 10 * 60_000, manifest.checkedAt + 90 * 60_000, manifest.runTime + 3 * 3600000);
+}
+
 export function forecastIsStale(record: GridProductState | undefined, manifest: ForecastManifest | undefined, now: number, offline: boolean): boolean {
   return offline || !record?.checkedAt || !!record.error || !manifest || now < record.checkedAt || now < manifest.checkedAt ||
-    now - record.checkedAt > 10 * 60_000 || now - manifest.checkedAt > 90 * 60_000 || now - manifest.runTime > 3 * 3600000;
+    now > forecastFreshUntil(record.checkedAt, manifest);
 }
 
 export function preparationLabel(preparation: NonNullable<GridState['preparation']>): string {

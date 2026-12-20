@@ -5,6 +5,23 @@ import type {
 } from '@zlayer/contracts';
 import { featureIdent, featureIdentifiers } from './features.js';
 
+const compareMatches = (a: SearchResult, b: SearchResult) => b.score - a.score ||
+  featureIdent(a.feature).localeCompare(featureIdent(b.feature));
+
+/** Each immutable feed can contribute at most limit winners. Stable merging
+ * preserves catalog order even when a later feed finishes loading first. */
+export function createNavigationSearch(query: string, limit = 10) {
+  const matches = new WeakMap<FeatureCollectionResponse, SearchResult[]>();
+  return (collections: FeatureCollectionResponse[]) => collections.flatMap(collection => {
+    let best = matches.get(collection);
+    if (!best) {
+      best = searchNavigation([collection], query, limit);
+      matches.set(collection, best);
+    }
+    return best;
+  }).sort(compareMatches).slice(0, limit);
+}
+
 export function searchNavigation(
   collections: FeatureCollectionResponse[],
   query: string,
@@ -14,8 +31,7 @@ export function searchNavigation(
   const capacity = Math.max(0, Math.trunc(limit));
   if (normalized.length < 2 || !(capacity > 0)) return [];
   type Ranked = SearchResult & { order: number };
-  const compare = (a: Ranked, b: Ranked) => b.score - a.score ||
-    featureIdent(a.feature).localeCompare(featureIdent(b.feature)) || a.order - b.order;
+  const compare = (a: Ranked, b: Ranked) => compareMatches(a, b) || a.order - b.order;
   // Worst retained result at the root: O(limit) live candidates and O(log limit)
   // admission. Source order explicitly preserves stable ties across editions.
   const best: Ranked[] = [];

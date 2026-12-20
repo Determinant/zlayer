@@ -10,14 +10,7 @@ function sourceDocument(text: string): unknown {
 export const SURFACE_CATALOG = 'https://aviationweather.gov/api/data/progchart';
 const HOUR = 3600_000;
 export type SurfaceChart = { file: string; referenceTime: number; validTime: number; forecastHour: number; source: string };
-/** AWC publishes short/medium-range products on independent schedules. Coverage
- * can contract without a rollback; compare the leading stop and shared cycles,
- * never use the farthest forecast as a catalog revision. */
-export function isOlderSurfaceCatalog(next: readonly Pick<SurfaceChart, 'validTime' | 'referenceTime'>[],
-  previous: readonly Pick<SurfaceChart, 'validTime' | 'referenceTime'>[]): boolean {
-  return !!previous.length && (next[0]!.validTime < previous[0]!.validTime ||
-    next.some(frame => previous.some(old => old.validTime === frame.validTime && old.referenceTime > frame.referenceTime)));
-}
+export { isOlderSurfaceCatalog } from './cycles';
 function referenceTime(text: string): number {
   if (!/^\d{8}_\d{2}$/.test(text)) throw new SurfaceSourceError('Invalid NOAA chart cycle');
   const iso = `${text.slice(0, 4)}-${text.slice(4, 6)}-${text.slice(6, 8)}T${text.slice(9)}:00:00.000Z`;

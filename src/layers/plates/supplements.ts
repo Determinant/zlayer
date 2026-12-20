@@ -1,5 +1,5 @@
 import { type ChartSupplementCatalog, type GeoPointFeature } from '@zlayer/contracts';
-import { featureIdentifiers, normalizeIdentifier } from '@zlayer/domain';
+import { normalizeIdentifier, supplementTargets } from '@zlayer/domain';
 import { chartRoot } from '../../workspace/catalog/feed';
 import { bookDocument, type ProcedureSelection } from './data';
 import { savedAirportSupplements } from '../../offline/saved-supplements';
@@ -28,9 +28,10 @@ export function supplementSelections(
   feature: GeoPointFeature,
   catalogUrl: string,
   baseUrl: string,
-): Array<{ selection: ProcedureSelection; volumeId: string; printedPage: string }> {
-  const identifiers = new Set(featureIdentifiers(feature));
-  return catalog.airports.filter(airport => identifiers.has(airport.faaId)).map(airport => {
+): Array<{ selection: ProcedureSelection; volumeId: string; printedPage: string }> | 'ambiguous' {
+  const targets = supplementTargets(catalog, feature);
+  if (targets === 'ambiguous') return targets;
+  return targets.map(airport => {
     const volume = catalog.volumes.find(volume => volume.id === airport.volumeId)!;
     return { volumeId: volume.id, printedPage: airport.printedPage, selection: {
       airport: { id: normalizeIdentifier(feature.properties.icaoId) ?? airport.faaId },

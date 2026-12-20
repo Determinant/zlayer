@@ -15,9 +15,9 @@ Search and route resolution retain access to navigation data independently of
 background map visibility. PIREP recovery likewise requests airport, NAVAID and
 fix references when its layer is enabled, even with navigation symbols hidden.
 The navigation data hook keeps airway demand separate so this reference-only use
-shares the fix cache without loading airway topology. Weather observations belong to the
-[METAR/TAF plugin](../metar-taf/README.md); route editing and procedure selection
-belong to [Routes](../routes/README.md).
+shares the fix cache without loading airway topology. The workspace combines
+navigation rows with weather details from the [METAR/TAF plugin](../metar-taf/README.md).
+[Routes](../routes/README.md) owns route editing and procedure selection.
 
 [NOTAMs](../notams/README.md#airport-detail-tab) adds the third airport-detail tab
 to the right of Plates, independently of plate availability. Navigation has no
@@ -141,7 +141,10 @@ including late plugin attachment and re-enabling.
 Navaid-identification connections share the line band beneath entity symbols;
 their reference markers and radial/distance labels remain in the foreground.
 
-Search ranks navigation independently of weather and enriches only the returned
+Search waits 120 ms after a query change before scoring any feed, including
+international stations. For that query, it keeps up to ten ranked matches per
+immutable collection in a weak map. When another feed arrives, a stable merge
+in catalog order selects the best ten overall. Weather enriches only the returned
 airport matches. Observation updates cannot rescore national navigation data.
 Navaid identification skips unchanged projected geometry and allows one source
 submission at a time; subsequent movement uses the latest camera after acceptance.
@@ -266,6 +269,12 @@ cached result wrapper, so a map consumer that keeps only the collection still sh
 it with later readers. That weak-key ownership cycle and its source data are
 collectible once no consumer retains the result or collection. The GC regression
 in `test/navigation-ownership.test.ts` checks both reuse and eventual release.
+
+Changing visibility starts reads only for newly requested layers. Catalog
+changes, reconnection and inventory repairs renew demand. Map selection
+deduplicates overlapping symbol hits by source and occurrence. A lazy ID index
+belongs to each immutable collection and checks the source and revision before
+restoring detail fields. Retiring that collection releases its index.
 
 Search scans features once and retains only the requested top results in a bounded
 heap, preserving score, identifier ordering and stable source/edition ties. It does

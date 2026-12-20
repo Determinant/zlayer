@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calculateWindFlight, createRouteResolver, profilePointKey, routeDraftFromText } from '@zlayer/domain';
 import { bindRouteFlight, routeFlightInput } from '../src/layers/routes/flight-input';
+import { setImmediate as tick } from 'node:timers/promises';
+import { createFlightScheduler } from '../src/layers/routes/flight-scheduler';
 import { navLogRows } from '../src/layers/routes/navlog-rows';
 
 const resolve = createRouteResolver([]);
@@ -45,4 +47,41 @@ test('geometry, ground elevations, performance and constraints invalidate retain
     const changed = structuredClone(plan); change(changed);
     assert.notEqual(routeFlightInput(changed).key, original);
   }
+});
+
+test('wind scheduler coalesces pending requests, enforces a fixed deadline and ignores late providers', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const input = routeFlightInput(resolve(draft));
+  const pending: Array<() => void> = [], events: Array<number | string> = [];
+  const scheduler = createFlightScheduler(input, points => new Promise(accept => {
+    pending.push(() => accept({ samples: points.map(() => null), runTime: 0, stale: false }));
+  }), outcome => events.push('error' in outcome ? outcome.error : outcome.request.departureTime));
+  scheduler.refresh({ departureTime: 1 });
+  scheduler.refresh({ departureTime: 2 });
+  scheduler.refresh({ departureTime: 3 });
+  assert.equal(pending.length, 1);
+  pending.shift()!(); await tick();
+  assert.deepEqual(events, [1]);
+  pending.shift()!(); await tick();
+  assert.deepEqual(events, [1, 3]);
+  scheduler.refresh({ departureTime: 4 });
+  t.mock.timers.tick(179_999);
+  scheduler.refresh({ departureTime: 5 });
+  t.mock.timers.tick(1); await tick();
+  scheduler.refresh({ departureTime: 6 });
+  pending.shift()!(); await tick();
+  assert.deepEqual(events, [1, 3, 'Wind calculation timed out']);
+  assert.equal(pending.length, 0);
+  scheduler.dispose();
+});
+
+test('disposing a flight scheduler cancels sampling and prevents all further publication', async () => {
+  let cancelled = false;
+  const scheduler = createFlightScheduler(routeFlightInput(resolve(draft)), (_points, signal) => new Promise(() => {
+    signal.addEventListener('abort', () => { cancelled = true; });
+  }), () => assert.fail('disposed flight published a result'));
+  scheduler.refresh({ departureTime: 1 });
+  scheduler.dispose();
+  await tick();
+  assert.ok(cancelled);
 });

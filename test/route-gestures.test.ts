@@ -73,23 +73,26 @@ function setup(t: test.TestContext, navigationFeatures: MapGeoJSONFeature[] = []
   const offeredActions: typeof contextActions[] = [];
   let contextQueries = 0, menuDismissals = 0;
   const gestures = new MapGestures(map as unknown as MapLibreMap, {
-    route: () => route, interactiveLayerIds: () => [], preview: input => previews.push(input.preview),
+    interactiveLayerIds: () => [],
     resolveFeature: feature => {
       resolutions.push(feature);
       return resolveNavigationFeature(feature, { fixes: references });
     },
-    canEditRoute: () => editable,
     contextActions: () => { contextQueries++; return contextActions; },
     onCloseNearby: () => { menuDismissals++; },
-    onSelect: feature => selections.push(feature), onRouteLegInsert: (afterEntryId, feature) => {
-      assert.equal(kind, 'leg', 'unexpected insertion');
-      insertions.push({ afterEntryId, feature });
-    },
+    onSelect: feature => selections.push(feature),
     onChooseNearby: (features, _point, actions = []) => { nearby.push(features); offeredActions.push(actions); },
-    onRouteWaypointReplace: (index, feature) => {
-      replacements.push({ index, feature });
+  });
+  gestures.setRoutes({
+    route: () => route, canEditRoute: () => editable, preview: input => previews.push(input.preview),
+    actions: {
+      insert(afterEntryId, feature) {
+        assert.equal(kind, 'leg', 'unexpected insertion');
+        insertions.push({ afterEntryId, feature });
+      },
+      replace: (index, feature) => replacements.push({ index, feature }),
+      remove: index => edits.push(index),
     },
-    onRouteWaypointRemove: index => edits.push(index),
   });
   t.after(() => { gestures.destroy(); globalThis.window = original; });
   let lastX = 100, lastCoordinate = [-122.5, 37.25];
@@ -664,6 +667,20 @@ for (const kind of ['waypoint', 'leg'] as const) for (const cancel of [false, tr
   });
 }
 
+test('a drop on another route marker restores nested details from the displayed edition', t => {
+  const airport: GeoPointFeature = { ...navigation.features[0]!, properties: { ident: 'KSFO', kind: 'airport',
+    dataRevision: 'route-edition', dataSourceKey: 'national', runways: [{ id: '01/19', ends: [] }] } };
+  const airports = { ...navigation, meta: { ...navigation.meta, layer: 'airports' as const }, features: [airport] };
+  const plan = createRouteResolver([airports, { ...navigation, features: navigation.features.slice(1) }])('KSFO SNS KSJC');
+  const rendered = { ...withMapLabelKeys(airports).features[0], id: 0, source: ROUTE_SOURCE_ID };
+  const { touch, setRoute, replacements } = setup(t, [rendered as unknown as MapGeoJSONFeature]);
+  setRoute(plan);
+  touch('touchstart', 1);
+  touch('touchmove', 1, 150);
+  touch('touchend', 0);
+  assert.equal(replacements[0]?.feature, airport);
+});
+
 for (const action of ['click', 'snap'] as const) {
   test(`${action} restores navigation identity and worker-safe properties after tile encoding`, t => {
     const feature: GeoPointFeature = { type: 'Feature', id: 'fix:TAILS',
@@ -699,7 +716,8 @@ for (const comparison of [false, true]) {
     const airport: GeoPointFeature = { type: 'Feature', id: 'airport:KSFO',
       geometry: { type: 'Point', coordinates: [-122, 37] },
       properties: { kind: 'airport', ident: 'KSFO', icaoId: 'KSFO', faaId: 'SFO', name: 'San Francisco',
-        dataRevision: 'test', dataSourceKey: 'saved:test', elevationFt: 13 } };
+        dataRevision: 'test', dataSourceKey: 'saved:test', elevationFt: 13,
+        runways: [{ id: '01/19', ends: [] }], frequencies: [{ type: 'TOWER', frequencyMHz: 119.1 }] } };
     const plan = createRouteResolver([{ ...navigation, meta: { ...navigation.meta, layer: 'airports' }, features: [airport] }])('KSFO');
     let rendered: MapGeoJSONFeature[] = [];
     const renderMap = { setGlobalStateProperty() {}, getSource: (id: string) => id === ROUTE_SOURCE_ID
@@ -708,8 +726,12 @@ for (const comparison of [false, true]) {
       comparison ? { selectedKey: 'preview', routes: [{ key: 'preview', plan }] } : undefined);
     const point = rendered.find(feature => feature.geometry.type === 'Point')!;
     assert.equal(point.properties.displayIdent, 'KSFO', 'map labels retain their formatted value');
+    assert.equal(point.properties.runways, undefined, 'the route tile omits nested details');
+    assert.equal(point.properties.frequencies, undefined);
     Object.assign(point.properties, { approachRole: 'IAF', holdLabelOnRight: true, approachPoint: true });
-    const { map, touch, click, selections, edits, setEditable, setRoute } = setup(t);
+    const other = { ...airport, properties: { ...airport.properties, dataSourceKey: 'other', runways: [] } };
+    const { map, touch, click, selections, edits, setEditable, setRoute } = setup(t, [], 'waypoint', { ...navigation, features: [other] });
+    Object.assign(point.properties, { runways: JSON.stringify(airport.properties.runways), frequencies: JSON.stringify(airport.properties.frequencies) });
     setRoute(plan);
     setEditable(!comparison);
     const interactive = createRouteLayer().interactiveLayerIds!;
@@ -720,7 +742,11 @@ for (const comparison of [false, true]) {
       touch('touchstart', 1);
       touch('touchend', 0);
       click();
-      assert.deepEqual(selections.at(-1), airport, 'selection retains airport details and excludes route editing metadata');
+      assert.equal(selections.at(-1), airport, 'recover original arrays from the displayed route despite a different regional edition');
+      point.properties.dataRevision = 'stale';
+      click();
+      assert.equal(selections.at(-1)?.properties.dataRevision, 'stale', 'a stale tile cannot acquire current route details');
+      point.properties.dataRevision = 'test';
     }
     assert.deepEqual(edits, []);
   });
@@ -911,6 +937,16 @@ test('workspace retry restores route gestures after an initial snapshot failure 
     assert.equal(activations, 1);
     fixture.touch('touchstart', 1);
     assert.equal(fixture.map.dragPan.enabled, false, 'the repaired connection can edit routes');
+    provider.deactivate();
+    assert.equal(fixture.map.dragPan.enabled, true, 'revocation cancels an active drag');
+    assert.equal(fixture.map.touchZoomRotate.enabled, true);
+    assert.equal(errors.length, 1, 'cleanup must not read from the revoked provider');
+    fixture.touch('touchend', 0);
+    fixture.click();
+    assert.equal(selections.at(-1)?.id, feature.id);
+    provider.activate();
+    fixture.touch('touchstart', 1);
+    assert.equal(fixture.map.dragPan.enabled, false, 'a new provider can start its own drag');
     selection.unmount();
     assert.equal(fixture.map.dragPan.enabled, true);
     assert.equal(fixture.handlers.size, 0);

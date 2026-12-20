@@ -34,7 +34,7 @@ export function RouteDeparturePicker({ ident, feature, navigationData, resource,
     onChange: onPreviewChange });
   useEffect(() => { setPendingId(undefined); setBranchId(undefined); setExit(undefined); }, [key, feature.id]);
   const catalog = plates.data?.effectiveDate === data?.metadata.effectiveDate ? plates.data : undefined;
-  const { airport, openPlate } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
+  const { airport, openPlate, plateWarning } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
   const plate = airport && pending && groupProcedures(airport).find(group => group.kind === 'departure')?.procedures
     .find(procedure => procedurePlateName(procedure.name) === procedurePlateName(pending.name));
   const choose = (procedure: NonNullable<typeof pending>) => {
@@ -54,6 +54,7 @@ export function RouteDeparturePicker({ ident, feature, navigationData, resource,
           <button type="button" className="ui-button ui-button--danger" onClick={() => onSelect(undefined)}>Remove SID</button>
         </div>
       </section>}
+      {plateWarning && <p role="status">{plateWarning}</p>}
       {routes.loading && <p role="status">Loading SIDs…</p>}
       {(!routeResource || !revision) && <p role="status">SID data is unavailable for this route’s data edition.</p>}
       {routes.error && <div role="alert"><p>SIDs could not be loaded. Connect to download the airport’s departures, then retry.</p>

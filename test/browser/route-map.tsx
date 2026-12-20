@@ -100,15 +100,18 @@ function Fixture() {
     };
     updateDraft.current = change => edit(change(draft));
     const gestures = new MapGestures(map, {
-      route: () => plan, canEditRoute: () => !comparison,
       toolActive: () => ruler.getSnapshot().active,
       interactiveLayerIds: () => [...host.interactiveLayerIds(),
         ...['snap-target', 'snap-label'].filter(id => map.getLayer(id))], onSelect: select,
       onChooseNearby: (features, point) => setNearby({ features, point }),
-      preview: input => host.update(route, input),
-      onRouteLegInsert: (afterEntryId, feature) => edit(insertRouteFeature(draft, afterEntryId, feature)),
-      onRouteWaypointReplace: (entryId, feature) => edit(replaceRouteFeature(draft, entryId, feature)),
-      onRouteWaypointRemove: entryId => edit(removeRouteEntry(draft, entryId)),
+    });
+    gestures.setRoutes({
+      route: () => plan, canEditRoute: () => !comparison, preview: input => host.update(route, input),
+      actions: {
+        insert: (afterEntryId, feature) => edit(insertRouteFeature(draft, afterEntryId, feature)),
+        replace: (entryId, feature) => edit(replaceRouteFeature(draft, entryId, feature)),
+        remove: entryId => edit(removeRouteEntry(draft, entryId)),
+      },
     });
     Object.assign(window, { rulerAudit: { layer: ruler } });
     Object.assign(window, { routeMapAudit: { map, showNearby: (point: { x: number; y: number }) =>

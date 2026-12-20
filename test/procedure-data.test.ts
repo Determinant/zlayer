@@ -12,6 +12,8 @@ import type {
 
 import { createPlatesController } from '../src/layers/plates/layer.js';
 import type { ProcedureSelection } from '../src/layers/plates/data.js';
+import { isProcedureSelection } from '../src/layers/plates/persistence';
+import { resolvePlateNoticeContext } from '../src/layers/plates/page-context';
 import { airportPlateGroups } from '../src/layers/plates/groups.js';
 import { fetchChartSupplements, supplementSelections } from '../src/layers/plates/supplements.js';
 import { withRegionPlates } from '../src/layers/plates/offline.js';
@@ -30,6 +32,7 @@ import { isChartSupplementCatalog } from '@zlayer/contracts';
 import {
   findProcedureAirport,
   groupProcedures,
+  procedureSelection,
   procedureDocument,
 } from '../src/layers/plates/data.js';
 
@@ -104,12 +107,13 @@ const feature: GeoPointFeature = {
   properties: { faaId: 'HWD', icaoId: 'KHWD' },
 };
 
-test('a saved TPP export rejects a replacement build with the same dates and counts', async t => {
-  const { stored } = cacheFixture(t);
-  const resource: ProcedureResourceRecord = { id: 'procedures', title: 'Plates', cycle: catalog.cycle,
+const resource: ProcedureResourceRecord = { id: 'procedures', title: 'Plates', cycle: catalog.cycle,
     effectiveDate: catalog.effectiveDate, expirationDate: catalog.expirationDate,
     airportCount: 1, sourceAirportCount: 1, procedureCount: 2, sourceProcedureCount: 2,
     url: `https://charts.test/build-identity/catalog.json?v=${encodeURIComponent(catalog.generatedAt)}` };
+
+test('a saved TPP export rejects a replacement build with the same dates and counts', async t => {
+  const { stored } = cacheFixture(t);
   const replacement = { ...catalog, generatedAt: '2026-09-17T00:00:00Z',
     volumes: catalog.volumes.map(volume => ({ ...volume, url: '/replacement.pdf', sha256: 'c'.repeat(64) })) };
   assert.equal(procedureCatalogGuard(resource)(replacement), false);
@@ -178,6 +182,61 @@ const supplements: ChartSupplementCatalog = {
 };
 const supplementResource = { catalog: supplements, url: '/chart-data/2026-09-03/cs/catalog.json' };
 
+test('typed airport identities win over aliases and equal matches cannot depend on publication order', () => {
+  const alias = { ...airport, id: 'OTHER', icaoId: 'KOTH', faaId: 'KHWD' };
+  const conflict = { ...alias, faaId: 'HWD' };
+  for (const other of [alias, conflict, { ...airport, faaId: 'OTHER' }]) {
+    assert.equal(findProcedureAirport({ ...catalog, airports: [other] }, feature), undefined);
+  }
+  const partial = { ...airport, icaoId: null };
+  assert.equal(findProcedureAirport({ ...catalog, airports: [partial] }, feature), partial);
+  assert.equal(findProcedureAirport({ ...catalog, airports: [partial, partial, airport] }, feature), airport);
+  assert.equal(findProcedureAirport({ ...catalog, airports: [airport, partial, airport] }, feature), 'ambiguous');
+  const wrong = { ...supplements, airports: [{ ...supplements.airports[0]!, faaId: 'KHWD' }] };
+  for (const properties of [feature.properties, { icaoId: 'KHWD', ident: 'KHWD' }, { faaId: 'OTHER', ident: 'KHWD' }]) {
+    assert.deepEqual(supplementSelections(wrong, { ...feature, properties }, supplementResource.url, 'https://zlayer.test/'), []);
+  }
+  for (const airports of [[alias, airport], [airport, alias]]) {
+    const current = { ...catalog, airports };
+    assert.equal(findProcedureAirport(current, { ...feature, properties: { icaoId: 'KHWD' } }), airport);
+    assert.equal(findProcedureAirport(current, { ...feature, properties: { ident: 'KHWD' } }), 'ambiguous');
+  }
+  const current = { ...catalog, airports: [conflict, airport] };
+  assert.equal(findProcedureAirport(current, feature), airport);
+  assert.deepEqual(airportPlateGroups({ ...feature, properties: { faaId: 'HWD' } }, { catalog: current, url: '/tpp' },
+    undefined, 'https://zlayer.test/'), { groups: [], ambiguous: true });
+  const extra = { ...supplements, airports: [...supplements.airports, { ...supplements.airports[0]!, faaId: 'KHWD' }] };
+  const rows = supplementSelections(extra, feature, supplementResource.url, 'https://zlayer.test/');
+  assert.ok(rows !== 'ambiguous');
+  assert.deepEqual(rows.map(row => row.selection.procedure.id), ['cs:HWD:SW:175']);
+  assert.equal(supplementSelections(extra, { ...feature, properties: { icaoId: 'KHWD', ident: 'HWD' } },
+    supplementResource.url, 'https://zlayer.test/'), 'ambiguous');
+});
+
+test('plate selections keep only reader fields and reject invalid persisted identities and targets', () => {
+  const selected = procedureSelection(catalog, airport, approach, '/tpp', 'https://zlayer.test/');
+  assert.deepEqual(selected.airport, { id: airport.id });
+  assert.deepEqual(selected.procedure, { id: approach.id, name: approach.name, kind: approach.kind });
+  assert.ok(isProcedureSelection(selected));
+  assert.ok(isProcedureSelection({ ...selected, airport, procedure: approach }), 'legacy selections still open');
+  assert.ok(!isProcedureSelection({ ...selected, procedure: { ...selected.procedure, kind: 'unknown' } }));
+  for (const patch of [{ source: ['combined-volume'] }, { pageIndex: selected.document.pageCount }, { sha256: 'bad' }]) {
+    assert.ok(!isProcedureSelection({ ...selected, document: { ...selected.document, ...patch } }));
+  }
+});
+
+test('plate notice lookup indexes one immutable catalog once and rechecks the book identity', () => {
+  let reads = 0;
+  const counted = { ...catalog, get airports() { reads++; return [airport]; } };
+  const selected = procedureSelection(counted, airport, approach, resource.url, 'https://zlayer.test/', resource);
+  for (let i = 0; i < 10; i++) assert.equal(resolvePlateNoticeContext(selected, selected.document.pageIndex, counted).procedure, approach);
+  assert.equal(reads, 1);
+  for (const patch of [{ sha256: 'a'.repeat(64) }, { url: 'https://other.test/' }, { pageCount: 1000 }]) {
+    assert.equal(resolvePlateNoticeContext({ ...selected, document: { ...selected.document, ...patch } },
+      selected.document.pageIndex, counted).status, 'unavailable');
+  }
+});
+
 test('schema 3 regional supplement snapshots retain published targets and book identities', () => {
   const { expected: _removed, ...withoutExpected } = supplements;
   const current: ChartSupplementCatalog = { ...withoutExpected, schemaVersion: 3, builderVersion: 3 };
@@ -193,7 +252,7 @@ test('schema 3 regional supplement snapshots retain published targets and book i
 
 test('procedures and supplements use the same normalized feature aliases', () => {
   const selected = { ...feature, properties: { icaoId: ' ', faaId: ' hwd ', ident: 'HWD' } };
-  const groups = airportPlateGroups(selected, { catalog, url: '/procedures/catalog.json' },
+  const { groups } = airportPlateGroups(selected, { catalog, url: '/procedures/catalog.json' },
     supplementResource, 'https://zlayer.test/');
   assert.deepEqual(groups.map(group => group.id), ['airport-diagram', 'approach']);
   assert.equal(groups[0]!.plates[0]!.selection.procedure.name, 'Chart Supplement');
@@ -210,7 +269,7 @@ test('the airport plate list folds only reachable continuation pages into their 
   const second = continuation(1), third = continuation(2);
   const list = (procedures: ProcedureRecord[]) => airportPlateGroups(feature,
     { catalog: { ...catalog, airports: [{ ...airport, procedures }] }, url: '/tpp/catalog.json' },
-    undefined, 'https://zlayer.test/')[0]!.plates;
+    undefined, 'https://zlayer.test/').groups[0]!.plates;
   const folded = list([base, second, third]);
   assert.equal(folded.length, 1);
   assert.equal(folded[0]!.selection.procedure.name, 'ANAHEIM TWO');
@@ -228,10 +287,11 @@ test('supplement selections prefer normalized ICAO and fall back to the matched 
   for (const [properties, expected] of [
     [{ icaoId: ' khwd ', faaId: ' hwd ' }, 'KHWD'],
     [{ icaoId: ' ', faaId: 'HWD' }, 'HWD'],
-    [{ icaoId: '', faaId: 'OTHER', ident: 'HWD' }, 'HWD'],
+    [{ icaoId: 'KHWD', ident: 'HWD' }, 'KHWD'],
     [{ ident: ' hwd ' }, 'HWD'],
   ] as const) {
     const rows = supplementSelections(supplements, { ...feature, properties }, supplementResource.url, 'https://zlayer.test/');
+    assert.ok(rows !== 'ambiguous');
     assert.equal(rows.length, 1);
     assert.equal(rows[0]!.selection.airport.id, expected);
     assert.equal(rows[0]!.selection.procedure.id, 'cs:HWD:SW:175');
@@ -321,7 +381,7 @@ test('regional plates include individual-only PDFs, share books, and reject genu
 test('places CS immediately after airport diagrams and before approaches, with its own dates', () => {
   const withDiagram = { ...catalog, airports: [{ ...airport, procedures: [approach,
     { ...approach, id: 'diagram', kind: 'airport-diagram' as const, name: 'AIRPORT DIAGRAM' }] }] };
-  const groups = airportPlateGroups(feature,
+  const { groups } = airportPlateGroups(feature,
     { catalog: withDiagram, url: '/chart-data/2026-09-03/tpp/catalog.json' }, supplementResource, 'http://localhost/');
   assert.deepEqual(groups.map(g => [g.title, g.plates.map(p => p.selection.procedure.name)]), [
     ['Airport', ['AIRPORT DIAGRAM', 'Chart Supplement']], ['Approaches', ['RNAV (GPS) RWY 28L']],
@@ -337,16 +397,16 @@ test('places CS immediately after airport diagrams and before approaches, with i
 });
 
 test('CS is available without TPPs or an airport diagram; different airports share one book cache key', () => {
-  const groups = airportPlateGroups(feature, undefined, supplementResource, 'http://localhost/');
+  const { groups } = airportPlateGroups(feature, undefined, supplementResource, 'http://localhost/');
   assert.deepEqual(groups.map(g => g.title), ['Airport']);
   const hwd = groups[0]!.plates[0]!.selection.document;
   const other = { ...supplements, airports: [{ ...supplements.airports[0]!, faaId: 'SQL', printedPage: '219', pageIndex: 220 }] };
   const sql = airportPlateGroups({ ...feature, properties: { faaId: 'SQL' } }, undefined,
-    { ...supplementResource, catalog: other }, 'http://localhost/')[0]!.plates[0]!.selection.document;
+    { ...supplementResource, catalog: other }, 'http://localhost/').groups[0]!.plates[0]!.selection.document;
   assert.equal(hwd.url, sql.url);
   assert.notEqual(hwd.pageIndex, sql.pageIndex);
   assert.deepEqual(airportPlateGroups({ ...feature, properties: { faaId: 'ZZZ' } }, undefined,
-    supplementResource, 'http://localhost/'), []);
+    supplementResource, 'http://localhost/').groups, []);
 });
 
 test('supplement metadata coalesces, revalidates, retries missing feeds, and never preloads PDFs', async (t) => {

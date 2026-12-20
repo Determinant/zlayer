@@ -10,6 +10,7 @@ import { hasConvertedGrid, loadConvertedGrid, retainedConvertedGrids } from './c
 import { loadForecast } from './loading';
 import { releaseConversionWorker } from './worker-client';
 import { weatherTiming } from './performance';
+import { olderPublication } from '../publication';
 import { forecastRetention } from './retention';
 import { selectForecast } from './selection';
 
@@ -130,7 +131,9 @@ export class GridClient {
         try {
           const manifest = await this.refresh(product, controller.signal);
           controller.signal.throwIfAborted();
-          record.state = { manifest, checkedAt: Date.now(), loading: false };
+          const now = Date.now();
+          if (olderPublication(manifest, record.state.manifest, now)) throw new Error('Forecast source or model cycle regressed');
+          record.state = { manifest, checkedAt: now, loading: false };
         } catch (error) {
           controller.signal.throwIfAborted();
           record.state = { ...record.state, error: error instanceof Error ? error.message : 'Forecast refresh failed' };

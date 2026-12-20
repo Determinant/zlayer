@@ -25,28 +25,40 @@ export function useNavLogProfile(profile: FlightProfile, active: boolean, terrai
   const [expanded, setExpanded] = usePluginState(pluginStorage, 'profile-open', false, (v): v is boolean => typeof v === 'boolean');
   const [halfWidth, setHalfWidth] = usePluginState(pluginStorage, 'profile-half-width', 4,
     (v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 8);
-  const query = useMemo(() => ({ halfWidthNm: halfWidth, paths: profile.legs.map((leg, index) => ({
-    id: JSON.stringify([profilePointKey(leg.from), profilePointKey(leg.to), index]), startNm: leg.startNm,
-    distanceNm: leg.endNm - leg.startNm, coordinates: leg.coordinates,
-  })).filter(path => path.distanceNm > 0) }), [halfWidth, profile]);
-  const ground = useTerrainProfile(terrain, query, active && expanded);
   const [showAirspace, setShowAirspace] = usePluginState(pluginStorage, 'profile-airspace', true, (v): v is boolean => typeof v === 'boolean');
-  const airspace = useProfileAirspace(query.paths, active && expanded && showAirspace);
-  const tfrs = useProfileTfrs(query.paths, active && expanded && showAirspace, notams);
+  // Keep the last plot mounted during the closing animation and while stowed.
+  const visible = active && expanded;
+  const [visited, setVisited] = useState(visible);
+  useEffect(() => { if (visible) setVisited(true); }, [visible]);
+  const mounted = expanded && (visible || visited);
+  const geometry = useMemo(() => {
+    if (!mounted) return { paths: [], key: '' };
+    const paths = profile.legs.map((leg, index) => ({
+      id: JSON.stringify([profilePointKey(leg.from), profilePointKey(leg.to), index]), startNm: leg.startNm,
+      distanceNm: leg.endNm - leg.startNm, coordinates: leg.coordinates,
+    })).filter(path => path.distanceNm > 0);
+    return { paths, key: JSON.stringify(paths) };
+  }, [mounted, profile]);
+  // Wind and altitude revisions can leave the horizontal geometry unchanged.
+  const pathKey = geometry.key;
+  const paths = useMemo(() => geometry.paths, [pathKey]);
+  const ground = useTerrainProfile(terrain, paths, pathKey, halfWidth, visible);
+  const airspace = useProfileAirspace(paths, visible && showAirspace, pathKey);
+  const tfrs = useProfileTfrs(paths, visible && showAirspace, notams, pathKey);
   const crossings = useMemo(() => [...airspace.crossings, ...tfrs.crossings], [airspace.crossings, tfrs.crossings]);
-  return { plot: profile, expanded, setExpanded, halfWidth, setHalfWidth, query, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings,
+  return { plot: profile, expanded, setExpanded, halfWidth, setHalfWidth, pathKey, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings,
     airspaceSource: expanded && showAirspace ? airspace.data : undefined };
 }
 
-export function NavLogProfile({ plan, flight, weather, active, view, onEdit, onPoint, onProfileFocus }: {
-  plan: RoutePlan; flight: RouteFlightState; active: boolean; view: ReturnType<typeof useNavLogProfile>;
+export function NavLogProfile({ plan, canClearUnmatched, flight, weather, active, view, onEdit, onPoint, onProfileFocus }: {
+  plan: RoutePlan; canClearUnmatched: boolean; flight: RouteFlightState; active: boolean; view: ReturnType<typeof useNavLogProfile>;
   onProfileFocus?: ProfileFocus | undefined;
   weather: LayerStore<WeatherAwcApi | undefined> | undefined;
   onEdit: ProfileEdit; onPoint(point: RouteWaypoint): void;
 }) {
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
   const { profile, departureSelection } = flight;
-  const { expanded, setExpanded, halfWidth, setHalfWidth, query, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings } = view;
+  const { expanded, setExpanded, halfWidth, setHalfWidth, pathKey, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings } = view;
   const [aircraftOpen, setAircraftOpen] = useState(false), [altitude, setAltitude] = useState(String(intent.cruiseAltitudeFt));
   useEffect(() => setAltitude(String(intent.cruiseAltitudeFt)), [intent.cruiseAltitudeFt]);
   useEffect(() => { if (!active) setAircraftOpen(false); }, [active]);
@@ -78,8 +90,8 @@ export function NavLogProfile({ plan, flight, weather, active, view, onEdit, onP
     {!!plan.terminalPaths?.length && <div className="profile-procedures ui-meta" title="Only comparable published fix altitudes are checked for conflicts. Check the procedure chart.">
       Published restrictions are for reference. Procedure VNAV is not modeled.
     </div>}
-    {expanded && <>
-      {view.plot.points.length > 1 && <ProfileChart key={JSON.stringify(query.paths)} profile={view.plot} terrain={ground.data}
+    {pathKey && <>
+      {view.plot.points.length > 1 && <ProfileChart key={pathKey} profile={view.plot} terrain={ground.data}
         airspace={showAirspace ? crossings : []} cruiseFt={intent.cruiseAltitudeFt} onPoint={onPoint} onInspect={onProfileFocus} active={active} />}
       <div className="profile-options">
         <label className="profile-corridor"><span>Terrain</span><input type="range" min="1" max="8" step="1" value={halfWidth}
@@ -103,12 +115,18 @@ export function NavLogProfile({ plan, flight, weather, active, view, onEdit, onP
       {(profile.issues.length > 0 || profile.orphaned > 0) && <div className="profile-issues ui-panel-content" role="region" aria-label="Altitude planning issues">
         <h4 className="ui-section-title navlog-warning">Altitude planning</h4>
         {profile.issues.length > 0 && <ul className="ui-note" role="status">{profile.issues.map(issue => <li key={issue}>{issue}</li>)}</ul>}
-        {profile.orphaned > 0 && <div className="profile-status-row"><p className="ui-note" role="status">{profile.orphaned} altitude {profile.orphaned === 1 ? 'setting no longer matches' : 'settings no longer match'} this route.</p>
-          <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={() => {
+        {profile.orphaned > 0 && <div className="profile-status-row"><p className="ui-note" role="status">
+          {canClearUnmatched
+            ? `${profile.orphaned} altitude ${profile.orphaned === 1 ? 'setting no longer matches' : 'settings no longer match'} this route.`
+            : 'Some altitude settings cannot be checked until the route is fully resolved.'}</p>
+          {canClearUnmatched && <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={() => {
             const points = new Set(profile.points.map(p => profilePointKey(p.point)));
             const legs = new Set(profile.legs.map(l => profileLegKey(profilePointKey(l.from), profilePointKey(l.to))));
-            change({ crossings: intent.crossings.filter(c => points.has(c.point)), legs: intent.legs.filter(l => legs.has(profileLegKey(l.from, l.to))) });
-          }}>Clear unmatched</button></div>}
+            onEdit(draft => draft.entries !== plan.entries || draft.profile !== intent ? draft : { ...draft, profile: { ...intent,
+              crossings: intent.crossings.filter(c => points.has(c.point)),
+              legs: intent.legs.filter(l => legs.has(profileLegKey(l.from, l.to))),
+            } });
+          }}>Clear unmatched</button>}</div>}
       </div>}
     {aircraftOpen && <AircraftDialog aircraft={intent.aircraft} onClose={() => setAircraftOpen(false)}
       onUse={aircraft => change({ aircraft })} />}

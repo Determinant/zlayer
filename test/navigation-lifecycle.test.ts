@@ -128,6 +128,27 @@ test('PIREP fix-reference demand loads fixes without requesting unrelated airway
   assert.deepEqual(calls, ['https://charts.test/pireps/fixes', 'https://charts.test/pireps/airways']);
 });
 
+test('toggling fixes does not restart an active airport layer', async t => {
+  const hooks = setup(t), current = catalog('https://charts.test/visibility/airports');
+  current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/visibility/fixes' });
+  t.mock.method(globalThis, 'fetch', async () => Response.json(document('READY')));
+  let demand = visibility;
+  const render = () => hooks.render(() => useNavigationData(current, demand));
+  render(); await tick();
+  const first = render().data.airports;
+  assert.ok(first);
+  demand = { ...visibility, fixes: true };
+  render();
+  const adding = render();
+  assert.equal(adding.loadState.fixes, 'loading');
+  assert.equal(adding.loadState.airports, 'ready');
+  await tick();
+  demand = visibility;
+  render();
+  assert.equal(render().loadState.airports, 'ready');
+  assert.equal(render().data.airports, first);
+});
+
 test('search keeps airport matches when another navigation product is unavailable', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const hooks = setup(t);
@@ -140,6 +161,24 @@ test('search keeps airport matches when another navigation product is unavailabl
   assert.equal(render().results[0]?.feature.properties.ident, 'KMGM');
   assert.deepEqual(render().unavailable, ['fixes']);
   assert.equal(render().loading, false);
+});
+
+test('station searches wait for the debounced query and disappear when navigation unloads', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hooks = setup(t), current = { ...catalog('unused'), navigation: [] };
+  let reads = 0;
+  const stations = { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const,
+    geometry: { type: 'Point' as const, coordinates: [0, 0] as [number, number] },
+    properties: { icaoId: 'EGLL', get name() { reads++; return 'Heathrow'; } } }],
+    meta: { layer: 'airports' as const, revision: 'test', returned: 1, truncated: false } };
+  const render = (query: string, enabled = true) => hooks.render(() => useNavigationSearch(enabled ? current : undefined, query, undefined, stations));
+  render('EG'); t.mock.timers.tick(100);
+  render('EGL'); t.mock.timers.tick(100);
+  assert.deepEqual(render('EGL').results, []);
+  assert.equal(reads, 0);
+  t.mock.timers.tick(20);
+  assert.equal(render('EGL').results.length, 1);
+  assert.deepEqual(render('EGL', false).results, []);
 });
 
 test('search publishes each ready feed and keeps tied matches in catalog order', async t => {
@@ -156,8 +195,10 @@ test('search publishes each ready feed and keeps tied matches in catalog order',
   assert.deepEqual(render().results.map(result => result.layer), ['fixes']);
   assert.equal(render().loading, true);
   assert.deepEqual(render().unavailable, [], 'pending feeds are not reported as unavailable');
+  const fix = render().results[0]!;
   release(Response.json(document('MATCH'))); await tick();
   assert.deepEqual(render().results.map(result => result.layer), ['airports', 'fixes']);
+  assert.equal(render().results[1], fix, 'the second publication reuses the first feed’s ranking');
   assert.equal(render().loading, false);
 });
 

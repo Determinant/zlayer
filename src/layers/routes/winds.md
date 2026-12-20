@@ -56,10 +56,15 @@ changes invalidate the old flight immediately. Returning to an earlier departure
 selection starts a new calculation even if its timestamp matches an old request.
 Loading or failure without a matching completed result shows the labeled
 still-air estimate. Retained results never extend the request deadline.
+Weather supplies the earliest expiry of the local check, source check and
+model run. The planning clock rechecks this boundary while retaining a
+previous calculation, including after a timeout.
 
 `useRouteFlight` computes the still-air baseline once per resolved plan and passes
-it into the wind solver. A foreground input identity owns cancellation; immutable
-requests capture departure and forecast revision within that lifetime. The input
+it into the wind solver. Each foreground input owns a `flight-scheduler.ts`
+instance that cancels outstanding work on disposal, enforces the deadline and
+keeps only the latest pending refresh. The hook creates a new request for each
+forecast revision or clock tick and keeps the departure attached to that request. The input
 key includes resolved profile geometry, ground elevations, waypoint occurrences
 and altitude/performance intent. Equivalent reference reloads reuse the numerical
 solution, rebinding its waypoints to the current plan for row lookups and edits.

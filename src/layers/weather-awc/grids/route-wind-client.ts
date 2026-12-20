@@ -8,7 +8,7 @@ import { gridKey, gridReader } from './format';
 import { terrainKey } from './model-terrain';
 import { nativeManifest, type ForecastManifest, type SourceFrame } from './native-source';
 import { sampleRouteWindGrid, windStencil, type WindStencil } from './route-wind-sampling';
-import { forecastIsStale } from './presentation';
+import { forecastFreshUntil, forecastIsStale } from './presentation';
 import { windHours } from './wind-levels';
 import { windBlockGroups, windBlockKey, type WindBlockGroup } from './wind-blocks';
 import { windBlockCells, loadWindBlockColumns } from './wind-block-client';
@@ -89,7 +89,7 @@ export function createRouteWindClient(client: GridClient) {
     const manifest = record.manifest;
     if (!manifest) throw new Error(record.error ?? 'Wind forecast unavailable');
     const result = (samples: RouteWinds['samples']): RouteWinds => ({ samples, runTime: manifest.runTime,
-      ...(record.checkedAt === undefined ? {} : { checkedAt: record.checkedAt }),
+      ...(record.checkedAt === undefined ? {} : { checkedAt: record.checkedAt, freshUntil: forecastFreshUntil(record.checkedAt, manifest) }),
       stale: forecastIsStale(record, manifest, Date.now(), !online) });
     if (catalog?.manifest !== manifest) catalog = delivery(manifest);
     const { hours, terrain, byFrame } = catalog;

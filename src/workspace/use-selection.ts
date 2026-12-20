@@ -1,25 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { isGeoPointFeature, type GeoPointFeature, type NavigationData } from '@zlayer/contracts';
+import { isGeoPointFeature, type GeoPointFeature } from '@zlayer/contracts';
 import { restoreRouteCoordinate, type RoutePlan } from '@zlayer/domain';
 import { PluginScope, type PluginRegistry } from '../core/layers/bridge';
 import type { MapContextAction, NearbyFeature } from '../core/map/selection';
 import { usePersistentState } from '../core/ui/use-persistent-state';
 import { featureWithMetar, type MetarLayerSnapshot } from '../layers/metar-taf';
-import { resolveNavigationFeature } from '../layers/navigation';
 import { useNavaidIdentification } from '../layers/navigation/use-navaid-identification';
 import type { ProcedureSelection } from '../layers/plates/data';
 import type { PlatesSnapshot } from '../layers/plates/layer';
-import { restoreApproachSelection, routePointForFeature, routePointKeys } from '../layers/routes/selection';
+import { restoreApproachSelection, routePointForFeature, routePointKey } from '../layers/routes/selection';
 import { retainActiveCatalog, retainActiveFiles } from '../offline/active-catalogs';
 import { retainedResourceUrls } from '../offline/cache-cleanup';
 import type { WorkspacePluginApis } from './plugin-apis';
 import { catalogForFeature, supplementForFeature, type WorkspaceReadContext } from './read-context';
 
 /** Coordinate selection, its source edition and the right-hand panels together. */
-export function useWorkspaceSelection({ context, navigationData, routePlan, registry, plates, weather,
+export function useWorkspaceSelection({ context, routePlan, registry, plates, weather,
   navigationEnabled, weatherEnabled }: {
   context: WorkspaceReadContext | undefined;
-  navigationData: NavigationData;
   routePlan: RoutePlan;
   registry: PluginRegistry<WorkspacePluginApis>;
   plates: Pick<PlatesSnapshot, 'selection' | 'mapImage' | 'mapImageRestored'>;
@@ -66,7 +64,7 @@ export function useWorkspaceSelection({ context, navigationData, routePlan, regi
     const feature = restoreApproachSelection(routePlan, selectionContext.feature);
     if (feature === selectionContext.feature) return;
     const point = routePointForFeature(routePlan, selectionContext.feature, selectionContext.routePointId)!;
-    const routePointId = routePointKeys(routePlan).get(point)!;
+    const routePointId = routePointKey(point);
     setSelectionContext({ ...selectionContext, feature, routePointId });
     setSavedFeature(feature);
     setSavedRoutePointId(routePointId);
@@ -82,11 +80,11 @@ export function useWorkspaceSelection({ context, navigationData, routePlan, regi
     }
     if (context) {
       setActiveSidePanel('details');
-      const resolved = resolveNavigationFeature(restoreRouteCoordinate(feature), navigationData);
+      const resolved = restoreRouteCoordinate(feature);
       setSavedFeature(resolved);
       setSelectionContext({ feature: resolved, context, ...(routePointId === undefined ? {} : { routePointId }) });
     }
-  }, [context, navigationData, setIdentificationOpen, setSavedRoutePointId, setActiveSidePanel, setSavedFeature]);
+  }, [context, setIdentificationOpen, setSavedRoutePointId, setActiveSidePanel, setSavedFeature]);
   const identifyFeature = useCallback((feature: GeoPointFeature, routePointId?: string) => {
     selectFeature(feature, routePointId);
     setIdentificationOpen(true);

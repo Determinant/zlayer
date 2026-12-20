@@ -143,7 +143,7 @@ export function App() {
   const visibleFeatureCount = useMemo(() => countVisibleFeatures(mapNavigationData, visibility),
     [mapNavigationData, visibility]);
 
-  const featureSelection = useWorkspaceSelection({ context, navigationData: mapNavigationData, routePlan: route.plan,
+  const featureSelection = useWorkspaceSelection({ context, routePlan: route.plan,
     registry: workspaceLayers.registry, plates: plateSnapshot, weather: metarSnapshot,
     navigationEnabled: !!loaded.navigation, weatherEnabled: !!loaded.metar });
   const { selected, selectFeature, openPlate, nearbyFeatures } = featureSelection;
@@ -158,7 +158,7 @@ export function App() {
   }), [fixDisplay, airways, selected, route.plan, routePreview]);
 
   const selectSearchResult = (feature: GeoPointFeature) => {
-    selectFeature(feature);
+    selectFeature(resolveNavigationFeature(feature, mapNavigationData));
     setFocusTarget({ feature, nonce: Date.now() });
     setQuery('');
   };

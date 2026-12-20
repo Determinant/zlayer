@@ -115,7 +115,9 @@ test('cancelling during a catalog save rejects late results and lets a replaceme
 test('cached route freshness includes offline state and clock rollback', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
   const { sample, point } = fixture(t);
-  assert.equal((await sample([point], signal())).stale, false);
+  const fresh = await sample([point], signal());
+  assert.equal(fresh.stale, false);
+  assert.equal(fresh.freshUntil, WEATHER_NOW + 600_000);
   t.mock.timers.setTime(WEATHER_NOW - 1);
   assert.equal((await sample([point], signal())).stale, true);
   t.mock.timers.setTime(WEATHER_NOW);

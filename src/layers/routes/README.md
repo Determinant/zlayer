@@ -98,8 +98,9 @@ text/import → draft entries → scoped segments → constrained points → res
 | `src/layers/routes/renderer.ts`, `geometry.ts`, `editing.ts` | GeoJSON presentation, dateline handling and edit target identity |
 | `src/layers/routes/snapping.ts` | Stable snap selection and bounded retention through missing rendered hits |
 | `src/layers/routes/feature-actions.tsx` | Shared detail-panel add/remove controls, derived from the selected feature and current route |
-| `src/layers/routes/map-gestures.ts` | Shared map selection, route hit testing, dragging and snapping |
-| `src/workspace/map/snap-bounds.ts` | One-time capture of rendered snap bounds through MapLibre's public query API |
+| `src/workspace/map/gestures.ts` | Shared selection, pointer events, long presses and click suppression |
+| `src/layers/routes/route-drag.ts` | Route hit testing, dragging, snapping and map control restoration |
+| `src/layers/routes/snap-bounds.ts` | One-time capture of rendered snap bounds through MapLibre's public query API |
 
 Keep text helpers and shared types separate from the resolver: TEC interpretation
 uses preferred-route import helpers, which must not import the resolver back.
@@ -436,6 +437,11 @@ offset. Ordinary points export their chosen description. Published routes retain
 required names in route export. See the [design and validation notes](radial-distance-plan.md).
 
 ### Selection and published route items
+
+- Route tiles omit nested details such as runway and frequency lists. Clicking
+  a marker or completing a snap restores the feature from the displayed plan.
+  Selection checks the occurrence when present, feature identity, source key
+  and revision, including during a comparison preview.
 
 - Nearby features includes planned route points within the picking radius, even
   when their symbols or labels are hidden. Route points are marked with their

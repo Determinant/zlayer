@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { calculateWindFlight, type RouteFlight, type RoutePlan } from '@zlayer/domain';
+import type { RouteFlight, RoutePlan } from '@zlayer/domain';
 import { createLayerStore, type LayerStore } from '../../core/layers/store';
 import { useOnline } from '../../core/use-online';
-import { withAbort } from '../../core/data/abort';
+import { createFlightScheduler } from './flight-scheduler';
 import type { MagneticModel } from '../../core/geo/magnetic-model';
 import { navLogRows } from './navlog-rows';
 import type { RouteWindContext, RouteWinds, WeatherAwcApi } from '../weather-awc/public';
@@ -69,37 +69,14 @@ export function useRouteFlight(plan: RoutePlan, provider: LayerStore<WeatherAwcA
     [owner, revision, tick]);
   useEffect(() => {
     const { input } = owner;
-    const { api, plan, baseline } = input;
-    if (!api || !enabled) return;
-    const controller = new AbortController();
-    let latest: FlightRequest | undefined, active = false, timedOut = false;
-    const run = async () => {
-      active = true;
-      while (latest && !controller.signal.aborted && !timedOut) {
-        const request = latest; latest = undefined;
-        const deadline = new AbortController(), signal = AbortSignal.any([controller.signal, deadline.signal]);
-        const timer = setTimeout(() => deadline.abort(new DOMException('Wind calculation timed out', 'TimeoutError')), 180_000);
-        let forecast: RouteWinds | undefined;
-        try {
-          // Bound the UI wait even if a provider/worker stops settling its promises.
-          const flight = await withAbort(calculateWindFlight(plan, request.departureTime, async (points, signal) => {
-            forecast = await api.sampleRouteWinds(points, signal); return forecast.samples;
-          }, signal, baseline.profile), signal);
-          if (!controller.signal.aborted) setResult({ request, snapshot: { request, flight, ...(forecast ? { forecast } : {}) } });
-        } catch (error) {
-          timedOut = deadline.signal.aborted;
-          if (timedOut) latest = undefined;
-          if (!controller.signal.aborted) setResult(previous => ({ request, timedOut,
-            ...(previous?.snapshot?.request.owner.input === input ? { snapshot: previous.snapshot } : {}),
-            error: error instanceof Error ? error.message : 'Wind forecast unavailable' }));
-        } finally { clearTimeout(timer); }
-      }
-      active = false;
-    };
-    // Background updates coalesce to the latest request; foreground input changes
-    // dispose this owner immediately. A timeout stays settled until a new owner.
-    refresh.current = request => { if (timedOut) return; latest = request; if (!active) void run(); };
-    return () => { refresh.current = undefined; controller.abort(); };
+    if (!input.api || !enabled) return;
+    const scheduler = createFlightScheduler<FlightRequest>(input, input.api.sampleRouteWinds, outcome => {
+      if ('flight' in outcome) setResult({ request: outcome.request, snapshot: outcome });
+      else setResult(previous => ({ ...outcome,
+        ...(previous?.snapshot?.request.owner.input === input ? { snapshot: previous.snapshot } : {}) }));
+    });
+    refresh.current = scheduler.refresh;
+    return () => { refresh.current = undefined; scheduler.dispose(); };
   }, [owner, enabled]);
   useEffect(() => { refresh.current?.(request); }, [request]);
   const current = result?.request === request || result?.timedOut && result.request.owner === owner ? result : undefined;
@@ -116,13 +93,18 @@ export function useRouteFlight(plan: RoutePlan, provider: LayerStore<WeatherAwcA
     const rows = navLogRows(plan, model, departureTime, displayed.profile, displayed.legs);
     return partial ? { ...rows, incomplete: true } : rows;
   }, [plan, model, departureTime, displayed, partial]);
+  const forecast = snapshot?.forecast;
+  const now = Date.now();
+  const stale = forecast && (forecast.stale || !online ||
+    forecast.checkedAt !== undefined && now < forecast.checkedAt ||
+    forecast.freshUntil !== undefined && now > forecast.freshUntil);
   const refreshStatus = flight && current?.error ? ' · refresh failed' : flight && !current ? ' · refreshing winds' : '';
-  return { ...displayed, log, windStatus: windStatus + (snapshot?.forecast?.stale ? ' · outdated forecast' : '') + refreshStatus,
+  return { ...displayed, log, windStatus: windStatus + (stale ? ' · outdated forecast' : '') + refreshStatus,
     ...(current?.error && api && enabled ? { windError: current.error, retryWinds: () => { api.retryRouteWinds(); setAttempt(value => value + 1); } } : {}),
     ...(api ? { departureTime,
       departureSelection: { time: selectedTime, weatherHistory, select: time => {
         api.selectDepartureTime(time);
         if (time === null) setAttempt(value => value + 1);
       } } } : {}),
-    ...(snapshot?.forecast ? { forecast: snapshot.forecast } : {}) };
+    ...(forecast ? { forecast } : {}) };
 }

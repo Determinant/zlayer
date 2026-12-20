@@ -11,9 +11,9 @@ import { unwrapRouteCoordinates } from './geometry';
 import { routeEditProperties } from './editing';
 import { routePointKeys } from './selection';
 import { holdArrowImage } from './hold-arrow';
-import type { RoutePreview } from './map-preview';
+import { selectedPreview, type RoutePreview } from './map-preview';
 import { ROUTE_LINE_ANCHOR } from '../../core/map/layer';
-import { mapLabelKey, ROUTE_LABEL_IDS_STATE, selectionLabelOpacity, selectionMatch } from '../../core/map/label';
+import { mapLabelKey, mapPointProperties, ROUTE_LABEL_IDS_STATE, selectionLabelOpacity, selectionMatch } from '../../core/map/label';
 import { formatWaypointLabel } from '../../core/format/coordinates';
 import { addFocusableLayer, focusedLayerId } from '../../core/map/focus';
 
@@ -364,7 +364,7 @@ export function syncRoute(
   submit = (id: string, data: FeatureCollection) => { (map.getSource(id) as GeoJSONSource | undefined)?.setData(data); },
 ): RouteRenderState {
   const comparison = routePreview?.routes.length ? routePreview : undefined;
-  const selected = comparison?.routes.find(route => route.key === comparison.selectedKey) ?? comparison?.routes[0];
+  const selected = selectedPreview(comparison);
   const displayed = selected?.plan ?? plan;
   if (comparison || preview?.revision !== displayed.revision) preview = undefined;
   const editable = !comparison;
@@ -400,7 +400,7 @@ export function syncRoute(
   const alternatives = comparison?.routes.filter(route => route !== selected).map(route => route.plan) ?? [];
   if (!sameItems(previous?.alternatives, alternatives)) {
     submit(RECOMMENDATION_SOURCE_ID, { type: 'FeatureCollection',
-      features: alternatives.flatMap(route => routeData(route, undefined, false).features.filter(feature => feature.geometry.type === 'LineString')) });
+      features: alternatives.flatMap(route => routeLines(route, undefined, false)) });
   }
   return { plan: displayed, preview, editable, alternatives, labelIds, pointKeys, dragLeg, drag };
 }
@@ -422,10 +422,7 @@ function sameTarget(previous: RouteDragPreview | undefined, next: RouteDragPrevi
     : previous?.target.kind === 'leg' && next.target.kind === 'leg' && previous.target.afterEntryId === next.target.afterEntryId;
 }
 
-function routeData(plan?: RoutePlan, preview?: RouteDragPreview, editable = true,
-  pointKeys = plan ? routePointKeys(plan) : undefined): RouteFeatureCollection {
-  if (!plan) return { type: 'FeatureCollection', features: [] };
-  if (preview?.revision !== plan.revision) preview = undefined;
+function routeLines(plan: RoutePlan, preview: RouteDragPreview | undefined, editable: boolean) {
   const features: RouteFeature[] = [];
   for (const leg of plan.legs) features.push(legFeature(leg, plan.revision, preview, editable));
   for (const { from, to, start } of plan.planningConnections ?? []) features.push({ type: 'Feature',
@@ -437,6 +434,16 @@ function routeData(plan?: RoutePlan, preview?: RouteDragPreview, editable = true
     features.push({ type: 'Feature',
       geometry: { type: 'LineString', coordinates: unwrapRouteCoordinates(depiction.coordinates) },
       properties: { routeKind: `approach-${depiction.kind}`, approachPhase: depiction.phase } });
+  }
+  return features;
+}
+
+function routeData(plan?: RoutePlan, preview?: RouteDragPreview, editable = true,
+  pointKeys?: ReturnType<typeof routePointKeys>): RouteFeatureCollection {
+  if (!plan) return { type: 'FeatureCollection', features: [] };
+  if (preview?.revision !== plan.revision) preview = undefined;
+  const features = routeLines(plan, preview, editable);
+  for (const depiction of plan.approachDepictions ?? []) {
     if (depiction.kind === 'hold' && depiction.arrow) features.push({ type: 'Feature',
       geometry: { type: 'Point', coordinates: depiction.arrow.coordinate },
       properties: { routeKind: 'hold-direction', holdBearing: depiction.arrow.bearing } });
@@ -455,9 +462,7 @@ function routeData(plan?: RoutePlan, preview?: RouteDragPreview, editable = true
           : waypoint.feature.geometry.coordinates,
       },
       properties: {
-        ...waypoint.feature.properties,
-        mapFeatureId: waypoint.feature.id,
-        mapLabelKey: mapLabelKey(waypoint.feature),
+        ...mapPointProperties(waypoint.feature),
         ...(editable ? { routePointId: pointKeys!.get(waypoint) } : {}),
         routeKind: 'waypoint',
         ident: waypoint.ident,

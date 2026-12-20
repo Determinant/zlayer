@@ -48,9 +48,8 @@ export function windAtHeight(altitude: number, first: ArrayLike<number>, second?
 
 type ColumnPoint = Pick<FlightWindPoint, 'altitudeFt' | 'time'> & { column: number; tile?: number };
 
-// Only missing records (undefined) may be bridged in time. A height or
-// terrain boundary (null) stops the search in that direction.
-type ColumnWind = WindVector | null | undefined;
+// Only missing records may be bridged in time. A boundary ends the search.
+type ColumnWind = WindVector | 'missing' | 'boundary';
 
 async function sampleHeight(point: ColumnPoint, levels: readonly SourceFrame[], surface: SourceFrame | undefined,
   readFrame: (frame: SourceFrame, tile: number) => Promise<Float32Array>, signal: AbortSignal): Promise<ColumnWind> {
@@ -111,7 +110,7 @@ async function sampleHeight(point: ColumnPoint, levels: readonly SourceFrame[], 
     }
     index = nextIndex; current = next;
   }
-  return !sampled && missing ? undefined : sampled;
+  return sampled ?? (missing ? 'missing' : 'boundary');
 }
 
 /** Resolve altitude/time at each surrounding cell before interpolating position.
@@ -177,8 +176,7 @@ export async function sampleRouteWindColumns(manifest: ForecastManifest, points:
       const result = samples[index]!, batch = pending[index]!;
       for (const i of batch) result.set(i, await sampleHeight(points[i]!, levels, surface, readFrame, signal));
       batch.length = 0;
-      return result.has(requested) ? result.get(requested)
-        : sampleHeight(points[requested]!, levels, surface, readFrame, signal);
+      return result.get(requested) ?? sampleHeight(points[requested]!, levels, surface, readFrame, signal);
     };
     const result: (WindVector | null)[] = [];
     for (const [i, point] of points.entries()) {
@@ -188,7 +186,8 @@ export async function sampleRouteWindColumns(manifest: ForecastManifest, points:
       const seek = async (index: number, step: number) => {
         for (; index >= 0 && index < hours.length; index += step) {
           const time = hours[index]!.validTime, wind = await atTime(index, i);
-          if (wind !== undefined) return wind ? { time, wind } : null;
+          if (wind === 'boundary') return null;
+          if (wind !== 'missing') return { time, wind };
         }
         return null;
       };
@@ -196,8 +195,8 @@ export async function sampleRouteWindColumns(manifest: ForecastManifest, points:
       if (pair[0] === pair[1]) {
         const index = pair[0], exact = await atTime(index, i);
         // A missing endpoint has no enclosing pair, even if the next hour is valid.
-        if (exact !== undefined || index === 0 || index === hours.length - 1) {
-          result.push(exact ?? null);
+        if (exact !== 'missing' || index === 0 || index === hours.length - 1) {
+          result.push(typeof exact === 'string' ? null : exact);
           continue;
         }
         low = await seek(index - 1, -1);

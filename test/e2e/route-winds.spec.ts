@@ -504,6 +504,8 @@ test('a hung wind query times out, ignores late completion and recovers through 
   expect(await page.evaluate(count => window.windProbe.calls[count - 1]!.signal.aborted, count)).toBe(true);
   await page.evaluate(() => { window.windProbe.calls.at(-1)!.resolve(); window.windProbe.deferred = false; });
   await expect(totals).toHaveAttribute('title', 'Forecast winds · refresh failed');
+  await page.clock.fastForward(600_001);
+  await expect(totals).toHaveAttribute('title', 'Forecast winds · outdated forecast · refresh failed');
   await page.getByRole('button', { name: 'Retry winds', exact: true }).click();
   await expect(totals).toHaveAttribute('title', 'Forecast winds');
   expect(await page.evaluate(() => window.windProbe.retries)).toBe(1);

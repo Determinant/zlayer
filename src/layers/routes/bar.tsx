@@ -33,6 +33,7 @@ type RouteBarProps = {
   notams?: LayerStore<NotamsApi | undefined> | undefined;
   plan: RoutePlan;
   status: RouteLoadStatus;
+  pending: boolean;
   catalog: CatalogResponse;
   navigationData?: NavigationData | undefined;
   airportStations?: RouteAirportStations | undefined;
@@ -58,6 +59,7 @@ type RouteBarProps = {
 export function RouteBar({
   plan,
   status,
+  pending,
   catalog,
   navigationData,
   airportStations,
@@ -143,7 +145,7 @@ export function RouteBar({
         </>}
       />
       <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
-        plan={plan} status={status} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} weather={weather} onProfileFocus={onProfileFocus} />
+        plan={plan} status={status} pending={pending} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} weather={weather} onProfileFocus={onProfileFocus} />
     </section>
   );
 }

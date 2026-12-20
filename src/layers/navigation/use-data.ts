@@ -1,5 +1,5 @@
 import { routingCatalog, type CatalogReadSource } from '../../workspace/read-context';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type {
   AirwayDataResponse,
@@ -49,24 +49,42 @@ export function useNavigationData(
     return () => { cancelled = true; };
   }, [routing, airwayKey, airwaysEnabled, online, inventoryVersion]);
 
+  // A visibility change affects only the layers whose demand changed. A
+  // reconnect, inventory repair or new catalog starts a fresh acquisition.
+  const active = useRef(new Map<NavigationLayerId, object>());
   useEffect(() => {
-    if (!catalog) { setLoaded(current => Object.keys(current).length ? {} : current); return; }
-    let cancelled = false;
+    const requests = active.current;
+    setLoaded(current => {
+      if (!catalog) return Object.keys(current).length ? {} : current;
+      const next: typeof current = {};
+      for (const layer of regionalNavigationLayers(catalog)) {
+        const entry = current[layer.id];
+        if (entry?.key === navigationRequestKey(layer, routingCatalog(catalog).revision, catalog.charts, catalog)) next[layer.id] = entry;
+      }
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+    return () => requests.clear();
+  }, [catalog, online, inventoryVersion]);
+
+  useEffect(() => {
+    if (!catalog) return;
+    const requests = active.current;
     for (const layer of regionalNavigationLayers(catalog)) {
-      if (!visibility[layer.id]) continue;
-      const key = navigationRequestKey(layer, routingCatalog(catalog).revision, catalog.charts, catalog);
-      setLoaded(current => ({ ...current, [layer.id]: { key, status: 'loading',
-        collection: current[layer.id]?.key === key ? current[layer.id]?.collection : undefined } }));
-      fetchNavigationResult(layer, routingCatalog(catalog).revision, catalog.charts, catalog)
-        .then(({ collection, issues }) => {
-          if (!cancelled) setLoaded(current => ({ ...current, [layer.id]: { key,
-            status: !collection ? 'error' : issues.length ? 'partial' : 'ready', collection, issues } }));
-        })
-        .catch(() => {
-          if (!cancelled) setLoaded(current => ({ ...current, [layer.id]: { key, status: 'error' } }));
-        });
+      const id = layer.id;
+      if (!visibility[id]) { requests.delete(id); continue; }
+      if (requests.has(id)) continue;
+      const request = {};
+      requests.set(id, request);
+      const revision = routingCatalog(catalog).revision;
+      const key = navigationRequestKey(layer, revision, catalog.charts, catalog);
+      setLoaded(current => ({ ...current, [id]: { key, status: 'loading',
+        collection: current[id]?.key === key ? current[id]?.collection : undefined } }));
+      void fetchNavigationResult(layer, revision, catalog.charts, catalog).then(({ collection, issues }) => {
+        if (requests.get(id) !== request) return;
+        setLoaded(current => ({ ...current, [id]: { key,
+          status: !collection ? 'error' : issues.length ? 'partial' : 'ready', collection, issues } }));
+      });
     }
-    return () => { cancelled = true; };
   }, [catalog, visibility, online, inventoryVersion]);
 
   const { data, loadState, issues, loading } = useMemo(() => {

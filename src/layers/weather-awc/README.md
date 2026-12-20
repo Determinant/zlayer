@@ -28,11 +28,13 @@ pause unchanged. Production keeps checksum validation and cache publication in
 their existing owner. These measurements identify the copying cost; they leave
 large scans' compliance with the interaction budget unverified.
 
-`controller.ts` owns shared preferences, selection and display receipts.
-`product-refresh.ts` owns advisory/Progs restoration and product refresh demand;
-`clock.ts` owns expiry and app-resume events. Periodic clock work stops when
-weather is switched off, every product is off, or the document is hidden; enabling or resuming reconciles
-the current time immediately and restores expiry scheduling. Grid interaction pauses live in
+`controller.ts` publishes a consistent snapshot of the product data, selection
+and display receipts defined in `state.ts`. `product-refresh.ts` owns advisory/Progs
+restoration and product refresh demand. `clock.ts` owns expiry and app-resume
+events. The plugin keeps departure expiry active across renderer failures and
+map remounts. Live weather ticks require an attached map, enabled weather and
+at least one active product. Hidden documents suspend timers. Enabling or
+resuming reconciles the current time immediately and restores expiry scheduling. Grid interaction pauses live in
 `grids/preparation-demand.ts`. A child grid publication reconfigures its peers
 only when it changes the selected stop or advances Now into another hour.
 
@@ -395,7 +397,18 @@ five minutes after completion while mounted, visible and online. Each request ha
 a 30-second timeout and 4 MiB decoded JSON bound. One failed family leaves others
 usable. Whole successful snapshots replace their family, including withdrawals
 and empty results; there is no bulletin-history archive or synthesized cancellation
-feed. Detaching stops acquisition; style recovery preserves controller state.
+feed. Before saving or showing a replacement, the client checks its upstream
+`checkedAt` against the last accepted time for that endpoint and family and
+the compatible saved snapshot. An older publication fails the refresh and
+preserves the previous data, even if the response is empty. After clock rollback
+a previous timestamp more than one minute in the future cannot block recovery.
+Detaching stops acquisition. Style recovery preserves controller state.
+Radar, storm motion, global pressure and advisories share the inline snapshot
+checks in `publication.ts`. A future saved check beyond the one-minute
+tolerance is ignored. Grid and global pressure catalogs also reject a regression
+in the model cycle. Surface charts compare the leading valid time and shared
+cycles so a shorter horizon can still replace an earlier publication.
+
 Controller dependencies are named by product. `selection.ts` owns pure advisory
 filtering and timeline reconciliation; renderer status updates do not change the
 weather clock or selection. Source updates and clock events explicitly call

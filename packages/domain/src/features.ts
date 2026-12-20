@@ -1,4 +1,4 @@
-import type { GeoPointFeature } from '@zlayer/contracts';
+import type { ChartSupplementCatalog, GeoPointFeature } from '@zlayer/contracts';
 
 /** Identifier preference is shared by display, search and route resolution. */
 export function featureIdentifiers(feature: GeoPointFeature): string[] {
@@ -18,6 +18,20 @@ export function normalizeIdentifier(value: unknown): string | undefined {
 
 function normalizedIdentifiers(values: readonly (string | undefined)[]): string[] {
   return [...new Set(values.map(normalizeIdentifier).filter((value): value is string => value !== undefined))];
+}
+
+/** Supplements are indexed by FAA ID. A legacy ident can supply a missing
+ * FAA code, but a published ICAO code cannot identify another airport's book. */
+export function supplementTargets(catalog: ChartSupplementCatalog, feature: GeoPointFeature) {
+  const { referenceSource, faaId, icaoId, ident } = feature.properties;
+  if (referenceSource === 'awc-station') return [];
+  const faa = normalizeIdentifier(faaId);
+  if (faa) return catalog.airports.filter(airport => airport.faaId === faa);
+  const icao = normalizeIdentifier(icaoId), legacy = normalizeIdentifier(ident);
+  if (!legacy || legacy === icao) return [];
+  const matches = catalog.airports.filter(airport => airport.faaId === legacy);
+  return matches.length && icao && catalog.airports.some(airport => airport.faaId === icao)
+    ? 'ambiguous' as const : matches;
 }
 
 export function featureIdent(feature: GeoPointFeature): string {

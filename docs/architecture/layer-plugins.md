@@ -401,8 +401,9 @@ Selection watches these through the registry for its own map lifetime.
 The workspace composes enabled providers in `workspace/map/selection.ts` and owns
 the shared right-click/long-press menu (`nearby-feature-picker.tsx`). Plugin-owned
 actions open their contributed panels or perform their own commands; the menu is
-available without Routes. Shared gestures currently live in Routes' `map-gestures.ts`
-and are instantiated by workspace selection independently of that plugin's enablement.
+available without Routes. Workspace selection creates `workspace/map/gestures.ts`
+for the map lifetime. Routes supplies drag, hit testing and snap behavior while
+its editing capability is available.
 An optional primary action uses the same tool/drag/long-press suppression as point
 selection. The workspace uses NOTAMs' TFR inspection action for a click/tap inside
 an area, while context gestures only offer it in the menu.
@@ -697,8 +698,9 @@ its GPS camera during canvas presses and open selection menus. See
 capability. `workspace/map/selection.ts` owns the shared gesture coordinator's
 lifetime and its own `MapSelectionInput`, independently of that renderer. It observes
 the Routes public plan/preview/editing stores and invokes scoped edit commands;
-it does not read `RoutePluginInput`. The existing `routes/map-gestures.ts`
-algorithm handles selection, dragging/snapping and control restoration. Its hit-test
+it does not read `RoutePluginInput`. The workspace handles point selection, long
+presses, click suppression and outside releases. `routes/route-drag.ts` owns edit
+targets, previews, snapping, commits and restoring pan and pinch controls. Hit-test
 identities come from a data-only contract, so selection does not import the renderer.
 The workspace supplies a scoped bridge for selection's map lifetime. Selection
 watches Routes and the ruler's active-tool store, and looks up the plates context

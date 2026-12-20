@@ -2,7 +2,7 @@ import { routingCatalog, type CatalogReadSource } from '../../workspace/read-con
 import { useEffect, useMemo, useState } from 'react';
 
 import type { FeatureCollectionResponse, MetarFeatureCollection, NavigationLayerId, SearchResult } from '@zlayer/contracts';
-import { mergeMetarsIntoAirports, searchNavigation } from '@zlayer/domain';
+import { mergeMetarsIntoAirports, createNavigationSearch } from '@zlayer/domain';
 
 import { fetchNavigationResult, regionalNavigationLayers, type NavigationIssue, type NavigationResult } from './api';
 import { useOnline } from '../../core/use-online';
@@ -36,12 +36,11 @@ export function useNavigationSearch(
 
     let cancelled = false;
     const layers = regionalNavigationLayers(catalog);
-    setState(previous => ({ catalog, query: normalizedQuery, layers: layers.map(({ id }) => ({
-      ...(previous?.catalog === catalog && previous.query === normalizedQuery
-        ? previous.layers.find(layer => layer.id === id) : undefined),
-      id, pending: true,
-    })) }));
+    setState(previous => previous?.catalog === catalog && previous.query === normalizedQuery
+      ? { ...previous, layers: previous.layers.map(layer => ({ ...layer, pending: true })) } : undefined);
     const timer = window.setTimeout(() => {
+      setState(previous => previous ?? { catalog, query: normalizedQuery,
+        layers: layers.map(({ id }) => ({ id, pending: true })) });
       for (const layer of layers) void fetchNavigationResult(layer, routingCatalog(catalog).revision, catalog.charts, catalog)
         .then(result => {
           if (cancelled) return;
@@ -58,14 +57,16 @@ export function useNavigationSearch(
   }, [catalog, normalizedQuery, online, inventoryVersion]);
 
   const current = state?.catalog === catalog && state?.query === normalizedQuery ? state : undefined;
-  // Score after React batches ready feeds; retain their catalog order for tied matches.
+  // Station-only results obey the same debounce as the national feeds.
+  const search = useMemo(() => createNavigationSearch(normalizedQuery), [normalizedQuery]);
   const matches = useMemo(() => {
-    const collections = current?.layers.flatMap(({ result }) => result?.collection ? [result.collection] : []) ?? [];
+    if (!current) return [];
+    const collections = current.layers.flatMap(({ result }) => result?.collection ? [result.collection] : []);
     const airport = collections.find(collection => collection.meta.layer === 'airports');
     const combined = withStationAirports(airport, stations);
-    return searchNavigation(airport ? collections.map(collection => collection === airport ? combined! : collection)
-      : [...collections, ...(combined ? [combined] : [])], normalizedQuery);
-  }, [current, normalizedQuery, stations]);
+    return search(airport ? collections.map(collection => collection === airport ? combined! : collection)
+      : [...collections, ...(combined ? [combined] : [])]);
+  }, [current, search, stations]);
   // Weather does not affect ranking. Enrich only the bounded airport results.
   const results = useMemo(() => {
     if (!metars) return matches;

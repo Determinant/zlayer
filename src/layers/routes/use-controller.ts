@@ -40,7 +40,7 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled, air
     remove: id => update(current => removeRouteEntry(current, id)),
   }), [update]);
   const barProps = {
-    plan: route.plan, navigationData: route.data, status: route.status, airportStations,
+    plan: route.plan, navigationData: route.data, status: route.status, pending: route.pending, airportStations,
     onUseRoute: update, onEditDraft: update, onDirectTo: directTo,
     onApproachChange: (entry, selection) => update(current => setRouteApproach(current, entry, selection)),
     onDepartureChange: (entry, selection) => update(current => setRouteDeparture(current, entry, selection)),

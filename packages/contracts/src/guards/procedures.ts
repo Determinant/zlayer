@@ -105,8 +105,7 @@ export function isProcedureAirport(value: unknown): value is ProcedureAirport {
 export function isProcedureRecord(value: unknown): value is ProcedureRecord {
   if (!isRecord(value) || !isRecord(value.source)) return false;
   return isNonEmptyString(value.id) &&
-    typeof value.kind === 'string' &&
-    PROCEDURE_KINDS.has(value.kind as ProcedureKind) &&
+    isProcedureKind(value.kind) &&
     isNonEmptyString(value.name) &&
     isNonNegativeInteger(value.sortOrder) &&
     isNonEmptyString(value.pdfName) &&
@@ -150,6 +149,10 @@ export function isProcedureVolume(value: unknown): value is ProcedureVolume {
     isPositiveInteger(value.pageCount) &&
     isNonNegativeInteger(value.resolvedTargetCount) &&
     isNonNegativeInteger(value.unresolvedTargetCount);
+}
+
+export function isProcedureKind(value: unknown): value is ProcedureKind {
+  return typeof value === 'string' && PROCEDURE_KINDS.has(value as ProcedureKind);
 }
 
 const PROCEDURE_KINDS = new Set<ProcedureKind>([

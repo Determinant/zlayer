@@ -52,7 +52,8 @@ export async function rememberGridCatalog(endpoint: string, manifest: ForecastMa
       let previous: unknown;
       try { previous = JSON.parse(slot.read() ?? 'null'); } catch { /* A corrupt pointer has no file to retain. */ }
       if (isRecord(previous) && previous.endpoint === endpoint && typeof previous.checkedAt === 'number' &&
-        previous.checkedAt <= Date.now() + 60_000 && previous.checkedAt > manifest.checkedAt) return false;
+        previous.checkedAt <= Date.now() + 60_000 && (previous.checkedAt > manifest.checkedAt ||
+          typeof previous.runTime === 'number' && previous.runTime <= previous.checkedAt && previous.runTime > manifest.runTime)) return false;
       const bytes = new TextEncoder().encode(JSON.stringify(nativeManifest(manifest) ? encodeNativeCatalog(manifest) : manifest)).buffer;
       const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(value => value.toString(16).padStart(2, '0')).join('');
       const input = reference(endpoint, manifest.product, sha256, native, signal);
@@ -66,7 +67,7 @@ export async function rememberGridCatalog(endpoint: string, manifest: ForecastMa
       if (!result.saved || ready && !await ready(signal)) return false;
       signal.throwIfAborted();
       const value = JSON.stringify({ version: 1, endpoint,
-        ...(native ? { hrrrSource: HRRR_DOWNLOAD_ROOT } : {}), sha256, checkedAt: manifest.checkedAt });
+        ...(native ? { hrrrSource: HRRR_DOWNLOAD_ROOT } : {}), sha256, checkedAt: manifest.checkedAt, runTime: manifest.runTime });
       if (slot.read() !== value) slot.write(value);
       return true;
     }), signal);

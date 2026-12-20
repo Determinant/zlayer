@@ -12,7 +12,7 @@ export function useRoutePlan(
   draft: RouteDraft,
   onNormalize?: (edit: (current: RouteDraft) => RouteDraft) => void,
   airportStations?: RouteAirportStations,
-): { plan: RoutePlan; data: NavigationData; status: RouteLoadStatus } {
+): { plan: RoutePlan; data: NavigationData; status: RouteLoadStatus; pending: boolean } {
   const active = draft.entries.length > 0;
   const { resolver, data, terminal, status, pending } = useRouteResolver(catalog, active, draft, airportStations);
   const resolved = useMemo(() => resolver(draft), [draft, resolver]);
@@ -23,7 +23,7 @@ export function useRoutePlan(
     return normalizeResolvedRoute(draft, resolved, resolver, terminal);
   }, [draft, resolver, resolved, terminal, status, pending]);
   useEffect(() => { if (normalized !== draft) onNormalize?.(current => current === draft ? normalized : current); }, [draft, normalized, onNormalize]);
-  return { plan, data, status };
+  return { plan, data, status, pending };
 }
 
 /** One resource subscription and shared national index for an active view. */

@@ -4,7 +4,7 @@ import { expandRouteEntry, routeEntryExpansion } from './expansion';
 import { RouteCompositionPanel } from './composition-panel';
 import { RadialStationPicker } from './identification-picker';
 import { parseRadialDefinition } from '@zlayer/domain';
-import { routePointKeys } from './selection';
+import { routePointKey } from './selection';
 import {
   Fragment,
   useEffect,
@@ -412,7 +412,7 @@ export function RouteEditor({
           </button>
           {onIdentify && identificationPoint && <button type="button" role="menuitem" onClick={() => {
             setMenu(undefined); setCompositionEntry(undefined);
-            onIdentify(identificationPoint.feature, routePointKeys(plan).get(identificationPoint));
+            onIdentify(identificationPoint.feature, routePointKey(identificationPoint));
           }}>Identify point…</button>}
           {menuEntry && !identificationPoint && parseRadialDefinition(menuEntry.text) &&
             <button type="button" role="menuitem" onClick={() => { setMenu(undefined); setIdentificationEntry(menuEntry); }}>Choose reference point…</button>}

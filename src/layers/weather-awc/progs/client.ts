@@ -1,3 +1,5 @@
+import { commitPublication } from '../publication';
+import { isOlderSurfaceCatalog } from './cycles';
 import { isRecord, isSha256, isSurfaceSnapshot, isSurfaceCatalog, isSurfaceArtifact, surfacePositions, SURFACE_MAX_BYTES, SURFACE_CATALOG_MAX_BYTES, type SurfaceProduct, type SurfaceSnapshot, type SurfaceCatalog, type SurfaceArtifact, type SurfaceFrame } from '@zlayer/contracts';
 import { requestJson } from '../../../core/data/request-json';
 import { pluginStorage } from '../storage';
@@ -12,7 +14,21 @@ const charts = pluginStorage.files('progs-charts', {
   maxEntries: 64, maxBytes: 4 * SURFACE_MAX_BYTES, maxFileBytes: SURFACE_MAX_BYTES, maxUnusedMs: 48 * 3600_000,
 });
 
+type Edition = { checkedAt: number; frames: { validTime: number; referenceTime: number }[] };
+
+function regresses(next: Edition, previous: Edition | undefined, now: number) {
+  return previous && previous.checkedAt <= now + 60_000 &&
+    (next.checkedAt < previous.checkedAt || isOlderSurfaceCatalog(next.frames, previous.frames));
+}
+
 export class ProgsClient {
+  private readonly latest = new Map<SurfaceProduct, Edition>();
+  private accept(next: SurfaceSnapshot | SurfaceCatalog, now: number) {
+    if (next.checkedAt > now + 60_000 || next.frames.some(f => f.checkedAt > now + 60_000) ||
+      regresses(next, this.latest.get(next.product), now)) throw new Error('Invalid surface chart publication time or cycle');
+    this.latest.set(next.product, { checkedAt: next.checkedAt,
+      frames: next.frames.map(({ validTime, referenceTime }) => ({ validTime, referenceTime })) });
+  }
   private known = new Map<SurfaceProduct, Map<string, SurfaceArtifact>>();
   constructor(readonly baseUrl: string) {}
   /** Call after cancelling acquisition. Saved catalogs/files remain available. */
@@ -36,14 +52,20 @@ export class ProgsClient {
       const saved: unknown = JSON.parse(pluginStorage.slot(`progs-${product}`).read() ?? 'null');
       if (isRecord(saved) && saved.endpoint === this.baseUrl) {
         if (saved.version === 3 && isSurfaceCatalog(saved.catalog) && saved.catalog.product === product) {
-          return { snapshot: await this.loadCatalog(saved.catalog, signal, true), loading: false };
+          const snapshot = await this.loadCatalog(saved.catalog, signal, true);
+          this.accept(snapshot, Date.now());
+          return { snapshot, loading: false };
         }
         // Keep existing inline snapshots usable offline until a successful refresh.
-        if (isSurfaceSnapshot(saved.snapshot) && saved.snapshot.product === product) return { snapshot: saved.snapshot, loading: false };
+        if (isSurfaceSnapshot(saved.snapshot) && saved.snapshot.product === product) {
+          this.accept(saved.snapshot, Date.now());
+          return { snapshot: saved.snapshot, loading: false };
+        }
         if (saved.version === 1 && isSha256(saved.sourceHash) && typeof saved.checkedAt === 'number' && Number.isSafeInteger(saved.checkedAt) && saved.checkedAt > 0) {
           const snapshot = await legacyFiles[product].derive({ ...this.artifact(product, saved.sourceHash, saved.checkedAt, signal),
             cacheOnly: true, create: async () => { throw new Error('Offline surface chart is not saved'); } });
           signal.throwIfAborted();
+          this.accept(snapshot, Date.now());
           return { snapshot, loading: false };
         }
       }
@@ -106,16 +128,36 @@ export class ProgsClient {
     const saved = results.every(Boolean);
     if (!cacheOnly || !this.known.has(catalog.product)) this.known.set(catalog.product, artifacts);
     if (!cacheOnly && saved) {
-      try { pluginStorage.slot(`progs-${catalog.product}`).write(JSON.stringify({ version: 3, endpoint: this.baseUrl, catalog })); }
-      catch { /* Already usable charts do not depend on optional catalog storage. */ }
+      const slot = pluginStorage.slot(`progs-${catalog.product}`);
+      try {
+        await commitPublication(slot.key, signal, save => {
+          if (!save || this.older(catalog, Date.now())) return false;
+          slot.write(JSON.stringify({ version: 3, endpoint: this.baseUrl, catalog }));
+          return true;
+        });
+      }
+      catch { signal.throwIfAborted(); /* Already usable charts do not depend on optional catalog storage. */ }
     }
     return snapshot;
+  }
+  private older(catalog: SurfaceCatalog, now: number) {
+    if (regresses(catalog, this.latest.get(catalog.product), now)) return true;
+    try {
+      const saved: unknown = JSON.parse(pluginStorage.slot(`progs-${catalog.product}`).read() ?? 'null');
+      if (isRecord(saved) && saved.endpoint === this.baseUrl && isSurfaceCatalog(saved.catalog) &&
+        saved.catalog.product === catalog.product) return regresses(catalog, saved.catalog, now);
+    } catch { /* Storage is optional. */ }
+    return false;
   }
   async refresh(product: SurfaceProduct, signal: AbortSignal, now = Date.now(), onReady?: (snapshot: SurfaceSnapshot) => void): Promise<SurfaceSnapshot> {
     const catalog = await requestJson(new URL(`${product}.json`, this.baseUrl).href, isSurfaceCatalog, 'WPC surface weather', { signal, maxBytes: SURFACE_CATALOG_MAX_BYTES });
     if (catalog.product !== product || catalog.checkedAt > now + 60_000 || catalog.frames.some(file => file.checkedAt > now + 60_000)) {
       throw new Error('Invalid surface product or future source check');
     }
-    return this.loadCatalog(catalog, signal, false, onReady);
+    if (this.older(catalog, now)) throw new Error('Older surface chart publication or cycle');
+    return this.loadCatalog(catalog, signal, false, snapshot => {
+      this.accept(snapshot, now);
+      onReady?.(snapshot);
+    });
   }
 }

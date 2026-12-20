@@ -20,7 +20,7 @@ export function createWindProbe() {
     sampleRouteWinds: scope.command(async (points, signal) => {
       const wind = probe.wind;
       const pending = new Promise<RouteWinds>((done, reject) => {
-        const resolve = () => done({ samples: points.map(() => wind), runTime, stale: false });
+        const resolve = () => done({ samples: points.map(() => wind), runTime, stale: false, freshUntil: Date.now() + 600_000 });
         probe.calls.push({ points, signal: AbortSignal.any([signal, scope.signal]), resolve, reject: message => reject(new Error(message)) });
         if (!probe.deferred) resolve();
       });

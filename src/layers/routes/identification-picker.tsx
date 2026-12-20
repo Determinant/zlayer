@@ -7,7 +7,7 @@ import { navigationRequestKey } from '../navigation/api';
 import { fillMissingNavaidAlignment } from '../navigation/data';
 import { useRouteResource } from './use-resource';
 import { identifyRoutePoint, pointReplacementProblem, replaceIdentifiedPoint, selectRadialStation } from './identification';
-import { routePointKeys } from './selection';
+import { routePointKey } from './selection';
 import { usePreviewPanel } from './use-preview-panel';
 import type { RouteMapPreview, RoutePreviewInset } from './map-preview';
 import './identification-picker.css';
@@ -87,7 +87,7 @@ export function RouteIdentificationChoices(props: IdentificationProps) {
     {props.onIdentify && points.length > 1 && <label>Route point<select className="ui-input" value={key}
       onChange={event => {
         const next = points.find(value => routeIdentificationKey(value) === event.target.value);
-        if (next) props.onIdentify?.(next.feature, routePointKeys(plan).get(next));
+        if (next) props.onIdentify?.(next.feature, routePointKey(next));
       }}>{points.map((value, index) =>
         <option key={index} value={routeIdentificationKey(value)}>{index + 1}. {value.ident}{value.approachPhase === 'missed' ? ' · Missed approach' : ''}</option>)}</select></label>}
     {!point && definition && <section><h3>Choose reference point</h3>

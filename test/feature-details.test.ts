@@ -7,6 +7,7 @@ import { airportFrequencyRows } from '../src/layers/navigation/airport-frequenci
 
 import type { GeoPointFeature } from '@zlayer/contracts';
 
+import { metarDetailRows } from '../src/layers/metar-taf/api';
 import { formatObservationTime } from '../src/layers/metar-taf/metar/format.js';
 import { featureDetailRows, resolveNavigationFeature, type FeatureDetailRow } from '../src/layers/navigation/feature-details.js';
 import { withMapLabelKeys } from '../src/core/map/label';
@@ -59,7 +60,8 @@ test('formats weather details without malformed variable-wind notation', () => {
       rawMetar: 'METAR KHWD TEST',
     },
   };
-  const rows = featureDetailRows(feature);
+  assert.ok(featureDetailRows(feature).every(row => !['Wind', 'Raw'].includes(row.label)));
+  const rows = metarDetailRows(feature.properties);
 
   assert.equal(rows.find((row) => row.label === 'Wind')?.value, 'VRB 4 kt');
   assert.equal(formatObservationTime(feature.properties.metarObservedAt, Date.parse('2026-09-18T00:00:00Z')), 'Sep 12 · 23:54Z');
@@ -92,6 +94,14 @@ test('hydration requires the same feature and export identity, including same-cy
   } });
   const full = { ...selected, properties: { ...selected.properties, runways: [{ id: '07/25' }] } };
   assert.equal(hydrate(full), full);
+  let scans = 0;
+  const other = { ...full, properties: { ...full.properties, dataSourceKey: 'other' } };
+  const data = { airports: { type: 'FeatureCollection' as const,
+    get features() { scans++; return [other, full]; },
+    meta: { revision: '2026-08-06', layer: 'airports' as const, returned: 2, truncated: false } } };
+  for (let i = 0; i < 10; i++) assert.equal(resolveNavigationFeature(selected, data), full);
+  assert.equal(resolveNavigationFeature(other, data), other);
+  assert.equal(scans, 1);
   for (const dataRevision of ['2026-08-06', '2026-09-03']) {
     const replacement = { ...full, properties: { ...full.properties, dataRevision, dataSourceKey: 'replacement' } };
     assert.equal(hydrate(replacement), selected);
@@ -108,7 +118,7 @@ test('airport summary leads with elevation and runway length, then local weather
         { type: 'CTAF', frequencyMHz: 120.1, remarks: 'WHEN TOWER CLOSED' },
         { type: 'GROUND', frequencyMHz: 121.9, hours: '0700-2100' },
       ] } };
-  const rows = featureDetailRows(feature, false);
+  const rows = featureDetailRows(feature);
   assert.deepEqual(rows.map(row => [row.label, row.value]), [
     ['Elevation', '170 ft'], ['Longest runway', '3,500 ft'], ['ATIS', '119.15 MHz'],
     ['Ground', '121.90 MHz'], ['Tower / CTAF', '120.10 MHz'],
@@ -129,7 +139,7 @@ test('frequency rows retain sectors, secondary channels, and 25 kHz precision wi
       { type: 'CTAF', frequencyMHz: 120.2 },
       { type: 'GROUND', frequencyMHz: 118.025 },
     ] } };
-  const rows = featureDetailRows(feature, false);
+  const rows = featureDetailRows(feature);
   assert.deepEqual(rows.map(row => row.label), ['D-ATIS', 'Ground', 'Tower', 'CTAF']);
   assert.equal(rows[0]?.value, '133.80 MHz · ARR\n135.65 MHz · DEP');
   assert.equal(rows[2]?.value, '120.20 MHz · RWY 10R/28L\n118.90 MHz · Secondary');
@@ -150,7 +160,7 @@ test('airport radios follow service order and retain clearance and terminal chan
       { type: 'CLEARANCE', frequencyMHz: 128.05, use: 'CD PRE TAXI CLNC', hours: '0700-2100', remarks: 'BEFORE TAXI' },
       { type: 'APPROACH/DEPARTURE', frequencyMHz: 120.55, use: 'APCH/P DEP/P IC', sector: '151-329' },
     ] } };
-  const rows = featureDetailRows(feature, false);
+  const rows = featureDetailRows(feature);
   assert.deepEqual(rows.map(row => row.label), ['ATIS', 'CD', 'Ground', 'Tower', 'Approach', 'App / Dep', 'Departure']);
   assert.equal(rows.find(row => row.label === 'Approach')?.value,
     '124.30 MHz · EAST\n124.30 MHz · NORTH\n118.025 MHz · WEST · Secondary');
@@ -166,7 +176,7 @@ test('airport radios follow service order and retain clearance and terminal chan
 test('terminal services without VHF retain their UHF channel in the summary', () => {
   const feature: GeoPointFeature = { type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] },
     properties: { kind: 'airport', terminalFrequencies: [{ type: 'DEPARTURE', frequencyMHz: 263.025, use: 'DEP/S' }] } };
-  assert.equal(featureDetailRows(feature, false)[0]?.value, '263.025 MHz · Secondary');
+  assert.equal(featureDetailRows(feature)[0]?.value, '263.025 MHz · Secondary');
 });
 
 test('frequency summaries retain facility identity, Center altitude and site notes, including UHF-only service', () => {
@@ -179,7 +189,7 @@ test('frequency summaries retain facility identity, Center altitude and site not
       { type: 'CENTER', frequencyMHz: 127.95, facilityId: 'ZOA', facilityName: 'OAKLAND', sector: 'LOW', use: 'SQUAW VALLEY RCAG' },
       { type: 'CENTER', frequencyMHz: 353.7, facilityId: 'ZOA', facilityName: 'OAKLAND', sector: 'HIGH', use: 'SQUAW VALLEY RCAG' },
     ] } };
-  const rows = featureDetailRows(feature, false);
+  const rows = featureDetailRows(feature);
   assert.deepEqual(rows.map(row => row.label), ['Approach', 'Departure', 'Center']);
   assert.equal(rows[0]?.value, '124.30 MHz · NORCAL\n124.30 MHz · SOCAL');
   assert.deepEqual(frequencyNotes(rows[0]), ['124.30 MHz · NORCAL · NORTH ONLY', '124.30 MHz · SOCAL · SOUTH ONLY']);
@@ -187,16 +197,16 @@ test('frequency summaries retain facility identity, Center altitude and site not
   assert.equal(rows[2]?.value, '127.95 MHz · OAKLAND · LOW');
   assert.deepEqual(frequencyNotes(rows[2]), ['127.95 MHz · OAKLAND · LOW · SQUAW VALLEY RCAG', '353.70 MHz · OAKLAND · HIGH · SQUAW VALLEY RCAG']);
   feature.properties.centerFrequencies = [{ type: 'CENTER', frequencyMHz: 353.7, facilityId: 'ZOA' }];
-  assert.equal(featureDetailRows(feature, false).at(-1)?.value, '353.70 MHz · ZOA');
+  assert.equal(featureDetailRows(feature).at(-1)?.value, '353.70 MHz · ZOA');
 });
 
 test('untowered airports show AWOS or ASOS and CTAF; older exports omit missing frequencies', () => {
   for (const type of ['AWOS', 'ASOS'] as const) {
     const feature: GeoPointFeature = { type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] },
       properties: { kind: 'airport', frequencies: [{ type, frequencyMHz: 127.275 }, { type: 'CTAF', frequencyMHz: 122.8 }] } };
-    assert.deepEqual(featureDetailRows(feature, false).map(row => row.label), [type, 'CTAF']);
+    assert.deepEqual(featureDetailRows(feature).map(row => row.label), [type, 'CTAF']);
     delete feature.properties.frequencies;
-    assert.deepEqual(featureDetailRows(feature, false), []);
+    assert.deepEqual(featureDetailRows(feature), []);
   }
 });
 

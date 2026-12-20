@@ -1,29 +1,24 @@
-import type { PirepState } from './pireps/client';
+import type { GridDisplay, WeatherState, WeatherDisplay, WeatherSelection } from './state';
 import { createPirepLocations } from './pireps/locations';
 import type { NavigationData } from '@zlayer/contracts';
 import type { MagneticModel } from '../../core/geo/magnetic-model';
-import { type RadarFile, type RadarContours, awcGridProduct, type AwcAdvisoryProduct, type AwcGridField, type AwcGridProduct } from '@zlayer/contracts';
+import { type RadarFile, type RadarContours, awcGridProduct, type AwcGridProduct } from '@zlayer/contracts';
 import { createLayerStore } from '../../core/layers/store';
 import { createLayerEvents } from '../../core/layers/events';
 import type { MapContextAction } from '../../core/map/selection';
-import type { AdvisoryState } from './client';
 import { createGridController, type GridState } from './grids/controller';
 import type { DecodedGrid } from './grids/format';
 import { weatherAwcPreferences, type WeatherAwcPreferences } from './preferences';
-import { surfaceFrame, type SurfaceStates } from './progs/time';
-import type { RadarState } from './radar/client';
+import { surfaceFrame } from './progs/time';
 import { isSurfacePressureLabel } from './progs/palette';
-import type { GlobalPressureState } from './progs/pressure-client';
 import { globalPressureFrame, globalPressureShown } from './progs/pressure-time';
 import type { GlobalPressureFile, GlobalPressureArtifact } from '@zlayer/contracts';
-import type { ProgsCoverageState } from './progs/coverage-client';
 import { progsCoverageFrame } from './progs/coverage-time';
 import type { ProgsCoverageFile } from '@zlayer/contracts';
 import { createProductRefresh, type WeatherClients } from './product-refresh';
 import { mountWeatherClock } from './clock';
 import { createPreparationDemand } from './grids/preparation-demand';
 import { createWeatherSelectors, reconcileWeatherTime } from './selection';
-import type { RadarMotionState } from './radar/motion-client';
 import type { RadarMotionFile, RadarMotionSnapshot } from '@zlayer/contracts';
 
 export type WeatherAwcInput = WeatherAwcPreferences & {
@@ -31,48 +26,7 @@ export type WeatherAwcInput = WeatherAwcPreferences & {
   magneticModel?: MagneticModel | undefined;
   change(patch: Partial<WeatherAwcPreferences>): void;
 };
-export type GridDisplay = { data: DecodedGrid; mode: AwcGridField; sld: boolean };
-export type WeatherTimeProduct = AwcAdvisoryProduct | AwcGridProduct | 'progs' | 'radar';
-export type WeatherState = {
-  preferences: WeatherAwcPreferences;
-  now: number;
-  selectedTime: number | null;
-  /** Typed ETDs survive catalog changes and return to Now when they elapse. */
-  selectedTimeSource: 'timeline' | 'departure';
-  selectedIds: string[];
-  gridPoint?: { longitude: number; latitude: number } | undefined;
-  grid: GridState;
-  wind: GridState;
-  windDisplay?: DecodedGrid | undefined;
-  windRenderError?: string | undefined;
-  gridDisplay?: GridDisplay | undefined;
-  gridRenderError?: string | undefined;
-  /** Explicit recovery requests; healthy renderers keep their current resources. */
-  forecastRetry: number;
-  products: Record<AwcAdvisoryProduct, AdvisoryState>;
-  advisoryRetry: number;
-  advisoryDisplay: { loading: boolean; ids: string[]; error?: string };
-  pireps: PirepState;
-  pirepRetry: number;
-  pirepView: string[];
-  pirepSelection: { id?: string; request: number } | null;
-  pirepHighlight?: string | undefined;
-  pirepDisplay: { loading: boolean; error?: string };
-  radar: RadarState;
-  radarRetry: number;
-  radarDisplay: { loading: boolean; sites: string[]; error?: string };
-  radarMotion: RadarMotionState;
-  radarMotionDisplay: { loading: boolean; cells: number; stations: number; oldest?: number; newest?: number; error?: string };
-  progs: SurfaceStates;
-  /** Inactive selection metadata survives release of decoded pressure charts. */
-  retainedProgsTimes?: readonly number[] | undefined;
-  progsRetry: number;
-  pressure: GlobalPressureState;
-  pressureDisplay: { loading: boolean; validTime?: number; runTime?: number; error?: string };
-  coverage: ProgsCoverageState;
-  coverageDisplay: { loading: boolean; validTime?: number; error?: string };
-  progsRenderError?: string | undefined;
-};
+export type { GridDisplay, WeatherState, WeatherTimeProduct } from './state';
 export const shadedGrid = (state: WeatherState): GridState => state.preferences.awcGridMode === 'temperature' ? state.wind : state.grid;
 /** One status per requested data stream, even when temperature and barbs share it.
  * Every requested renderer must commit before that stream is ready. */
@@ -122,6 +76,7 @@ export function createWeatherController(clients: WeatherClients) {
   const selectors = createWeatherSelectors();
   const pirepLocations = createPirepLocations();
   let input: WeatherAwcInput | undefined;
+  let connected = false, attached = false;
   let clock: ReturnType<typeof mountWeatherClock> | undefined;
   let pirepPicker: ((point: { x: number; y: number }) => string[]) | undefined;
   let pirepRequest = 0;
@@ -154,7 +109,7 @@ export function createWeatherController(clients: WeatherClients) {
     if (current.selectedTime !== previous.selectedTime || current.selectedTime === null &&
       Math.floor(current.now / 3600_000) !== Math.floor(previous.now / 3600_000)) syncGrid();
   };
-  const publishDisplay = (patch: Partial<WeatherState>) => store.publish({ ...store.getSnapshot(), ...patch });
+  const publishDisplay = (patch: Partial<WeatherDisplay & Pick<WeatherSelection, 'pirepSelection'>>) => store.publish({ ...store.getSnapshot(), ...patch });
   const emphasizePirep = () => {
     const pirepHighlight = [...pirepHighlights.values()].at(-1);
     if (pirepHighlight !== store.getSnapshot().pirepHighlight) publishDisplay({ pirepHighlight });
@@ -164,10 +119,21 @@ export function createWeatherController(clients: WeatherClients) {
   });
   const demand = () => { products.demand(); syncGrid(); };
   const visibleAdvisories = () => selectors.visibleAdvisories(store.getSnapshot());
+  // A headless plugin only needs departure expiry. A standalone map also
+  // drives live weather. They share one timer and one set of resume listeners.
+  const syncClock = () => {
+    if (!connected && !attached) {
+      clock?.stop(); clock = undefined;
+    } else if (clock) clock.schedule();
+    else clock = mountWeatherClock(store.getSnapshot, () => {
+      reconcileAndPublish({});
+      if (attached) demand();
+    }, () => attached);
+  };
   const detach = () => {
     pirepHighlights.clear(); emphasizePirep();
     interaction.reset();
-    clock?.stop(); clock = undefined;
+    attached = false; syncClock();
     products.detach();
     picker = undefined; locate = undefined; pirepPicker = undefined;
     gridController?.detach();
@@ -291,8 +257,12 @@ export function createWeatherController(clients: WeatherClients) {
         const previous = store.getSnapshot().preferences;
         const pirepSelection = !preferences.awcEnabled || !preferences.awcPireps ? null
           : !previous.awcEnabled || !previous.awcPireps ? { request: ++pirepRequest } : store.getSnapshot().pirepSelection;
-        if (!pirepSelection) { pirepHighlights.clear(); emphasizePirep(); }
-        reconcileAndPublish(preferences.awcEnabled ? { preferences, pirepSelection } : { preferences, pirepSelection, selectedIds: [], gridPoint: undefined });
+        if (!pirepSelection) pirepHighlights.clear();
+        reconcileAndPublish({ preferences, pirepSelection,
+          ...(!pirepSelection && { pirepHighlight: undefined }),
+          ...(!preferences.awcEnabled && { selectedIds: [], gridPoint: undefined }),
+          ...((!preferences.awcEnabled || !preferences.awcProgs) && { progsRenderError: undefined }),
+        });
         clock?.schedule();
       } else if (referencesChanged) reconcileAndPublish({});
       demand();
@@ -340,11 +310,18 @@ export function createWeatherController(clients: WeatherClients) {
         if (selectedIds.length || currentPoint) reconcileAndPublish({ selectedIds, gridPoint: currentPoint });
       } }];
     },
+    // The public departure time must expire even if the lazy map never mounts.
+    connectClock() {
+      connected = true; syncClock();
+      return () => { connected = false; syncClock(); };
+    },
     attach() {
       detach();
       syncGrid(); gridController?.attach(); windController?.attach();
       products.attach();
-      clock = mountWeatherClock(store.getSnapshot, () => { reconcileAndPublish({ now: Date.now() }); demand(); });
+      attached = true;
+      if (clock) { reconcileAndPublish({}); demand(); }
+      syncClock();
     },
     detach,
   };

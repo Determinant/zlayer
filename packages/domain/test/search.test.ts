@@ -7,7 +7,7 @@ import type {
   NavigationLayerId,
 } from '@zlayer/contracts';
 
-import { featureIdent, searchNavigation } from '../src/index.js';
+import { createNavigationSearch, featureIdent, searchNavigation } from '../src/index.js';
 
 const airport = feature('airport:02022.', 'airports', {
   faaId: 'PAO',
@@ -53,7 +53,11 @@ test('bounded ranking preserves score, identifier and stable edition order for c
   const reference = features.map(feature => ({ feature, layer: 'airports' as const, score: featureIdent(feature) === 'AB' ? 100 : 80 }))
     .sort((a, b) => b.score - a.score || featureIdent(a.feature).localeCompare(featureIdent(b.feature)));
   for (const limit of [-1, 0, NaN, 1, 3.5, 10, 2000, Infinity]) {
-    assert.deepEqual(searchNavigation(source, ' ab ', limit), reference.slice(0, Math.max(0, limit)), String(limit));
+    const expected = reference.slice(0, Math.max(0, limit));
+    assert.deepEqual(searchNavigation(source, ' ab ', limit), expected, String(limit));
+    const search = createNavigationSearch(' ab ', limit);
+    search([source[1]!]);
+    assert.deepEqual(search(source), expected, String(limit));
   }
 });
 

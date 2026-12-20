@@ -67,8 +67,8 @@ const select = (feature?: GeoPointFeature, pointId?: string) => {
   host.update(inspection, feature?.properties.kind === 'coordinate' ? feature : undefined);
   host.update(marker, feature);
 };
-new MapGestures(map, { route: () => plan, canEditRoute: () => false, interactiveLayerIds: () => host.interactiveLayerIds(),
-  onSelect: select, preview() {}, onRouteLegInsert() {}, onRouteWaypointReplace() {}, onRouteWaypointRemove() {} });
+const gestures = new MapGestures(map, { interactiveLayerIds: () => host.interactiveLayerIds(), onSelect: select });
+gestures.setRoutes({ route: () => plan, canEditRoute: () => false, preview() {}, actions: { insert() {}, replace() {}, remove() {} } });
 map.on('load', () => { host.mount(modules()); document.body.dataset.ready = 'true'; });
 const api = {
   map, errors,

@@ -1,5 +1,5 @@
 import { AWC_ADVISORY_PRODUCTS, awcGridProduct, type WeatherAdvisory } from '@zlayer/contracts';
-import type { WeatherState, WeatherTimeProduct } from './controller';
+import type { WeatherProducts, WeatherSelection, WeatherState, WeatherTimeProduct } from './state';
 import type { WeatherAwcPreferences } from './preferences';
 import { gridTimes } from './grids/controller';
 import { radarTimes } from './radar/time';
@@ -21,7 +21,9 @@ export function advisoryEnabled(advisory: WeatherAdvisory, preferences: WeatherA
   }
 }
 
-export function forecastChanges(state: WeatherState) {
+type SelectionInputs = WeatherProducts & WeatherSelection;
+
+export function forecastChanges(state: SelectionInputs) {
   const changes = new Map<number, Set<WeatherTimeProduct>>(), p = state.preferences;
   const add = (product: WeatherTimeProduct, times: readonly number[]) => {
     for (const time of times) {
@@ -42,12 +44,12 @@ export function forecastChanges(state: WeatherState) {
   if (p.awcRadar) add('radar', radarTimes(state.radar.snapshot, state.now));
   return [...changes].sort(([a], [b]) => a - b).map(([time, products]) => ({ time, products: [...products] }));
 }
-export const forecastTimes = (state: WeatherState): readonly number[] => forecastChanges(state).map(change => change.time);
+export const forecastTimes = (state: SelectionInputs): readonly number[] => forecastChanges(state).map(change => change.time);
 
 /** Retain one result per controller, keyed only by immutable selection inputs. */
-function memoizeSelection<T>(inputs: (state: WeatherState) => readonly unknown[], select: (state: WeatherState) => T) {
+function memoizeSelection<T>(inputs: (state: SelectionInputs) => readonly unknown[], select: (state: SelectionInputs) => T) {
   let previous: readonly unknown[] | undefined, value: T;
-  return (state: WeatherState): T => {
+  return (state: SelectionInputs): T => {
     const next = inputs(state);
     if (!previous || next.some((input, i) => input !== previous![i])) {
       value = select(state); previous = next;
@@ -57,7 +59,7 @@ function memoizeSelection<T>(inputs: (state: WeatherState) => readonly unknown[]
 }
 
 export function createWeatherSelectors() {
-  const snapshots = (state: WeatherState) => AWC_ADVISORY_PRODUCTS.map(product => state.products[product].snapshot);
+  const snapshots = (state: SelectionInputs) => AWC_ADVISORY_PRODUCTS.map(product => state.products[product].snapshot);
   const visibleAdvisories = memoizeSelection(state => [state.preferences, state.selectedTime ?? state.now, ...snapshots(state)], state =>
     !state.preferences.awcEnabled ? [] : AWC_ADVISORY_PRODUCTS.flatMap(product =>
       advisoryFrame(state.products[product].snapshot, state.selectedTime ?? state.now).advisories)

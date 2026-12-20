@@ -329,7 +329,8 @@ test('typed departures accept future UTC minutes without inventing forecast stop
   const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }),
     refresh: async product => advisorySnapshot(product) } });
   const input = { ...weatherAwcPreferences.select({ awcEnabled: false }), change() {} };
-  controller.configure(input); controller.attach();
+  const disconnect = controller.connectClock();
+  controller.configure(input);
   const departure = WEATHER_NOW + 37 * 60_000;
   controller.selectDepartureTime(departure);
   assert.equal(controller.getSnapshot().selectedTime, departure);
@@ -342,7 +343,9 @@ test('typed departures accept future UTC minutes without inventing forecast stop
   assert.equal(controller.getSnapshot().selectedTime, departure, 'missing catalogs and field changes retain the typed time');
   t.mock.timers.tick(37 * 60_000);
   assert.equal(controller.getSnapshot().selectedTime, null, 'elapsed ETDs resume Now even with overlays off');
+  controller.attach();
   controller.selectDepartureTime(Date.now() + HOUR);
+  controller.detach();
   env.document.visibilityState = 'hidden'; env.document.dispatchEvent(new Event('visibilitychange'));
   t.mock.timers.tick(2 * HOUR);
   env.document.visibilityState = 'visible'; env.document.dispatchEvent(new Event('visibilitychange'));
@@ -352,6 +355,7 @@ test('typed departures accept future UTC minutes without inventing forecast stop
   controller.selectDepartureTime(null);
   assert.equal(controller.getSnapshot().selectedTime, null);
   assert.equal(controller.getSnapshot().now, Date.now());
+  disconnect();
 });
 
 test('a pinned weather frame stays on the map while its flight departure returns to Now with overlays off', t => {
@@ -447,6 +451,49 @@ test('published empty snapshots remove withdrawn advisories; future and wrong-pr
   await assert.rejects(client.refresh('cwa', signal, WEATHER_NOW), /invalid product/);
   body = advisorySnapshot('cwa', WEATHER_NOW + HOUR);
   await assert.rejects(client.refresh('cwa', signal, WEATHER_NOW), /future source/);
+});
+
+test('advisories reject older empty publications across live, restored and concurrent clients and recover from clock rollback', async t => {
+  const { values } = environment(t);
+  const endpoint = 'https://feed.test/', signal = new AbortController().signal;
+  const live = new AdvisoryClient(endpoint), restored = new AdvisoryClient(endpoint);
+  let body = advisorySnapshot('sigmet');
+  t.mock.method(globalThis, 'fetch', async () => Response.json(body));
+  const first = await live.refresh('sigmet', signal, WEATHER_NOW);
+  assert.deepEqual(restored.restore('sigmet').snapshot, first);
+  t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW - 120_000 });
+  assert.equal(new AdvisoryClient(endpoint).restore('sigmet').snapshot, undefined);
+  t.mock.timers.setTime(WEATHER_NOW);
+  body = { ...body, advisories: [], checkedAt: WEATHER_NOW - 120_000 };
+  await assert.rejects(new AdvisoryClient(endpoint).refresh('sigmet', signal, WEATHER_NOW), /older source/);
+  assert.deepEqual(live.restore('sigmet').snapshot, first);
+  values.clear();
+  for (const client of [live, restored]) await assert.rejects(client.refresh('sigmet', signal, WEATHER_NOW), /older source/);
+  const corrected = await live.refresh('sigmet', signal, body.checkedAt);
+  assert.deepEqual(corrected.advisories, []);
+  assert.deepEqual(live.restore('sigmet').snapshot, corrected);
+});
+
+test('a stalled advisory cache lock cannot block live updates or write after its deadline', async t => {
+  const { navigator, values } = environment(t);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let release!: () => void, requestedKey: string | undefined;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  Object.assign(navigator, { locks: { async request(key: string, _options: unknown, save: () => boolean) {
+    requestedKey = key;
+    await wait;
+    return save();
+  } } });
+  const snapshot = advisorySnapshot('sigmet');
+  t.mock.method(globalThis, 'fetch', async () => Response.json(snapshot));
+  const client = new AdvisoryClient('https://feed.test/');
+  const result = client.refresh('sigmet', new AbortController().signal, WEATHER_NOW);
+  await flush();
+  assert.equal(requestedKey, weatherStorage.slot('sigmet').key);
+  t.mock.timers.tick(10_000);
+  assert.deepEqual(await result, snapshot);
+  release(); await flush();
+  assert.equal(values.size, 0, 'the late lock cannot write after the storage deadline');
 });
 
 test('gateway migration retains only matching AWC/NOAA snapshots without claiming a new source check', t => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { TerrainApi, TerrainProfile, TerrainProfileQuery } from '../terrain/public';
+import type { TerrainApi, TerrainProfile, TerrainProfilePath } from '../terrain/public';
 import { createLayerStore, type LayerStore } from '../../core/layers/store';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import { observeOfflineInventory } from '../../offline/inventory-events';
@@ -9,11 +9,11 @@ type Result = { key: string; api: TerrainApi; data?: TerrainProfile; error?: str
 const reusable = (result: Result | undefined, key: string, api: TerrainApi | undefined) =>
   result?.key === key && result.api === api && result.data?.bins.every(bin =>
     bin.complete && bin.inner50.complete && bin.inner25.complete && bin.centerline.complete);
-export function useTerrainProfile(provider: LayerStore<TerrainApi | undefined> | undefined, query: TerrainProfileQuery, active: boolean) {
-  const api = useLayerSnapshot(provider ?? absent), source = useLayerSnapshot(api?.profileSource ?? noSource);
-  const serialized = JSON.stringify(query);
-  const request = useMemo(() => JSON.parse(serialized) as TerrainProfileQuery, [serialized]);
-  const key = JSON.stringify([serialized, source]);
+export function useTerrainProfile(provider: LayerStore<TerrainApi | undefined> | undefined, paths: TerrainProfilePath[],
+  pathKey: string, halfWidthNm: number, active: boolean) {
+  const api = useLayerSnapshot(active ? provider ?? absent : absent), source = useLayerSnapshot(api?.profileSource ?? noSource);
+  const request = useMemo(() => ({ paths, halfWidthNm }), [paths, halfWidthNm]);
+  const key = useMemo(() => JSON.stringify([source, halfWidthNm]) + pathKey, [source, halfWidthNm, pathKey]);
   const [result, setResult] = useState<Result>();
   const latest = useRef<Result | undefined>(undefined);
   const refresh = useRef<(() => void) | undefined>(undefined);

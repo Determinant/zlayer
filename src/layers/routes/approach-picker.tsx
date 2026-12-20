@@ -17,7 +17,7 @@ export function RouteApproachPicker({ ident, feature, navigationData, resource, 
   const [branchId, setBranchId] = useState<string>();
   const { key: routeKey, routes, plates } = useProcedureResources(resource, routeResource, revision);
   const catalog = plates.data;
-  const { airport, openPlate } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
+  const { airport, openPlate, plateWarning } = procedurePickerPlates(catalog, feature, resource, onClose, onOpenPlate);
   const routeData = routes.data?.approaches;
   const aliases = [ident, feature.properties.icaoId, feature.properties.faaId];
   const charts = airport ? groupProcedures(airport).find(group => group.kind === 'approach')?.procedures ?? [] : [];
@@ -71,6 +71,7 @@ export function RouteApproachPicker({ ident, feature, navigationData, resource, 
           <button type="button" className="ui-button ui-button--danger" onClick={() => onSelect(undefined)}>Remove approach</button>
         </div>
       </section>}
+      {plateWarning && <p role="status">{plateWarning}</p>}
       {plates.loading && <p role="status">Loading approach plates…</p>}
       {!resource && <p role="status">Approach plates are unavailable for this route’s data edition.</p>}
       {routes.loading && !pending && <p role="status">Loading approach routes…</p>}

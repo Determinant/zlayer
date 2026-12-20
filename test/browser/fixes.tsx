@@ -4,7 +4,6 @@ import { createRoot } from 'react-dom/client';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { AirwayDataResponse, FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
-import { emptyRoutePlan } from '@zlayer/domain';
 import { MapGestures } from '../../src/workspace/map/gestures';
 import { createNavigationLayer } from '../../src/layers/navigation/layer';
 import { INTERACTIVE_LAYER_IDS } from '../../src/layers/navigation/renderer';
@@ -59,11 +58,8 @@ function Fixture() {
     target.on('error', event => setError(event.error.message));
     target.on('load', () => { product.mount(target); });
     const gestures = new MapGestures(target, {
-      route: () => emptyRoutePlan(''),
-      canEditRoute: () => false,
       interactiveLayerIds: () => INTERACTIVE_LAYER_IDS.filter(id => target.getLayer(id)),
       onSelect: setSelected,
-      preview: () => {}, onRouteLegInsert: () => {}, onRouteWaypointReplace: () => {}, onRouteWaypointRemove: () => {},
     });
     Object.assign(window, { fixAudit: {
       map: target,
