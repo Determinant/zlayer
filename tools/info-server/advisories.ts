@@ -1,20 +1,35 @@
-import { isAwcAdvisorySnapshot, type AwcAdvisoryProduct, type AwcAdvisorySnapshot } from '@zlayer/contracts';
+import { isAwcAdvisorySnapshot, isRecord, type AwcAdvisoryIssue, type AwcAdvisoryProduct, type AwcAdvisorySnapshot } from '@zlayer/contracts';
 import type { WeatherCache } from './cache';
-import { legacyAdvisories } from '../../src/layers/weather-awc/source';
+import { FORECAST_HOURS, legacyAdvisories } from '../../src/layers/weather-awc/source';
+import { formatTimestamp } from '../../src/core/format/time';
 import { digest } from './upstream';
 import { WeatherSourceError, WeatherPreparationError } from './source-error';
 import { SourceDiagnostics, sourceFailureCode } from './diagnostics';
+import { gairmetSourceCrossing } from './gairmet';
 import { advisoryRefreshAge, GAIRMET_SOURCE, resourceFor } from './weather-resources';
 import type { Payload } from './upstream';
 
 const products: AwcAdvisoryProduct[] = ['gairmet', 'sigmet', 'cwa'];
 /** Derive diagnostics from the committed publication, including after restart.
  * Bound examples and omit raw bulletins; the artifact retains complete evidence. */
-function issueRule(sourceFeature: string): string | undefined {
-  try {
-    const rule = JSON.parse(sourceFeature)?.properties?.adaptationError;
-    return typeof rule === 'string' ? rule.slice(0, 300) : undefined;
-  } catch { return undefined; }
+function interpretIssue(snapshot: AwcAdvisorySnapshot, issue: AwcAdvisoryIssue) {
+  const sample = { issuer: issue.issuer.slice(0, 80), identifier: issue.identifier.slice(0, 80),
+    reason: issue.reason, rule: issue.geometryError, ...(issue.detail ? { detail: issue.detail } : {}) };
+  if (issue.sourceFeatureTruncated) return sample;
+  let feature: unknown;
+  try { feature = JSON.parse(issue.sourceFeature); } catch { return sample; }
+  if (!isRecord(feature) || !isRecord(feature.properties)) return sample;
+  const p = feature.properties;
+  if (issue.reason === 'invalid-feature' && typeof p.adaptationError === 'string') sample.rule = p.adaptationError.slice(0, 300);
+  // A tag can identify several hazards and leads in the same publication.
+  if (snapshot.product !== 'gairmet' || snapshot.source !== GAIRMET_SOURCE || issue.reason !== 'invalid-geometry' ||
+    p.product !== issue.issuer || p.tag !== issue.identifier || typeof p.hazard !== 'string' || !p.hazard.trim() ||
+    typeof p.validTime !== 'string') return sample;
+  const forecastHour = FORECAST_HOURS.find(hour => hour === p.forecast), validFrom = Date.parse(p.validTime);
+  const cycles = snapshot.cycleTimes ?? snapshot.frameTimes.slice(0, 1);
+  if (forecastHour === undefined || !cycles.includes(validFrom - forecastHour * 3_600_000)) return sample;
+  return { ...sample, hazard: p.hazard.slice(0, 80), forecastHour, validFrom,
+    crossingEdges: gairmetSourceCrossing(issue, feature) };
 }
 function interpretation(snapshot: AwcAdvisorySnapshot) {
   const classification = { metadata: 0, bulletin: 0, unspecified: 0, legacy: 0, unsupportedBulletins: 0, sourceDurationAnomalies: 0 };
@@ -24,13 +39,37 @@ function interpretation(snapshot: AwcAdvisorySnapshot) {
     if (advisory.classification?.sourceDurationMs !== undefined) classification.sourceDurationAnomalies++;
   }
   const issueReasons: Record<string, number> = {}, issueDetails: Record<string, number> = {};
+  const issueSamples: ReturnType<typeof interpretIssue>[] = [];
+  let sourceCrossings = 0;
   for (const issue of snapshot.issues ?? []) {
     issueReasons[issue.reason] = (issueReasons[issue.reason] ?? 0) + 1;
     if (issue.detail) issueDetails[issue.detail] = (issueDetails[issue.detail] ?? 0) + 1;
+    // Inspect every possible crossing, including those beyond the sample limit.
+    if (issueSamples.length < 5 || snapshot.product === 'gairmet' && issue.reason === 'invalid-geometry') {
+      const result = interpretIssue(snapshot, issue);
+      if ('crossingEdges' in result && result.crossingEdges) sourceCrossings++;
+      if (issueSamples.length < 5) issueSamples.push(result);
+    }
   }
-  return { acceptedRecords: snapshot.advisories.length, classification, issueReasons, issueDetails,
-    issueSamples: (snapshot.issues ?? []).slice(0, 5).map(issue => ({ issuer: issue.issuer.slice(0, 80),
-      identifier: issue.identifier.slice(0, 80), reason: issue.reason, rule: issue.geometryError ?? issueRule(issue.sourceFeature), ...(issue.detail ? { detail: issue.detail } : {}) })) };
+  return { acceptedRecords: snapshot.advisories.length, classification, issueReasons, issueDetails, issueSamples,
+    ...(snapshot.product === 'gairmet' ? { sourceCrossings } : {}) };
+}
+function issueSummary(count: number, { acceptedRecords, issueSamples: samples }: ReturnType<typeof interpretation>, now: number) {
+  const first = samples[0];
+  if (!first) return null;
+  if (!samples.some(sample => 'forecastHour' in sample))
+    return `${count} unresolved; example ${first.issuer} ${first.identifier}: ${first.rule ?? first.detail ?? first.reason}`.slice(0, 300);
+  const examples = samples.map(sample => {
+    const name = `${sample.issuer} ${sample.identifier}`;
+    const rule = sample.rule ?? sample.detail ?? sample.reason;
+    if (!('forecastHour' in sample)) return { name, rule };
+    return { name: `${name} ${sample.hazard} +${sample.forecastHour}h (${formatTimestamp(sample.validFrom, { now })})`,
+      rule: sample.crossingEdges ? `AWC boundary crosses itself at edges ${sample.crossingEdges.join(' and ')}` : rule };
+  });
+  const common = examples.length === count && examples.every(e => e.rule === examples[0]!.rule);
+  const details = common ? [examples[0]!.rule, ...examples.map(e => e.name)] : examples.map(e => `${e.name} · ${e.rule}`);
+  const summary = [`${acceptedRecords} published`, `${count} unresolved`, ...details].join(' · ');
+  return samples.length < count || summary.length > 300 ? summary.slice(0, 299) + '…' : summary;
 }
 /** Advisory acquisition has the same explicit lifetime as other background
  * products. HTTP cache misses still share the cache's existing source request. */
@@ -103,9 +142,8 @@ export function createAdvisoryWarming(cache: WeatherCache, signal: AbortSignal,
     get status() {
       return Object.fromEntries([...states].map(([product, state]) => {
         const failure = cache.failure(resource(product));
-        const sample = state.interpretation?.issueSamples[0];
-        const issueDetail = state.unresolvedRecords && sample
-          ? `${state.unresolvedRecords} unresolved; example ${sample.issuer} ${sample.identifier}: ${sample.rule ?? sample.detail ?? sample.reason}`.slice(0, 300) : null;
+        const issueDetail = state.unresolvedRecords && state.interpretation
+          ? issueSummary(state.unresolvedRecords, state.interpretation, now()) : null;
         return [product, { endpoint: `/api/weather/advisories/${product === 'gairmet' ? 'gairmet-v3' : product}.json`,
           evidenceId: failure instanceof WeatherSourceError || failure instanceof WeatherPreparationError ? failure.evidenceId ?? null : state.evidenceId,
           errorDetail: failure instanceof Error ? failure.message.slice(0, 300) : issueDetail, ready: !state.invalid && !!state.publication && cache.isCurrent(resource(product), state.publication),

@@ -65,6 +65,11 @@ Keep the issue until corrected source data or a qualified source interpretation
 is available. Crossing-edge diagnostics inspect at most 50,000 pairs only after
 the complete topology check fails. They skip numerically uncertain turns and do
 not participate in acceptance, coordinate repair or source-boundary selection.
+For [server health](../../../tools/info-server/weather.md#advisories), a
+G-AIRMET issue can qualify as an upstream gap only when the server reproduces
+the same crossing on an explicitly closed XML polygon. The check uses the
+original coordinates after longitude unwrapping, before clipping or adding
+any closing edge. The issue remains in the snapshot and the map omits its area.
 The later [SIERRA 1E capture](../../../test/fixtures/gairmet-sierra-crossings-2026-10-21.json)
 contains two further crossings at the 9- and 12-hour leads, also identical in AWC's
 independent GeoJSON. Recovery of one source issue cannot establish that later

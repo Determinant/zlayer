@@ -111,6 +111,7 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
       : blocked ? ['Attention', 'bad'] : warnings.length ? ['Warning', 'warn'] : ['Ready', 'good'];
     const reason = (code: string) => {
       if (product === 'tfrs' && code === 'incomplete-details' && errorIsWarning) return 'FAA validity dates disagree';
+      if (product === 'advisory.gairmet' && code === 'incomplete-advisories') return 'Partial coverage';
       if (product === 'notams' && code === 'unresolved-records')
         return `${blocking} unresolved NOTAM ${blocking === 1 ? 'record' : 'records'} affecting supported queries`;
       return code;
@@ -122,6 +123,8 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
         ? `${notice.count} metadata ${notice.count === 1 ? 'discrepancy' : 'discrepancies'} affecting no supported queries` : notice.reason),
       ...(value.coverage === 'partial' ? [product === 'notams' && metadata > 0 && blocking === 0 && historical === 0
         ? 'Partial source metadata' : 'Partial coverage'] : value.coverage === 'unknown' ? ['Coverage unknown'] : [])])];
+    if (product === 'advisory.gairmet' && value.error === 'incomplete-advisories')
+      details.push('Clears automatically after a complete AWC update');
     const checked = value.checkedAt === null ? '—' : formatCheckedAt(value.checkedAt, now).replace(/^Checked /, '');
     return `<tr><th scope="row">${escape(label(product))}${details.length ? `<small class="ui-meta detail">${escape(details.join(' · '))}</small>` : ''}</th>
       <td class="${color}">${state}</td><td class="ui-meta" title="${escape(formatTimestamp(value.checkedAt, { now }))}">${escape(checked)}</td></tr>`;

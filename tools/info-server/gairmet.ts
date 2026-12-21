@@ -1,7 +1,9 @@
 import { SaxesParser } from 'saxes';
 import { gunzip } from 'node:zlib';
-import { promisify } from 'node:util';
-import { FORECAST_HOURS, type SourceCollection } from '../../src/layers/weather-awc/source';
+import { isDeepStrictEqual, promisify } from 'node:util';
+import { isRecord, type AwcAdvisoryIssue } from '@zlayer/contracts';
+import { confirmedAdvisoryCrossing } from '../../src/layers/weather-awc/source-geometry';
+import { advisoryIssueId, FORECAST_HOURS, type SourceCollection } from '../../src/layers/weather-awc/source';
 import { WeatherSourceError } from './source-error';
 
 const decompress = promisify(gunzip);
@@ -85,55 +87,8 @@ export async function readGairmetCache(compressed: Buffer): Promise<SourceCollec
   for (const member of data.children) {
     if (member.name !== 'GAIRMET') return invalid('unexpected data member');
     try {
-      if (member.text.trim()) return invalid('unexpected member text');
-      const hour = integer(text(member, 'roughly_the_number_of_hours_between_the_issue_time_and_the_valid_time'), 12);
-      const index = FORECAST_HOURS.findIndex(value => value === hour);
-      if (index < 0) return invalid('unsupported forecast lead');
-      const validTime = text(member, 'valid_time'), issueTime = text(member, 'issue_time');
-      const receiptTime = text(member, 'receipt_time'), expireTime = text(member, 'expire_time');
-      instant(validTime); const issuedAt = instant(issueTime);
-      instant(receiptTime);
-      if (instant(expireTime) <= issuedAt) return invalid('expiry precedes issuance');
-      const hazard = one(member, 'hazard').attributes;
-      const properties: Record<string, unknown> = { product: text(member, 'product'), tag: text(member, 'tag'),
-        hazard: hazard.type, forecast: hour, validTime, issueTime, receiptTime, expireTime, sourceXml: member };
-      if (hazard.severity) properties.severity = hazard.severity;
-      const due = member.children.filter(child => child.name === 'due_to');
-      if (due.length > 1) return invalid('duplicate due_to');
-      if (due.length) properties.dueTo = text(member, 'due_to');
-      for (const altitude of member.children.filter(child => child.name === 'altitude')) {
-        for (const [key, field] of [['min_ft_msl', 'base'], ['max_ft_msl', 'top'], ['level_ft_msl', 'level']] as const) {
-          const value = height(altitude.attributes[key]);
-          if (value !== undefined) { if (properties[field] !== undefined) return invalid(`duplicate altitude ${field}`); properties[field] = value; }
-        }
-      }
-      const freezing = one(member, 'fzl_altitude');
-      for (const [key, field] of [['min_ft_msl', 'fzlbase'], ['max_ft_msl', 'fzltop']] as const) {
-        const value = height(text(freezing, key));
-        if (value !== undefined) properties[field] = value;
-      }
-      const areas = member.children.filter(child => child.name === 'area');
-      let geometry: unknown = null;
-      if (areas.length === 1) {
-        const area = areas[0]!;
-        if (integer(area.attributes.num_points, 10_000) !== area.children.length || area.text.trim()) return invalid('declared point count mismatch');
-        const coordinates = area.children.map(point => {
-          if (point.name !== 'point') return invalid('unexpected geometry member');
-          const values = [text(point, 'longitude'), text(point, 'latitude')];
-          // XML floats permit signs, leading/trailing decimal points and
-          // exponents. Adapt equivalent finite numbers; retain their raw text.
-          if (values.some(value => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ||
-            !Number.isFinite(Number(value)))) return invalid('invalid coordinate number');
-          return values.map(Number);
-        });
-        const kind = text(member, 'geometry_type');
-        // FZLVL is an isoline even when closed and labeled AREA in the XML. AWC's
-        // GeoJSON emits those same points as LineString; M_FZLVL remains an area.
-        if (kind === 'LINE' || kind === 'AREA' && hazard.type === 'FZLVL') geometry = { type: 'LineString', coordinates };
-        else if (kind === 'AREA') geometry = { type: 'Polygon', coordinates: [coordinates] };
-      }
-      const collection = collections[index]!;
-      collection.features.push({ type: 'Feature', properties, geometry });
+      const { index, feature } = readGairmetMember(member);
+      collections[index]!.features.push(feature);
     } catch (cause) {
       if (!(cause instanceof WeatherSourceError)) throw cause;
       // Envelope completeness is known. Keep the exact member and rule as an
@@ -144,4 +99,72 @@ export async function readGairmetCache(compressed: Buffer): Promise<SourceCollec
     }
   }
   return collections;
+}
+
+function readGairmetMember(member: Element) {
+  if (member.text.trim()) return invalid('unexpected member text');
+  const hour = integer(text(member, 'roughly_the_number_of_hours_between_the_issue_time_and_the_valid_time'), 12);
+  const index = FORECAST_HOURS.findIndex(value => value === hour);
+  if (index < 0) return invalid('unsupported forecast lead');
+  const validTime = text(member, 'valid_time'), issueTime = text(member, 'issue_time');
+  const receiptTime = text(member, 'receipt_time'), expireTime = text(member, 'expire_time');
+  instant(validTime); const issuedAt = instant(issueTime);
+  instant(receiptTime);
+  if (instant(expireTime) <= issuedAt) return invalid('expiry precedes issuance');
+  const hazard = one(member, 'hazard').attributes;
+  const properties: Record<string, unknown> = { product: text(member, 'product'), tag: text(member, 'tag'),
+    hazard: hazard.type, forecast: hour, validTime, issueTime, receiptTime, expireTime, sourceXml: member };
+  if (hazard.severity) properties.severity = hazard.severity;
+  const due = member.children.filter(child => child.name === 'due_to');
+  if (due.length > 1) return invalid('duplicate due_to');
+  if (due.length) properties.dueTo = text(member, 'due_to');
+  for (const altitude of member.children.filter(child => child.name === 'altitude')) {
+    for (const [key, field] of [['min_ft_msl', 'base'], ['max_ft_msl', 'top'], ['level_ft_msl', 'level']] as const) {
+      const value = height(altitude.attributes[key]);
+      if (value !== undefined) { if (properties[field] !== undefined) return invalid(`duplicate altitude ${field}`); properties[field] = value; }
+    }
+  }
+  const freezing = one(member, 'fzl_altitude');
+  for (const [key, field] of [['min_ft_msl', 'fzlbase'], ['max_ft_msl', 'fzltop']] as const) {
+    const value = height(text(freezing, key));
+    if (value !== undefined) properties[field] = value;
+  }
+  const areas = member.children.filter(child => child.name === 'area');
+  let geometry: unknown = null;
+  if (areas.length === 1) {
+    const area = areas[0]!;
+    if (integer(area.attributes.num_points, 10_000) !== area.children.length || area.text.trim()) return invalid('declared point count mismatch');
+    const coordinates = area.children.map(point => {
+      if (point.name !== 'point') return invalid('unexpected geometry member');
+      const values = [text(point, 'longitude'), text(point, 'latitude')];
+      // XML floats permit signs, leading/trailing decimal points and
+      // exponents. Adapt equivalent finite numbers; retain their raw text.
+      if (values.some(value => !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value) ||
+        !Number.isFinite(Number(value)))) return invalid('invalid coordinate number');
+      return values.map(Number);
+    });
+    const kind = text(member, 'geometry_type');
+    // FZLVL is an isoline even when closed and labeled AREA in the XML. AWC's
+    // GeoJSON emits those same points as LineString; M_FZLVL remains an area.
+    if (kind === 'LINE' || kind === 'AREA' && hazard.type === 'FZLVL') geometry = { type: 'LineString', coordinates };
+    else if (kind === 'AREA') geometry = { type: 'Polygon', coordinates: [coordinates] };
+  }
+  return { index, feature: { type: 'Feature', properties, geometry } };
+}
+
+/** A saved error string alone cannot establish an upstream crossing. Rebuild
+ * the member from the same XML and verify the actual pair on its source ring. */
+export function gairmetSourceCrossing(issue: AwcAdvisoryIssue, feature: unknown) {
+  if (issue.reason !== 'invalid-geometry' || !issue.geometryError || issue.sourceFeatureTruncated ||
+    !isRecord(feature) || !isRecord(feature.properties)) return;
+  const xml = feature.properties.sourceXml;
+  if (!isRecord(xml) || xml.name !== 'GAIRMET') return;
+  try {
+    const rebuilt = readGairmetMember(xml as Element).feature;
+    if (!isDeepStrictEqual(rebuilt, feature) || advisoryIssueId('gairmet', feature) !== issue.id) return;
+    return confirmedAdvisoryCrossing(rebuilt.geometry, issue.geometryError);
+  } catch {
+    // Malformed or unsupported retained evidence must keep the issue blocking.
+    return;
+  }
 }

@@ -6,16 +6,17 @@ import { join } from 'node:path';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { isAwcAdvisorySnapshot } from '@zlayer/contracts';
 import { advisoryFrame } from '../src/layers/weather-awc/time';
-import { readGairmetCache } from '../tools/info-server/gairmet';
+import { gairmetSourceCrossing, readGairmetCache } from '../tools/info-server/gairmet';
 import { createUpstream, digest } from '../tools/info-server/upstream';
 import { WeatherCache } from '../tools/info-server/cache';
 import { advisoryResource, ADVISORY_MAX_AGE_MS, GAIRMET_SOURCE, resourceFor } from '../tools/info-server/weather-resources';
 import { createInfoServer } from '../tools/info-server/server';
 import { createAdvisoryWarming } from '../tools/info-server/advisories';
-import { normalizeAdvisories, legacyAdvisories, type SourceCollection, type SourceFeature } from '../src/layers/weather-awc/source';
+import { advisoryIssueId, normalizeAdvisories, legacyAdvisories, type SourceCollection, type SourceFeature } from '../src/layers/weather-awc/source';
 import { gairmetResponse, gairmetXml } from './fixtures/gairmet-cache';
 import { advisorySource, advisorySnapshot, WEATHER_NOW } from './fixtures/awc-advisories';
 import crossing from './fixtures/gairmet-crossing-2026-10-21.json' with { type: 'json' };
+import sierra from './fixtures/gairmet-sierra-crossings-2026-10-21.json' with { type: 'json' };
 
 const fixture = new URL('./fixtures/gairmet-bulk-2026-10-09/', import.meta.url);
 const frames = (base = WEATHER_NOW) => [0, 3, 6, 9, 12].map(hour => advisorySource('gairmet', hour, base));
@@ -73,15 +74,22 @@ test('captured XML crossing publishes neighbors, retains its rule through restar
   assert.deepEqual(JSON.parse(snapshot.issues[0].sourceFeature), crossing.feature);
   const before = await (await fetch(origin + '/api/weather/healthz')).json();
   assert.equal(before.advisories.gairmet.error, 'incomplete-advisories');
+  assert.equal(before.advisories.gairmet.interpretation.sourceCrossings, 1);
   assert.equal(before.advisories.gairmet.interpretation.issueSamples[0].rule, rule);
-  assert.equal(before.advisories.gairmet.errorDetail, `1 unresolved; example TANGO 2W: ${rule}`);
+  assert.equal(before.advisories.gairmet.errorDetail, '10 published · 1 unresolved · AWC boundary crosses itself at edges 5 and 7 · TANGO 2W TURB-HI +0h (Oct 21 · 15:00Z)');
   const page = await (await fetch(origin + '/api/weather/healthz', { headers: { Accept: 'text/html' } })).text();
-  assert.match(page, /TANGO 2W: Unsupported advisory ring topology: crossing edges 5 and 7/);
+  assert.ok(page.includes(before.advisories.gairmet.errorDetail));
+  assert.match(page, /Clears automatically after a complete AWC update/);
+  assert.match(page, /G-AIRMETs<small[^>]*>Partial coverage[^<]*<\/small><\/th>\s*<td class="warn">Warning/);
+  assert.deepEqual(before.readiness.warnings, [{ product: 'advisory.gairmet', reason: 'incomplete-advisories', severity: 'warning' }]);
+  assert.equal(before.readiness.sources['advisory.gairmet'].coverage, 'partial');
+  assert.ok(!before.readiness.problems.some((p: { product: string }) => p.product === 'advisory.gairmet'));
   assert.match(before.advisories.gairmet.evidenceId, /^[a-f0-9]{64}$/);
   await app.close(); app = await createInfoServer(options); origin = await listen();
   const restored = await (await fetch(origin + '/api/weather/healthz')).json();
   assert.equal(calls, 1); assert.equal(restored.advisories.gairmet.checkedAt, snapshot.checkedAt);
   assert.deepEqual(restored.advisories.gairmet.interpretation, before.advisories.gairmet.interpretation);
+  assert.deepEqual(restored.readiness.warnings, before.readiness.warnings);
   assert.equal(restored.advisories.gairmet.errorDetail, before.advisories.gairmet.errorDetail);
   includeCrossing = false; now += 61_000;
   await app.cache.get(resourceFor(path), 0);
@@ -89,7 +97,106 @@ test('captured XML crossing publishes neighbors, retains its rule through restar
   assert.equal(recovered.advisories.gairmet.error, null);
   assert.equal(recovered.advisories.gairmet.errorDetail, null);
   assert.equal(recovered.advisories.gairmet.unresolvedRecords, 0);
+  assert.equal(recovered.advisories.gairmet.interpretation.sourceCrossings, 0);
+  assert.deepEqual(recovered.readiness.warnings, []);
+  assert.equal(recovered.readiness.sources['advisory.gairmet'].coverage, 'complete');
   assert.deepEqual(recovered.advisories.gairmet.interpretation.issueSamples, []);
+  const after = await (await fetch(origin + '/info-server/healthz', { headers: { Accept: 'text/html' } })).text();
+  assert.doesNotMatch(after, /TANGO 2W|Clears automatically after a complete AWC update/);
+});
+
+test('G-AIRMET health distinguishes crossings with the same tag at different forecast times', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gairmet-sierra-')), shutdown = new AbortController();
+  const now = () => sierra.checkedAt;
+  const cache = new WeatherCache({ directory, now, maxBytes: 1024 * 1024, load: async () => { throw new Error('unexpected acquisition'); } });
+  const warming = createAdvisoryWarming(cache, shutdown.signal, { now });
+  t.after(async () => { shutdown.abort(); await warming.close(); await cache.drain(); await rm(directory, { recursive: true, force: true }); });
+  await cache.restore();
+  const inputs = frames(Date.parse('2026-10-21T21:00:00Z'));
+  for (const { feature } of sierra.captures) inputs[feature.properties.forecast / 3]!.features.push(feature as SourceFeature);
+  const snapshot = normalizeAdvisories('gairmet', inputs, now(), GAIRMET_SOURCE, true);
+  const publish = async () => {
+    const body = Buffer.from(JSON.stringify(snapshot));
+    await cache.put(resourceFor('/api/weather/advisories/gairmet-v3.json'),
+      { body, checkedAt: now(), sha256: digest(body), status: 200, headers: {} });
+    return warming.status.gairmet!;
+  };
+  const status = await publish();
+  assert.equal(status.unresolvedRecords, 2);
+  assert.equal(status.interpretation?.acceptedRecords, 10);
+  assert.equal(status.interpretation?.sourceCrossings, 2);
+  assert.deepEqual(status.interpretation?.issueSamples, sierra.captures.map(({ feature, crossingEdges }) => ({
+    issuer: 'SIERRA', identifier: '1E', hazard: 'MT_OBSC', reason: 'invalid-geometry',
+    forecastHour: feature.properties.forecast, validFrom: Date.parse(feature.properties.validTime),
+    crossingEdges, rule: 'Unsupported advisory ring topology: crossing edges ' + crossingEdges.join(' and '),
+  })));
+  assert.match(status.errorDetail!, /SIERRA 1E MT_OBSC \+9h \(Oct 22 · 06:00Z\).*SIERRA 1E MT_OBSC \+12h \(Oct 22 · 09:00Z\)/);
+  snapshot.issues![0]!.sourceFeatureTruncated = true;
+  snapshot.issues![1]!.sourceFeature = snapshot.issues![1]!.sourceFeature.replace('2026-10-22T09:00', '2026-10-22T06:00');
+  const incomplete = await publish();
+  assert.equal(incomplete.error, 'incomplete-advisories');
+  assert.equal(incomplete.interpretation?.sourceCrossings, 0);
+  assert.ok(incomplete.interpretation?.issueSamples.every(sample => !('forecastHour' in sample)));
+  assert.doesNotMatch(incomplete.errorDetail!, /MT_OBSC|06:00Z|09:00Z/);
+});
+
+test('a crossing label needs the matching source XML, issue identity and an actual intersection', async () => {
+  const base = Date.parse(crossing.feature.properties.validTime);
+  const inputs = frames(base);
+  inputs[0]!.features.push(crossing.feature as SourceFeature);
+  const issue = normalizeAdvisories('gairmet', inputs, crossing.checkedAt, GAIRMET_SOURCE, true).issues![0]!;
+  assert.deepEqual(gairmetSourceCrossing(issue, crossing.feature), [5, 7]);
+  for (const patch of [{ id: 'wrong' }, { sourceFeatureTruncated: true as const }, { geometryError: 'Unsupported advisory ring topology' },
+    { geometryError: 'Unsupported advisory ring topology: crossing edges 1 and 3' }]) {
+    assert.equal(gairmetSourceCrossing({ ...issue, ...patch }, crossing.feature), undefined);
+  }
+  const moved = structuredClone(crossing.feature);
+  moved.geometry.coordinates[0]![0]![0]! += 0.001;
+  const withoutXml = structuredClone(crossing.feature);
+  Reflect.deleteProperty(withoutXml.properties, 'sourceXml');
+  const valid = (await readGairmetCache(gzipSync(gairmetXml(frames(base)))))[0]!.features[0];
+  for (const feature of [moved, withoutXml, valid]) {
+    const changed = { ...issue, id: advisoryIssueId('gairmet', feature), sourceFeature: JSON.stringify(feature) };
+    assert.equal(gairmetSourceCrossing(changed, feature), undefined);
+  }
+});
+
+test('G-AIRMET warning checks the full package and cannot hide a sixth issue or refresh failure', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'gairmet-mixed-'));
+  const base = Date.parse(crossing.feature.properties.validTime);
+  const inputs = frames(base);
+  for (let i = 0; i < 6; i++) inputs[0]!.features.push({ ...crossing.feature as SourceFeature,
+    properties: { ...crossing.feature.properties, tag: 'T' + i } });
+  let now = crossing.checkedAt, fail = false;
+  const app = await createInfoServer({ directory, startUpdates: false, spacing: 0, now: () => now,
+    fetch: async () => fail ? new Response(null, { status: 504 }) : gairmetResponse(inputs, now) });
+  t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
+  await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
+  const address = app.server.address(); assert.ok(address && typeof address === 'object');
+  const read = async () => (await fetch(`http://127.0.0.1:${address.port}/info-server/api`)).json();
+  const resource = resourceFor('/api/weather/advisories/gairmet-v3.json');
+  await app.cache.get(resource);
+  const initial = await read();
+  assert.equal(initial.advisories.gairmet.interpretation.sourceCrossings, 6);
+  assert.equal(initial.advisories.gairmet.interpretation.issueSamples.length, 5);
+  assert.equal(initial.readiness.warnings[0].product, 'advisory.gairmet');
+  assert.ok(initial.advisories.gairmet.errorDetail.length <= 300);
+  fail = true; now += 61_000;
+  await assert.rejects(app.cache.get(resource, 0));
+  const failed = await read();
+  assert.equal(failed.advisories.gairmet.interpretation.sourceCrossings, 6);
+  assert.deepEqual(failed.readiness.warnings, []);
+  assert.ok(failed.readiness.problems.some((p: { product: string }) => p.product === 'advisory.gairmet'));
+  fail = false; now += 61_000;
+  inputs[0]!.features.at(-1)!.geometry = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [2, 0], [0, 0]]] };
+  await app.cache.get(resource, 0);
+  const mixed = await read();
+  assert.deepEqual(mixed.advisories.gairmet.interpretation.issueSamples, initial.advisories.gairmet.interpretation.issueSamples);
+  assert.equal(mixed.advisories.gairmet.unresolvedRecords, 6);
+  assert.equal(mixed.advisories.gairmet.interpretation.sourceCrossings, 5);
+  assert.deepEqual(mixed.readiness.warnings, []);
+  assert.ok(mixed.readiness.problems.some((p: { product: string; reason: string }) =>
+    p.product === 'advisory.gairmet' && p.reason === 'incomplete-advisories'));
 });
 
 test('the captured complete bulk feed preserves all 149 AWC GeoJSON records, including closed freezing contours', async () => {

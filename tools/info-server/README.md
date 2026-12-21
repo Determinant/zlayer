@@ -24,7 +24,7 @@ A saved chart can still return HTTP 200 while its source is stale.
 | Needs attention | Start with `readiness.problems`. Every entry blocks readiness, even an overdue [NOTAM full sync](maintenance.md#notam-alerts). |
 | Stale after a successful poll | Check [which timestamp expired](maintenance.md#freshness-limits) in `readiness.sources[product].freshness`. A recent poll can return an old analysis. |
 | TFRs show Attention | Check `tfrs.error`, then [look up the failed notices](maintenance.md#tfr-alerts). |
-| Ready with warnings | Read `readiness.warnings`. If FAA validity dates disagree, neither interval is confirmed. |
+| Ready with warnings | Read `readiness.warnings`. [Self-crossing G-AIRMET boundaries](maintenance.md#weather-failures) leave gaps on the map. If FAA validity dates disagree, neither interval is confirmed. |
 | Partial source metadata | These NOTAM discrepancies affect no supported query. Check `notams.blockingRecords` separately. |
 
 ## Run locally

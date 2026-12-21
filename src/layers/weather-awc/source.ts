@@ -52,6 +52,9 @@ function identity(value: unknown): string {
   for (const char of JSON.stringify(value)) hash = BigInt.asUintN(64, (hash ^ BigInt(char.charCodeAt(0))) * 1099511628211n);
   return hash.toString(16);
 }
+export function advisoryIssueId(product: AwcAdvisoryProduct, feature: unknown): string {
+  return `${product}:issue:${identity(feature)}`;
+}
 
 export function normalizeAdvisories(product: AwcAdvisoryProduct, inputs: readonly unknown[],
   checkedAt: number, source: string, completeBulk = false): AwcAdvisorySnapshot {
@@ -66,7 +69,7 @@ export function normalizeAdvisories(product: AwcAdvisoryProduct, inputs: readonl
     const issuer = string(p.icaoId ?? p.cwsu ?? p.product) || 'AWC';
     const identifier = string(p.seriesId ?? p.tag) || 'Unknown identifier';
     const reject = (reason: AwcAdvisoryIssue['reason'], detail?: AwcAdvisoryIssue['detail'], geometryError?: string) => {
-      const id = `${product}:issue:${identity(feature)}`, sourceFeature = JSON.stringify(feature) ?? 'null';
+      const id = advisoryIssueId(product, feature), sourceFeature = JSON.stringify(feature) ?? 'null';
       issues.set(id, { id, issuer: issuer.slice(0, 100_000), identifier: identifier.slice(0, 100_000), reason,
         ...(detail ? { detail } : {}), ...(geometryError ? { geometryError: geometryError.slice(0, 300) } : {}), sourceFeature: sourceFeature.slice(0, 100_000),
         ...(sourceFeature.length > 100_000 ? { sourceFeatureTruncated: true } : {}) });

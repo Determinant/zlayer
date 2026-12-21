@@ -180,6 +180,14 @@ marker are missing, follow the [state rules](deployment.md#durable-state).
 - **Advisories.** Check each family in `advisories`. An active refresh failure
   takes precedence in `errorDetail`. Otherwise look at `unresolvedRecords`,
   `interpretation` and `evidenceId`. See [advisory validation](weather.md#advisories).
+  A G-AIRMET warning with `incomplete-advisories` means every missing record
+  has a verified crossing in the source boundary. Check the hazard and valid time in
+  `interpretation.issueSamples`. A tag can occur in multiple hazards and frames.
+  Compare the coordinates in the [published issues](https://zlayer.fly/info-server/api/weather/advisories/gairmet-v3.json)
+  with the same [AWC GeoJSON](https://aviationweather.gov/data/api/) frame.
+  Keep [ambiguous boundaries](../../src/layers/weather-awc/geometry.md#fidelity-and-limits)
+  out of the map even when both sources agree on the crossing.
+  Restarting retains the same gap. A complete replacement clears it automatically.
 - **Radar.** Terminal gaps can coexist with current national coverage.
   Storm motion keeps up to 160 station diagnostics with first/latest failures,
   counts and reasons for stale, future or invalid products, transport/backoff,

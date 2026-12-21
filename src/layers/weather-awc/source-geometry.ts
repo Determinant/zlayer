@@ -46,9 +46,9 @@ function sameBoundary(source: Pair[], canonical: Pair[]): boolean {
   return start >= 0 && [1, -1].some(direction => before.every((point, i) =>
     same(point, after[(start + direction * i + after.length) % after.length]!)));
 }
-/** Bounded diagnostic only, never an acceptance/repair rule. Near-collinear
+/** Bounded evidence only, never an acceptance/repair rule. Near-collinear
  * arithmetic stays unclassified; the complete boundary check remains decisive. */
-function crossingDetail(ring: Pair[]): string {
+function crossingEdges(ring: Pair[]): [number, number] | undefined {
   const side = (a: Pair, b: Pair, c: Pair) => {
     const left = (b[0] - a[0]) * (c[1] - a[1]), right = (b[1] - a[1]) * (c[0] - a[0]);
     const value = left - right;
@@ -56,13 +56,28 @@ function crossingDetail(ring: Pair[]): string {
   };
   let remaining = 50_000;
   for (let i = 0; i < ring.length - 1; i++) for (let j = i + 2; j < ring.length - 1; j++) {
-    if (--remaining < 0) return '';
+    if (--remaining < 0) return;
     const a = ring[i]!, b = ring[i + 1]!, c = ring[j]!, d = ring[j + 1]!;
     if (side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0) {
-      return `: crossing edges ${i + 1} and ${j + 1}`;
+      return [i + 1, j + 1];
     }
   }
-  return '';
+  return undefined;
+}
+function topologyRule(edges: [number, number] | undefined) {
+  return 'Unsupported advisory ring topology' + (edges ? `: crossing edges ${edges[0]} and ${edges[1]}` : '');
+}
+
+/** Only a crossing on supplied edges can explain an upstream coverage gap.
+ * Recheck the original positions without clipping or completing a missing edge. */
+export function confirmedAdvisoryCrossing(geometry: unknown, rule: string) {
+  if (!isRecord(geometry) || geometry.type !== 'Polygon' || !Array.isArray(geometry.coordinates) ||
+    geometry.coordinates.length !== 1) return;
+  const ring = line(geometry.coordinates[0], { points: 10_000 });
+  const [west, east] = longitudeBounds(ring);
+  if (!same(ring[0]!, ring.at(-1)!) || east - west >= 360) return;
+  const edges = crossingEdges(ring);
+  return edges && topologyRule(edges) === rule ? edges : undefined;
 }
 function polygon(value: unknown, budget: { points: number }): Polygon {
   if (!Array.isArray(value) || !value.length || value.length > 100) throw new AdvisoryGeometryError('Invalid advisory polygon');
@@ -87,7 +102,7 @@ function polygon(value: unknown, budget: { points: number }): Polygon {
     // Winding, forward collinear vertices and adjacent duplicates do not matter.
     const simple = clipping.union([ring]);
     if (simple.length !== 1 || simple[0]!.length !== 1 || !sameBoundary(ring, simple[0]![0]!)) {
-      throw new AdvisoryGeometryError('Unsupported advisory ring topology' + crossingDetail(ring));
+      throw new AdvisoryGeometryError(topologyRule(crossingEdges(ring)));
     }
     if (rings.length) {
       // A hole belongs to its exterior, not to the world copy nearest an

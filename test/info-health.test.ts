@@ -108,6 +108,32 @@ test('coverage readiness separates unpublished forecast stops from missing image
   value.progsCoverage.validTimes!.unshift(NOTAM_NOW - 7 * 3600_000);
   assert.equal(assessInfoHealth(value, NOTAM_NOW).ready, true, 'an older forecast stop cannot stand in for the explicit analysis time');
 });
+test('only fresh, usable G-AIRMETs with every gap proved to be a source crossing warn', () => {
+  const value = healthy();
+  const interpretation = { acceptedRecords: 219, sourceCrossings: 2, classification: {} };
+  const partial = { ready: true, checkedAt: NOTAM_NOW, unresolvedRecords: 2, error: 'incomplete-advisories', interpretation };
+  value.advisories.gairmet = partial;
+  const result = assessInfoHealth(value, NOTAM_NOW);
+  assert.equal(result.ready, true);
+  assert.equal(result.sources['advisory.gairmet']?.coverage, 'partial');
+  assert.equal(result.sources['advisory.gairmet']?.error, 'incomplete-advisories');
+  assert.deepEqual(result.warnings, [{ product: 'advisory.gairmet', reason: 'incomplete-advisories', severity: 'warning' }]);
+  for (const patch of [{ ready: false }, { checkedAt: NOTAM_NOW - INFO_FRESHNESS.advisory }, { checkedAt: NOTAM_NOW + 31_000 },
+    { error: 'source-http-503' }, { error: 'processing-failed' }, { error: 'invalid-source' },
+    { unresolvedRecords: 3 }, { interpretation: null }, { interpretation: { acceptedRecords: 219, classification: {} } },
+    { interpretation: { ...interpretation, acceptedRecords: 0 } }]) {
+    value.advisories.gairmet = { ...partial, ...patch };
+    const failure = assessInfoHealth(value, NOTAM_NOW);
+    assert.equal(failure.ready, false, JSON.stringify(patch));
+    assert.equal(failure.problems[0]?.product, 'advisory.gairmet');
+    assert.deepEqual(failure.warnings, []);
+  }
+  value.advisories.gairmet = partial;
+  value.advisories.sigmet = value.advisories.cwa = partial;
+  const mixed = assessInfoHealth(value, NOTAM_NOW);
+  assert.deepEqual(mixed.problems.map(p => p.product), ['advisory.sigmet', 'advisory.cwa']);
+  assert.deepEqual(mixed.warnings, result.warnings);
+});
 test('advisory coverage issues remain distinct from source availability and freshness', () => {
   const value = healthy();
   value.advisories.cwa = { ready: true, checkedAt: NOTAM_NOW, unresolvedRecords: 1, error: 'incomplete-advisories' };

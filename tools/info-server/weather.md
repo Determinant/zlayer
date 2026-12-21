@@ -128,9 +128,23 @@ remain visible and block readiness even while the package can be served.
   cannot replace newer results. Partial coverage and `incomplete-advisories`
   persist until successful replacement. Invalid or unavailable data has unknown
   coverage. Clear its summary and never infer an empty package.
+  A fresh G-AIRMET package with usable records can warn when every unresolved
+  member has a confirmed [source crossing](../../src/layers/weather-awc/geometry.md#fidelity-and-limits).
+  On publication and restore the server rebuilds each affected member from its
+  full AWC XML, checks the feature, identity and cycle, then verifies the
+  reported crossing on the original ring. `interpretation.sourceCrossings`
+  counts these members across the entire package. Missing evidence, any other
+  issue, loss of all records or a failed refresh still blocks readiness.
+  The [default release probe](deployment.md#deployment-readiness) continues
+  to require complete advisory coverage.
 - **Interpretation.** Inspect accepted counts, classification bases, unsupported
   SIGMET bulletins, records without provenance, reason/detail counts and up to
-  five issuer/identifier examples. Older issues may lack a geometry rule.
+  five issuer/identifier examples. For G-AIRMET geometry issues, samples include
+  `hazard`, `forecastHour` and `validFrom` when the full bulk member matches the
+  issue identity and a published cycle. `crossingEdges` identifies a verified
+  pair of one-based source edges. The status page shows the affected
+  frames within a 300-character summary. These examples never determine
+  readiness. Older issues may lack a geometry rule.
   Recovered or unspecified classifications alone are diagnostic. Source duration
   anomalies produce a warning. Raw evidence stays in the artifact.
 

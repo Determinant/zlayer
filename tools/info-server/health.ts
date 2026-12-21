@@ -20,7 +20,7 @@ export function notamHealthCounts(feed: NotamFeedStatus) {
 }
 type Published = { ready: boolean; checkedAt?: number | null | undefined; error?: string | null | undefined;
   nextAttemptAt?: number | null | undefined; unresolvedRecords?: number; errorDetail?: string | null;
-  interpretation?: { classification: { sourceDurationAnomalies?: number } } | null };
+  interpretation?: { classification: { sourceDurationAnomalies?: number }; acceptedRecords?: number; sourceCrossings?: number } | null };
 type Forecast = Published & { runTime?: number | undefined; validThrough?: number | undefined };
 type Charts = Published & { validTimes?: number[] | undefined; unavailableTimes?: number[] | undefined };
 type Radar = Published & { observedAt?: number | undefined; unavailable?: string[] | undefined };
@@ -82,8 +82,11 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
     coverage: input.radarMotion.unavailable ? 'partial' : 'complete' });
   for (const product of ['gairmet', 'sigmet', 'cwa']) {
     const value = input.advisories[product] ?? { ready: false };
+    const crossingsOnly = product === 'gairmet' && value.error === 'incomplete-advisories' &&
+      (value.interpretation?.acceptedRecords ?? 0) > 0 && (value.unresolvedRecords ?? 0) > 0 &&
+      value.interpretation?.sourceCrossings === value.unresolvedRecords;
     source(`advisory.${product}`, value, INFO_FRESHNESS.advisory,
-      { coverage: !value.ready ? 'unknown' : value.unresolvedRecords ? 'partial' : 'complete' });
+      { coverage: !value.ready ? 'unknown' : value.unresolvedRecords ? 'partial' : 'complete', errorIsWarning: crossingsOnly });
     if (value.interpretation?.classification.sourceDurationAnomalies)
       warnings.push({ product: `advisory.${product}`, reason: 'source-duration-anomaly', severity: 'warning' });
   }
