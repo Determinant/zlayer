@@ -1,8 +1,22 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator } from '@playwright/test';
 
 type StreamingWindow = Window & typeof globalThis & {
   plateDownloadFixture: { requests: number; advance: () => void; finish: () => void };
 };
+
+async function expectHalfwayLayout(meter: Locator) {
+  await expect.poll(() => meter.evaluate(element => {
+    const stage = element.closest('.procedure-page-stage')!;
+    const area = element.closest('.procedure-page-loading')!.getBoundingClientRect();
+    const group = element.closest('.procedure-download')!.getBoundingClientRect();
+    const track = element.getBoundingClientRect();
+    const fill = element.querySelector('span')!.getBoundingClientRect();
+    return Math.abs(track.left - area.left) <= 1 && Math.abs(track.right - area.right) <= 1 &&
+      Math.abs(group.top - area.top - (area.height - group.height) / 2) <= 1 &&
+      Math.abs(fill.width - track.width / 2) <= 1 &&
+      stage.scrollWidth === stage.clientWidth && stage.scrollHeight === stage.clientHeight;
+  })).toBe(true);
+}
 
 for (const supplement of [false, true]) {
   test(`${supplement ? 'CS' : 'TPP'} shows live download progress, resumes it on reopen, and reuses only its saved regional book`, async ({ page }, testInfo) => {
@@ -51,6 +65,14 @@ for (const supplement of [false, true]) {
     await expect(page.locator('.procedure-page-stage canvas')).toBeHidden();
     await page.screenshot({ path: testInfo.outputPath('download-halfway.png') });
     if (!supplement) {
+      await page.setViewportSize({ width: 375, height: 800 });
+      await expectHalfwayLayout(meter);
+      await page.setViewportSize({ width: 820, height: 1180 });
+      await expectHalfwayLayout(meter);
+      await page.getByRole('button', { name: 'Enter full screen' }).click();
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await expectHalfwayLayout(meter);
+      await page.getByRole('button', { name: 'Exit full screen' }).click();
       await page.setViewportSize({ width: 852, height: 393 });
       await expect(meter).toBeInViewport();
       await expect(page.locator('.procedure-download-amount')).toBeInViewport();

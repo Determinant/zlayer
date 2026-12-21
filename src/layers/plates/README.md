@@ -110,10 +110,14 @@ indexed volume. The row shows the page count and opens at the first page; the
 reader's page control reaches the remaining pages. An individual-only continuation,
 missing page or mismatched UID stays visible as its own row.
 
-A row opens a slide-in dialog immediately; a loading skeleton remains visible while
-the PDF.js renderer and document load. `use-pdf-viewer.ts` owns the document
-lease, target-page resolution and serialized page rendering; `viewer.tsx` owns
-reader gestures, saved view state and map placement actions:
+A row opens a slide-in dialog immediately. While PDF.js and the document load,
+the reader shows a skeleton. When download progress is available, a bar replaces
+the skeleton and spans the reading area between its margins. The status appears
+centered above the bar.
+
+`use-pdf-viewer.ts` owns the document lease, target-page resolution and serialized
+page rendering. `viewer.tsx` owns reader gestures, saved view state and map placement
+actions.
 
 - File acquisition uses core's [shared transfer framework](../../../docs/architecture/layer-plugins.md#file-downloads),
   including exclusive scheduling, bounded disk writes and failed-file cleanup.

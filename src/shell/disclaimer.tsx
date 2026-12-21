@@ -53,8 +53,11 @@ function WelcomeDisclaimer({ onAcknowledge }: { onAcknowledge: () => void }) {
         role="region" aria-label="Installation and safety notice">
         <section className="welcome-install" aria-labelledby="install-title">
           <h3 id="install-title">Take ZLayer with you</h3>
-          <p>ZLayer is a progressive web app (PWA). Add it to your home screen
-            and use downloaded charts and data offline. No app store needed.</p>
+          <p>Open <strong>zlayer.fly</strong> in your browser and add ZLayer to
+            your home screen for offline use. No app store needed.</p>
+          <p><strong>Installed from zlayer.tedyin.com?</strong> The old icon may
+            show a browser toolbar. Add ZLayer again from zlayer.fly. Keep the
+            old app until you’ve copied your routes and checked your new downloads offline.</p>
           <dl className="welcome-install-steps">
             <div>
               <dt>iPhone and iPad</dt>
