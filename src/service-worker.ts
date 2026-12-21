@@ -24,7 +24,10 @@ const shellPageUrl = `${worker.location.origin}/`;
 const dataCache = DATA_CACHE;
 const chartArchiveCachePrefix = 'zlayers-chart-archives-';
 const chartArchiveCache = CHART_CACHE;
-let chartArchives = new WholeFileCache();
+const isAirspaceArchive = (url: URL) => /\/airspace\/airspace-[^/]+\.json\.[a-f0-9]{64}\.gz$/.test(url.pathname) &&
+  url.searchParams.has('sha256');
+const createArchiveCache = () => new WholeFileCache(undefined, undefined, url => isAirspaceArchive(new URL(url)));
+let chartArchives = createArchiveCache();
 let resetting = false;
 let resetComplete = false;
 const resetHolds = new Set<() => void>();
@@ -96,7 +99,7 @@ worker.addEventListener('fetch', (event) => {
   const archive = /\.(mbtiles|dem|terrain|gld|glo)$/.test(url.pathname);
   const glideMetadata = /\/glide\/(indexes|coverage|provenance|regions|dependencies)\/[a-f0-9]{64}\.json$/.test(url.pathname)
     && url.searchParams.has('sha256');
-  if (onChartFeed && (archive || glideMetadata) && ['GET', 'HEAD'].includes(event.request.method)) {
+  if (onChartFeed && (archive || glideMetadata || isAirspaceArchive(url)) && ['GET', 'HEAD'].includes(event.request.method)) {
     event.waitUntil(trackWork(noteCacheAccess(CHART_CACHE, event.request.url)));
     respond(chartArchiveResponse(event.request, work => event.waitUntil(trackWork(work))));
     return;
@@ -268,7 +271,7 @@ async function prepareReset(navigateWindows: boolean): Promise<void> {
   while (pendingWork.size) await Promise.allSettled([...pendingWork]);
   // A later registration can revive this worker. Discard resident blobs too,
   // after all downloads have settled so none can repopulate the old instance.
-  chartArchives = new WholeFileCache();
+  chartArchives = createArchiveCache();
 }
 
 async function prepareApplication(keepAlive: (work: Promise<void>) => void): Promise<void> {

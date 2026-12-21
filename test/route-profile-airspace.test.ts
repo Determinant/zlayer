@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
-import { isAirspaceManifest, isAirspaceDocument } from '@zlayer/contracts';
+import { isAirspaceManifest, isAirspaceDocument, isCatalogResponse, type Bounds, type CatalogResponse } from '@zlayer/contracts';
+import { regionAirspaceFiles, savedProfileAirspace } from '../src/layers/routes/offline';
+import { airspaceFilesIncluded } from '../src/offline/airspace';
+import { isDownloadPlan } from '../src/offline/plan-records';
+import { activatedPlan, stagedPlan } from '../src/offline/region-selection';
 import { cacheFixture } from './helpers/cache';
 import { loadProfileAirspace, prepareAirspaceProfile, type AirspacePoint } from '../src/layers/routes/airspace-source';
 import { profileAirspaceAt, profileAirspaceBounds, profileAirspaceCrossings, profileAirspacePrecedence, profileAirspaceRuns, profileAirspaceSlices, type AirspaceSlice, type ProfileAirspace } from '../src/layers/routes/profile-airspace';
@@ -34,6 +38,44 @@ test('publisher fixtures validate source identity, geometry, bounds and complete
   assert.equal(isAirspaceManifest(stale), false);
   const traversal = structuredClone(manifest); traversal.datasets[0]!.file = '../airspace.json.gz';
   assert.equal(isAirspaceManifest(traversal), false);
+});
+
+test('regional airspace pins whole packages and verifies the exact set without changing older downloads', async () => {
+  const manifest = captured('published/manifest'); assert.ok(isAirspaceManifest(manifest));
+  const airspace = { ...manifest, root: 'https://feed.test/charts/airspace' };
+  const catalog: CatalogResponse = { schemaVersion: 1, revision: '2026-09-03', generatedAt: manifest.generatedAt,
+    charts: [], navigation: [], weather: [], airspace };
+  const bounds: Bounds[] = [[-123, 36, -120, 39]];
+  const files = regionAirspaceFiles(airspace, bounds);
+  assert.equal(files.length, 2);
+  assert.deepEqual(regionAirspaceFiles(airspace, [...bounds, ...bounds]), files);
+  assert.deepEqual(regionAirspaceFiles(airspace, [[-179, 51, -130, 71], [172, 51, 180, 54]]), []);
+  const plan = { id: 'ca', title: 'California', regionId: 'us-CA', revision: catalog.revision, catalog, bounds,
+    airspace: true, files, references: [] };
+  assert.ok(isCatalogResponse(catalog));
+  assert.ok(!isCatalogResponse({ ...catalog, airspace: { ...airspace, datasets: [] } }));
+  assert.ok(isDownloadPlan(plan));
+  assert.ok(!isDownloadPlan({ ...plan, airspace: false }));
+  assert.ok(files.every(file => file.kind === 'chart'), 'v0.2.1 only understands the existing archive kinds');
+  assert.ok(await airspaceFilesIncluded(activatedPlan(stagedPlan(plan))));
+  assert.ok(!await airspaceFilesIncluded({ ...plan, files: files.slice(1) }));
+  assert.ok(!await airspaceFilesIncluded({ ...plan, files: files.map(file => ({ ...file, byteLength: file.byteLength + 1 })) }));
+  const { airspace: _scope, catalog: _catalog, ...legacy } = plan;
+  // The v0.2.1 metadata writer retains file descriptors and strips the plan flag.
+  assert.ok(activatedPlan(legacy).airspace);
+  assert.ok(await airspaceFilesIncluded({ ...legacy, catalog }));
+  const old = activatedPlan({ ...legacy, files: [] });
+  assert.ok(await airspaceFilesIncluded(old));
+  assert.equal(stagedPlan(plan, old).previous?.airspace, undefined);
+
+  const bundle = (key: string, bounds: Bounds[]) => ({ key, catalog, bounds,
+    plan: activatedPlan({ ...plan, bounds, files: regionAirspaceFiles(airspace, bounds) }) });
+  const west = bundle('west', [[-122.5, 37.6, -122.4, 37.7]]);
+  const east = bundle('east', [[-121, 37, -120.9, 37.1]]);
+  assert.equal(savedProfileAirspace([west], bounds), undefined, 'a missing SUA package cannot mean empty airspace');
+  assert.equal(savedProfileAirspace([west, east], bounds), airspace);
+  assert.equal(savedProfileAirspace([west, { ...east, plan: { ...east.plan,
+    files: east.plan.files.map(file => ({ ...file, url: file.url + '&different' })) } }], bounds), undefined);
 });
 
 test('published airspace authenticates complete files, filters routes, works from cache offline, and recovers after corruption', async t => {

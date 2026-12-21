@@ -25,6 +25,7 @@ export class WholeFileCache {
   constructor(
     fetchArchive: ArchiveFetcher = (request) => fetch(request),
     maximumResidentArchives = DEFAULT_RESIDENT_ARCHIVES,
+    private readonly verifyStored?: (url: string) => boolean,
   ) {
     if (!Number.isSafeInteger(maximumResidentArchives) || maximumResidentArchives < 1) {
       throw new Error('maximumResidentArchives must be a positive integer');
@@ -122,6 +123,9 @@ export class WholeFileCache {
         response.status === 200 && archive.blob.size === identity.byteLength &&
         verificationReceipt(archive.headers, identity)
       ) {
+        // Opt in only for bounded products whose decoder checks the bytes again.
+        // A stale receipt must not trap Retry on the same damaged payload.
+        if (this.verifyStored?.(key.url)) await verifyBlob(archive.blob, identity, 'Stored archive');
         return archive;
       }
       throw new InvalidDataError('Stored archive identity mismatch');

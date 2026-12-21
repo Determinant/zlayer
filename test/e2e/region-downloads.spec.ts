@@ -186,6 +186,31 @@ for (const [width, height] of [[320, 568], [393, 852], [1280, 900]] as const) {
   });
 }
 
+test('an existing download can add airspace without a cycle change and keeps it if publication disappears', async ({ page, request }) => {
+  const publish = (available: boolean) => request.post('/__test/airspace', { data: { failure: available ? false : 404 } });
+  await publish(false);
+  await openSettings(page);
+  await expect(page.getByText(/This feed has no published airspace/)).toBeVisible();
+  const row = california(page);
+  await row.getByRole('button', { name: 'Download', exact: true }).click();
+  await expect(row.locator('.offline-tag')).toHaveText('Saved');
+
+  await publish(true);
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).click();
+  const upgrade = row.getByText(/add Class B\/C\/D/);
+  await expect(upgrade).toBeVisible();
+  const update = row.getByRole('button', { name: 'Update to latest', exact: true });
+  await update.click();
+  await expect(upgrade).toHaveCount(0);
+  await expect(row.locator('.offline-tag')).toHaveText('Saved');
+  await expect(update).toBeEnabled();
+
+  await publish(false);
+  await update.click();
+  await expect(row.getByRole('alert')).toContainText('Airspace data is unavailable. The saved edition is kept.');
+  await expect(row.locator('.offline-tag')).toHaveText('Saved');
+});
+
 test('pause, resume and removal remain available in the original region row', async ({ page }) => {
   await holdBook(page);
   await openSettings(page);

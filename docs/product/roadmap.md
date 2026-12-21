@@ -16,9 +16,10 @@ adding more data sources. Current capabilities and planned work are listed separ
   reach, time and fuel through the AWC plugin bridge.
   [FAA B/C/D and SUA cross-sections](../../src/layers/routes/airspace.md) show
   published boundaries with selectable altitude/schedule details from the
-  versioned chart feed, with authenticated offline reuse of opened data. The
+  versioned chart feed. Regional downloads include intersecting packages for
+  offline planning, and previously viewed packages can also be reused. The
   optional NOTAM plugin supplies TFR cross-sections using the current clock and
-  published schedules. Regional airspace downloads, tower/SUA activation evaluation
+  published schedules. Tower/SUA activation evaluation
   and procedure VNAV remain future work.
 
 - The [map ruler](../../src/layers/ruler/README.md#optional-cruise-estimate)

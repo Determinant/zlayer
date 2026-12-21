@@ -16,11 +16,13 @@ import { ProfileAirspaceStatus, ProfileTfrStatus } from './profile-airspace-view
 import { useTerrainProfile } from './use-terrain-profile';
 import { useProfileAirspace, useProfileTfrs } from './use-profile-airspace';
 import type { ProfileFocus } from './profile-inspection';
+import type { SavedBundle } from '../../offline/bundle-repository';
 import './profile.css';
 
 export type ProfileEdit = (edit: (draft: RouteDraft) => RouteDraft) => void;
 /** One owner supplies both the graph and the NavLog's source footer. */
-export function useNavLogProfile(profile: FlightProfile, active: boolean, terrain?: LayerStore<TerrainApi | undefined>, notams?: LayerStore<NotamsApi | undefined>) {
+export function useNavLogProfile(profile: FlightProfile, active: boolean, terrain?: LayerStore<TerrainApi | undefined>,
+  notams?: LayerStore<NotamsApi | undefined>, bundles?: readonly SavedBundle[]) {
   const [expanded, setExpanded] = usePluginState(pluginStorage, 'profile-open', true, (v): v is boolean => typeof v === 'boolean');
   const [halfWidth, setHalfWidth] = usePluginState(pluginStorage, 'profile-half-width', 4,
     (v): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 8);
@@ -42,7 +44,7 @@ export function useNavLogProfile(profile: FlightProfile, active: boolean, terrai
   const pathKey = geometry.key;
   const paths = useMemo(() => geometry.paths, [pathKey]);
   const ground = useTerrainProfile(terrain, paths, pathKey, halfWidth, visible);
-  const airspace = useProfileAirspace(paths, visible && showAirspace, pathKey);
+  const airspace = useProfileAirspace(paths, visible && showAirspace, pathKey, bundles);
   const tfrs = useProfileTfrs(paths, visible && showAirspace, notams, pathKey);
   const crossings = useMemo(() => [...airspace.crossings, ...tfrs.crossings], [airspace.crossings, tfrs.crossings]);
   return { plot: profile, expanded, setExpanded, halfWidth, setHalfWidth, pathKey, ground, showAirspace, setShowAirspace, airspace, tfrs, crossings,

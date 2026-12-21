@@ -222,7 +222,7 @@ export function App() {
         </div>
       </header>
 
-      {loaded.routes && <RouteBar {...route.barProps} catalog={context.routing}
+      {loaded.routes && <RouteBar {...route.barProps} catalog={context.routing} bundles={context.bundles}
         terrain={workspaceLayers.routes.terrain}
         weather={workspaceLayers.routes.weather}
         notams={workspaceLayers.routes.notams}

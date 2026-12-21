@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import test, { type TestContext } from 'node:test';
 import { Hooks, hookModule } from './helpers/hooks';
+import { readFileSync } from 'node:fs';
+import { regionAirspaceFiles } from '../src/layers/routes/offline';
+import type { SavedBundle } from '../src/offline/bundle-repository';
 import type { AirspaceProfile } from '../src/layers/routes/airspace-source';
 import type { TerrainProfilePath } from '../src/layers/terrain/public';
 import { createLayerStore } from '../src/core/layers/store';
@@ -43,7 +46,9 @@ function fixture(t: TestContext) {
     hooks.unmount(); Date.now = now;
     if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else Reflect.deleteProperty(globalThis, 'window');
   });
-  return { render: (paths = path, active = true) => hooks.render(() => useProfileAirspace(paths, active)),
+  return { render: (paths = path, active = true, bundles?: SavedBundle[]) =>
+      hooks.render(() => useProfileAirspace(paths, active, undefined, bundles)),
+    inventory: () => events.dispatchEvent(new Event('zlayer-offline-inventory')),
     advance: (ms: number) => { clock += ms; }, tick: () => { for (const callback of timers) callback(); },
     online: () => events.dispatchEvent(new Event('online')),
     complete: (index: number, checkedAt = 100) => requests[index]!.resolve({ crossings: [], loadedAt: clock, checkedAt, generatedAt: 100, updatedAt: [50] }),
@@ -67,6 +72,27 @@ test('profile demand reuses fresh results, allows slow refreshes to finish, and 
   f.complete(2, 200); await settle();
   assert.equal(f.render().data?.checkedAt, 200);
   f.advance(-1000); f.tick(); f.render(); assert.equal(requests.length, 4, 'clock rollback invalidates reuse');
+});
+
+test('a saved file repair wakes a failed profile without restarting healthy or pending work', async t => {
+  const f = fixture(t);
+  const airspace = { ...JSON.parse(readFileSync(new URL('./fixtures/airspace/published/manifest.json', import.meta.url), 'utf8')),
+    root: 'https://feed.test/charts/airspace' };
+  const bounds: SavedBundle['bounds'] = [[-123, 36, -120, 39]];
+  const revision = '2026-09-03';
+  const bundles: SavedBundle[] = [{ key: 'same', bounds,
+    catalog: { schemaVersion: 1, revision, generatedAt: airspace.generatedAt, charts: [], navigation: [], weather: [], airspace },
+    plan: { id: 'CA', title: 'CA', regionId: 'us-CA', revision, references: [], airspace: true, files: regionAirspaceFiles(airspace, bounds) } }];
+  const route: TerrainProfilePath[] = [{ ...path[0]!, coordinates: [[-122.44, 37.67], [-120.98, 37.02]] }];
+  const render = () => f.render(route, true, bundles);
+  render();
+  requests[0]!.reject(new Error('Evicted')); await settle();
+  assert.equal(render().error, 'Evicted');
+  f.inventory(); render(); f.inventory(); render();
+  assert.equal(requests.length, 2);
+  f.complete(1); await settle(); f.inventory();
+  assert.ok(render().data);
+  assert.equal(requests.length, 2);
 });
 
 test('route replacement, hiding and retry cancel obsolete demand and reject late completions', async t => {

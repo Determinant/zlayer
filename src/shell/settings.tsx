@@ -9,14 +9,21 @@ import { createBrowserDownloads, removeUnsavedFiles } from '../offline/browser-d
 import { isDownloadActive, type DownloadPlan, type Download } from '../offline/downloads';
 import { formatBytes, storageStatus, type StorageStatus } from '../offline/storage';
 import { chartRegionPlans } from '../layers/charts';
+import { regionAirspaceFiles } from '../layers/routes/offline';
 import { cacheProcedureDocument, withRegionPlates, type OfflinePlateIndex } from '../layers/plates';
 import { RegionDownloadRow } from './region-download-row';
 import { regionDownloadEntries } from './region-downloads';
 import { useDownloadCatalog } from './use-download-catalog';
-import { regionKey } from '../offline/region-selection';
+import { hasAirspace, regionKey } from '../offline/region-selection';
 import { OFFLINE_REGIONS } from '../offline/regions';
 import { observeOfflineInventory } from '../offline/inventory-events';
 import type { RegionOperation } from './download-presentation';
+
+function completeRegion({ region, plan }: ReturnType<typeof chartRegionPlans>[number], index: OfflinePlateIndex, catalog: CatalogResponse) {
+  const files = catalog.airspace ? [...plan.files, ...regionAirspaceFiles(catalog.airspace, region.bounds)] : plan.files;
+  return withRegionPlates({ ...plan, files, airspace: !!catalog.airspace, terrain: !!catalog.terrain, glide: !!catalog.glide },
+    region, index, catalog, location.href);
+}
 
 export default function Settings({ catalog: browsing, open }: {
   catalog: CatalogResponse; open: boolean;
@@ -53,16 +60,15 @@ export default function Settings({ catalog: browsing, open }: {
     let cancelled = false;
     const prepare = async () => {
       const plans: Array<{ plan: DownloadPlan; problem: string | undefined }> = [];
-      for (const { region, plan } of chartPlans) {
+      for (const candidate of chartPlans) {
         // National airport/book indexes are expensive on phones. Yield between
         // regions rather than preparing every state's plan in a React render.
         await new Promise<void>(resolve => setTimeout(resolve, 0));
         if (cancelled) return;
         try {
-          const complete = { ...plan, ...(catalog.terrain ? { terrain: true } : {}), ...(catalog.glide ? { glide: true } : {}) };
-          plans.push({ plan: withRegionPlates(complete, region, plateIndex, catalog, location.href), problem: undefined });
+          plans.push({ plan: completeRegion(candidate, plateIndex, catalog), problem: undefined });
         } catch (error) {
-          plans.push({ plan, problem: error instanceof Error ? error.message : 'Plate coverage unavailable' });
+          plans.push({ plan: candidate.plan, problem: error instanceof Error ? error.message : 'Region coverage unavailable' });
         }
       }
       if (!cancelled) setPrepared({ catalog, index: plateIndex, plans });
@@ -126,12 +132,16 @@ export default function Settings({ catalog: browsing, open }: {
     // Recheck at the gesture too: an open PWA can cross 0901Z or receive a correction.
     const { catalog: current, index } = await latest.refresh();
     if (current.revision < plan.revision) throw new Error('A newer saved cycle is already selected; no downgrade was made.');
+    const key = regionKey(plan);
     const region = OFFLINE_REGIONS.find(region => region.id === plan.regionId);
     const candidate = region && chartRegionPlans(current, location.href, [region])
-      .find(({ plan: next }) => regionKey(next) === regionKey(plan));
+      .find(({ plan: next }) => regionKey(next) === key);
     if (!candidate) throw new Error('This region is not available in the latest feed. The saved edition is kept.');
-    const complete = withRegionPlates({ ...candidate.plan, ...(current.terrain ? { terrain: true } : {}), ...(current.glide ? { glide: true } : {}) },
-      candidate.region, index, current, location.href);
+    const active = rows.find(row => row.key === key)?.active;
+    if (!current.airspace && (hasAirspace(plan) || active && hasAirspace(active))) {
+      throw new Error('Airspace data is unavailable. The saved edition is kept.');
+    }
+    const complete = completeRegion(candidate, index, current);
     await refreshStorage(true);
     await downloads.start(complete);
   });
@@ -226,7 +236,8 @@ export default function Settings({ catalog: browsing, open }: {
           <summary>Coverage, sizes and FAA cycles</summary>
           <p>Includes all published VFR and IFR low/high charts at every zoom, navigation data,
             published terrain at every supported detail level, all applicable plates and Chart Supplements.
-            Published approach entries and fixes, preferred/TEC routes and route history
+            NavLog Profile includes published Class B/C/D and special use airspace when available.
+            TFRs refresh separately through NOTAMs. Published approach entries and fixes, preferred/TEC routes and route history
             are included for offline planning when available.</p>
           <p>Terrain size is calculated while preparing the download. Sizes include charts and full books. Some FAA plate sizes are known only after
             downloading, so their regions show a minimum size until saved. Overlapping
@@ -245,6 +256,7 @@ export default function Settings({ catalog: browsing, open }: {
         </PersistentDetails>
         {!catalog.terrain && <p role="status">Terrain downloads are not available from this feed. These downloads include charts and plates;
           use Update to latest to add terrain after it becomes available.</p>}
+        {plateIndex && !catalog.airspace && <p role="status">This feed has no published airspace for offline Profile use.</p>}
         {loading && <p role="status">{storageTask === 'cleaning' ? 'Removing temporary map files…' : 'Checking saved files…'}</p>}
         {!plateIndex && !latest.error && <p role="status">Loading region details…</p>}
         {plateIndex && !plansReady && <p role="status">Preparing region details…</p>}

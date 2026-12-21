@@ -6,17 +6,24 @@ import { profileAirspaceBounds, profileTfrVolumes, type AirspaceCrossing } from 
 import { createLayerStore, type LayerStore } from '../../core/layers/store';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import type { NotamsApi, TfrDisplayState } from '../notams/public';
+import type { SavedBundle } from '../../offline/bundle-repository';
+import { observeOfflineInventory } from '../../offline/inventory-events';
+import { savedProfileAirspace } from './offline';
+import { jsonIdentity } from '../../core/data/json-identity';
 
 const FRESH_MS = 60 * 60 * 1000;
 type Result = { key: string; data?: AirspaceProfile; error?: string };
 const empty: AirspaceCrossing[] = [];
 const absent = createLayerStore<NotamsApi | undefined>(undefined), noTfrs = createLayerStore<TfrDisplayState | undefined>(undefined);
-export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean, pathKey = active ? JSON.stringify(paths) : '') {
+export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean, pathKey = active ? JSON.stringify(paths) : '',
+  bundles?: readonly SavedBundle[]) {
   const request = useMemo(() => paths, [pathKey]);
   const bounds = useMemo(() => active ? profileAirspaceBounds(request) : [], [active, request]);
+  const saved = useMemo(() => bounds.length && bundles?.length ? savedProfileAirspace(bundles, bounds) : undefined, [bundles, bounds]);
+  const sourceKey = useMemo(() => saved ? jsonIdentity(saved) : '', [saved]);
   const [attempt, setAttempt] = useState(0), [result, setResult] = useState<Result>();
   const pending = useRef<AbortController | undefined>(undefined);
-  const latest = useRef<Result | undefined>(undefined), key = `${attempt}:${pathKey}`;
+  const latest = useRef<Result | undefined>(undefined), key = `${attempt}:${sourceKey}:${pathKey}`;
   const fresh = (r: Result | undefined) => r?.key === key && !!r.data &&
     Date.now() >= r.data.loadedAt && Date.now() - r.data.loadedAt < FRESH_MS;
   useEffect(() => {
@@ -25,16 +32,18 @@ export function useProfileAirspace(paths: TerrainProfilePath[], active: boolean,
       if (!pending.current && !fresh(latest.current)) setAttempt(v => v + 1);
     };
     window.addEventListener('online', refresh);
+    // Repair replaces missing bytes without changing the manifest or route key.
+    const stop = saved ? observeOfflineInventory(refresh) : undefined;
     // Refresh while visible, and on reopening if the retained result has aged out.
     const timer = window.setInterval(() => { if (latest.current?.data) refresh(); }, 60_000);
-    return () => { window.removeEventListener('online', refresh); window.clearInterval(timer); };
+    return () => { stop?.(); window.removeEventListener('online', refresh); window.clearInterval(timer); };
   }, [active, key, bounds]);
   useEffect(() => {
     if (!active || !bounds.length || fresh(latest.current)) return;
     const controller = new AbortController();
     pending.current = controller;
     const publish = (next: Result) => { if (!controller.signal.aborted) { latest.current = next; setResult(next); } };
-    void loadAirspaceProfile(request, controller.signal).then(data => publish({ key, data }))
+    void loadAirspaceProfile(request, controller.signal, saved).then(data => publish({ key, data }))
       .catch(error => publish({ key, error: error instanceof Error ? error.message : 'Airspace unavailable' }))
       .finally(() => { if (pending.current === controller) pending.current = undefined; });
     return () => { controller.abort(); if (pending.current === controller) pending.current = undefined; };

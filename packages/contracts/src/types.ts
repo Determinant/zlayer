@@ -1,4 +1,5 @@
 import type { JsonReferenceIdentity } from './json-reference.js';
+import type { AirspaceManifest } from './airspace.js';
 import type { GlideSource } from './glide.js';
 import type { TerrainSource } from './terrain.js';
 import type { RouteHistoryResource } from './route-history.js';
@@ -238,6 +239,7 @@ export type WeatherProductRecord = {
 };
 
 export type CatalogResponse = {
+  airspace?: AirspaceManifest & { root: string };
   terrain?: TerrainSource;
   glide?: GlideSource;
   schemaVersion: 1;

@@ -10,7 +10,7 @@ import type {
 import { isRouteHistoryResource, type RouteHistoryResource, isChartPackageIndex, type ChartPackageIndex } from '@zlayer/contracts';
 import { fetchGlideSource } from '../../layers/glide/data';
 import { chartRoot } from './feed';
-import { isTerrainManifest, isNavigationManifest, isSha256, type NavigationManifest, type NavigationProduct } from '@zlayer/contracts';
+import { isAirspaceManifest, isTerrainManifest, isNavigationManifest, isSha256, type NavigationManifest, type NavigationProduct } from '@zlayer/contracts';
 import { matchesJsonIdentity } from '../../core/data/references';
 import { fetchChartCycles, isSupportedCycle } from './cycles';
 import { chartEditionCoversCycle, faaEffectiveDate } from '@zlayer/contracts';
@@ -127,7 +127,17 @@ export async function fetchLatestDownloadCatalog(signal?: AbortSignal): Promise<
   for (const revision of revisions.filter(revision => revision <= faaEffectiveDate())) {
     const catalog = await fetchChartCatalog(revision, signal, revisions, { requireFresh: true, rasterRevisions });
     if (catalog.issues.length) throw new Error(`FAA ${revision} download metadata is unavailable: ${catalog.issues.map(issue => issue.message).join(' ')}`);
-    if (catalog.charts.length) return catalog;
+    if (!catalog.charts.length) continue;
+    // Only downloads pin airspace. Ordinary browsing loads it on Profile demand.
+    const root = new URL(`${chartRoot()}/airspace`, globalThis.location?.href).href;
+    try {
+      const manifest = await fetchJson(`${root}/manifest.json`, isAirspaceManifest, 'Published airspace',
+        { policy: 'network-only', ...(signal ? { signal } : {}) });
+      return { ...catalog, airspace: { ...manifest, root } };
+    } catch (error) {
+      if (error instanceof JsonResponseError && [404, 410].includes(error.status)) return catalog;
+      throw error;
+    }
   }
   throw new Error('No effective FAA cycle is ready for download. Saved downloads are kept.');
 }

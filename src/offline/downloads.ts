@@ -1,6 +1,6 @@
 import type { ReferenceResource } from '../core/data/references';
 import type { Bounds, CatalogResponse, ChartSupplementTarget } from '@zlayer/contracts';
-import { isActivated, regionKey } from './region-selection';
+import { hasAirspace, isActivated, regionKey } from './region-selection';
 import { withAbort } from '../core/data/abort';
 import { snapshotFilesIncluded } from './plan-records';
 import { DOWNLOAD_RETRY_DELAYS, isRetryableDownloadError, waitForDownloadRetry } from './download-retry';
@@ -10,6 +10,8 @@ export type OfflineFile = {
   byteLength: number;
   sha256: string;
   kind: 'chart' | 'pdf';
+  // Keep the archive kind readable by v0.2.1, including during a staged update.
+  product?: 'airspace';
 } | {
   url: string; byteLength: number; sha256: string; kind: 'terrain' | 'glide';
 } | {
@@ -33,6 +35,7 @@ export type DownloadPlan = {
   // The planner supplies metadata; persistence stores one shared immutable snapshot.
   catalog?: CatalogResponse;
   snapshotId?: string;
+  airspace?: boolean;
   terrain?: boolean;
   glide?: boolean;
   completedAt?: number;
@@ -163,8 +166,10 @@ export class RegionDownloads {
     let complete = plan.files.length > 0 && completedFiles === plan.files.length && snapshotFilesIncluded(plan);
     signal?.throwIfAborted();
     if (complete && !options.filesOnly) {
-      const key = JSON.stringify([plan.revision, plan.references, (plan.terrain || plan.glide)
-        ? [plan.terrain === true, plan.glide === true, plan.glide ? plan.regionId : null, plan.snapshotId, plan.catalog?.glide, plan.bounds, plan.files] : null]);
+      const airspace = hasAirspace(plan);
+      const key = JSON.stringify([plan.revision, plan.references, (plan.terrain || plan.glide || airspace)
+        ? [!!plan.terrain, !!plan.glide, airspace, plan.glide ? plan.regionId : null, plan.snapshotId,
+          plan.catalog?.glide, plan.catalog?.airspace, plan.bounds, plan.files] : null]);
       if (!references.has(key)) references.set(key, this.backend.referencesReady(plan, references, signal));
       complete = await read(references.get(key)!);
     }

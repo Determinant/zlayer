@@ -1,6 +1,7 @@
 import { formatDate } from '../core/format/time';
 import { downloadBytes, type Download, type DownloadPlan } from '../offline/downloads';
 import { formatBytes } from '../offline/storage';
+import { hasAirspace } from '../offline/region-selection';
 import { presentDownload, type RegionOperation } from './download-presentation';
 import type { RegionDownloadEntry } from './region-downloads';
 
@@ -63,6 +64,7 @@ export function RegionDownloadRow({ region, details, pending, error, busy, canUp
     {message && <p className="settings-error" role="alert">{message}</p>}
     {job && !job.glide && <p>Prepared landing areas are not included. Update to latest to include available glide data.</p>}
     {job && !job.terrain && <p>Terrain is not included in this download. Update to latest to include available terrain.</p>}
+    {job && !hasAirspace(job) && plan.airspace && <p>Update to latest to add Class B/C/D and special use airspace to Profile.</p>}
   </article>;
 }
 

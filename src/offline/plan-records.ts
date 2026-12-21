@@ -8,7 +8,9 @@ export function isDownloadPlan(value: unknown): value is DownloadPlan {
   if (!value || typeof value !== 'object') return false;
   const plan = value as DownloadPlan;
   if (plan.supplementTargets !== undefined && (!Array.isArray(plan.supplementTargets) || !plan.supplementTargets.every(isSupplementTarget))) return false;
-  return (plan.glide === undefined || typeof plan.glide === 'boolean') && (plan.terrain === undefined || typeof plan.terrain === 'boolean') && typeof plan.id === 'string' && typeof plan.title === 'string' && typeof plan.regionId === 'string' &&
+  return (plan.airspace === undefined || typeof plan.airspace === 'boolean') &&
+    (plan.glide === undefined || typeof plan.glide === 'boolean') && (plan.terrain === undefined || typeof plan.terrain === 'boolean') &&
+    typeof plan.id === 'string' && typeof plan.title === 'string' && typeof plan.regionId === 'string' &&
     (plan.bounds === undefined || (Array.isArray(plan.bounds) && plan.bounds.length > 0 && plan.bounds.every(isStrictBounds))) &&
     (plan.catalog === undefined || (isCatalogResponse(plan.catalog) && plan.catalog.revision === plan.revision)) &&
     (plan.snapshotId === undefined || /^[a-f0-9]{64}$/.test(plan.snapshotId)) &&
@@ -17,7 +19,8 @@ export function isDownloadPlan(value: unknown): value is DownloadPlan {
       plan.previous.id === plan.id && plan.previous.regionId === plan.regionId && plan.previous.revision === plan.revision)) &&
     typeof plan.revision === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(plan.revision) &&
     Array.isArray(plan.references) && plan.references.every(isReferenceResource) &&
-    Array.isArray(plan.files) && plan.files.every(file => file && typeof file.url === 'string' && (
+    Array.isArray(plan.files) && plan.files.every(file => file && typeof file.url === 'string' &&
+      (!('product' in file) || (file.kind === 'chart' && file.product === 'airspace' && plan.airspace !== false)) && (
       file.kind === 'faa-pdf'
         ? /^https:\/\/aeronav\.faa\.gov\/d-tpp\/\d{4}\/[-\w]+\.pdf\?v=[^#]+$/i.test(file.url) &&
           file.byteLength === undefined && file.sha256 === undefined

@@ -19,9 +19,11 @@ import { elapsedTime } from '../../core/format/time';
 import { useMagneticModel } from '../../core/geo/use-magnetic-model';
 import { fetchMagneticModel } from '../../workspace/catalog/catalog';
 import type { ProfileFocus } from './profile-inspection';
+import type { SavedBundle } from '../../offline/bundle-repository';
 
 type RouteBarProps = Omit<RouteEditorProps, 'navlogOpen' | 'navlogId' | 'onToggleNavlog' | 'tools'> & {
   conflict?: DraftConflict | undefined;
+  bundles?: readonly SavedBundle[];
   pending: boolean;
   onRecommendationPreview?: (preview: RouteMapPreview | undefined) => void;
   onFlightProfile?: ((profile: FlightProfile | undefined) => void) | undefined;
@@ -31,7 +33,7 @@ type RouteBarProps = Omit<RouteEditorProps, 'navlogOpen' | 'navlogId' | 'onToggl
   notams?: LayerStore<NotamsApi | undefined> | undefined;
 };
 
-export function RouteBar({ pending, conflict, onRecommendationPreview, terrain, weather, notams,
+export function RouteBar({ pending, conflict, onRecommendationPreview, terrain, weather, notams, bundles,
   onProfileFocus, onFlightProfile, ...editor }: RouteBarProps) {
   const { plan, status, catalog, airportStations, update, onFit } = editor;
   const [navlogOpen, setNavlogOpen] = useState(false);
@@ -70,7 +72,7 @@ export function RouteBar({ pending, conflict, onRecommendationPreview, terrain, 
           </div>
         </>}
       />
-      <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
+      <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog} bundles={bundles}
         plan={plan} status={status} pending={pending} onEditDraft={update} terrain={terrain} notams={notams} flight={flight} model={navlogOpen ? model : null} onProfileFocus={onProfileFocus} />
     </section>
   );

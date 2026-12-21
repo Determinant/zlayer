@@ -60,6 +60,21 @@ test('chart download hashes bytes once; explicit saves and fresh readers reuse t
   assert.equal(hashedBytes, body.length, 'restarting the worker must not rehash saved files');
 });
 
+test('a bounded archive with a valid receipt but damaged bytes is replaced before use', async t => {
+  const { cache } = cacheFixture(t, CHART_CACHE);
+  const bytes = new Uint8Array([1, 2, 3]);
+  const key = await archiveRequest('airspace', bytes);
+  await cache.put(key, new Response(new Uint8Array([1, 2, 4]), { headers: {
+    [VERIFIED_SHA256_HEADER]: await sha256(bytes), 'content-length': '3',
+  } }));
+  let reads = 0;
+  const archives = new WholeFileChartCache(async () => { reads++; return new Response(bytes); }, 6, url => url === key.url);
+  const result = await archives.load(cache, key);
+  assert.equal(reads, 1);
+  assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()), bytes);
+  assert.deepEqual(new Uint8Array(await (await cache.match(key))!.arrayBuffer()), bytes);
+});
+
 test('a network response cannot use a forged verification header to bypass the chart hash', async () => {
   const key = await archiveRequest('untrusted-receipt', new Uint8Array([1, 2, 3]));
   const cache = { match: async () => undefined, put: async () => assert.fail('corrupt bytes must not be saved'), delete: async () => false };

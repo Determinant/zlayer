@@ -64,6 +64,7 @@ airspace, retaining original labels, including excluded boundaries.
 
 Routes owns the complete consumer pipeline:
 
+- `offline.ts` selects regional packages and finds a saved publication that covers the route.
 - `airspace-source.ts` authenticates and loads the published files through core
   readers and storage, then prepares compact route crossings.
 - `airspace-client.ts` and `airspace.worker.ts` run that preparation in a
@@ -103,8 +104,8 @@ are authenticated before decoding. Limits are 4 MiB compressed, 16 MiB decoded
 and 128 volumes per package, with at most 10,000 records per source. Whole
 polygons are grouped by 10-degree bounding-box center cells, then divided to meet
 size limits without clipping or simplifying geometry. Package bounds include
-volumes extending beyond the assigned cell. Only packages intersecting individual
-route-segment bounds are fetched, one at a time; only route candidates survive
+volumes extending beyond the assigned cell. Profile reads only packages intersecting
+individual route segments, one at a time. It retains only route candidates after
 decoding. Bounds split at the dateline and do not bridge route gaps or enclose the
 empty interior of a turning route.
 
@@ -127,7 +128,7 @@ these as public-use datasets published every eight weeks. Source updates,
 publisher preparation and successful FAA checks are separate timestamps in the
 source disclosure. None is relabeled as a NASR effective or expiration date.
 
-Loading starts only with an active, expanded profile and the option enabled.
+Profile queries start only with an active, expanded profile and the option enabled.
 Changing route geometry or hiding the profile cancels obsolete demand, and late
 results cannot publish. One route-filtered result is retained in the mounted
 NavLog for up to one hour. Reopening, reconnecting and explicit Retry recover
@@ -137,14 +138,24 @@ Clock rollback invalidates reuse. Panning, zooming, altitude changes and
 terrain-width changes reuse the prepared crossings. Route replacement hides the
 old result immediately.
 
-The manifest uses core's network-first JSON reader with validated offline
-fallback. Immutable files use Routes' bounded plugin file cache, retaining up to
-64 files and 128 MiB for 56 days since use. Previously opened route packages therefore
-work offline after a page restart; a cold start without saved files reports
-unavailability. Regional download completeness does not include airspace yet.
-Optional storage failure does not prevent a verified online response. The FAA
-check time stays unchanged when reading cached data; reading a file does not
-claim the publisher checked FAA again.
+**Regional downloads** pin the full manifest and save only packages whose bounds
+intersect the region's envelopes. The shared archive cache verifies each file's
+size and SHA-256. The final check also verifies membership against the pinned
+manifest. Older downloads keep their scope until **Update to latest**.
+
+Profile prefers the most recently checked saved manifest covering the route.
+Several regions can supply files for one route if every required package matches
+that manifest. **Airspace source & limits** identifies a saved source and retains
+its original check and update times. On a cold read the service worker checks
+the saved package's hash and attempts to replace damaged bytes from the same
+URL. Profile validates and decodes the same gzip format for saved and online
+reads. A saved-file repair retries an open failed Profile even when its route
+and manifest are unchanged.
+
+Without a complete saved match, Profile checks the online manifest first and can
+fall back to its validated cached copy. Routes keeps up to 64 on-demand files
+and 128 MiB for 56 days since use. These limits apply only to the browsing cache.
+An optional cache write failure still allows a verified online response.
 
 The UI reports **Airspace unavailable** with Retry if any required package fails; it
 never treats partial data as empty airspace. Unknown altitude references retain
@@ -226,6 +237,10 @@ segment-based acquisition bounds and compact worker results,
 holes/islands, class precedence, independent SUA overlaps, captured KOAK–KSJC–KSFO
 B/C and C/D overlaps, narrow crossings, re-entry, gaps, wrapping, independent
 centerline terrain coverage and continuous outlines with preserved gaps.
+`test/e2e/offline-restart.spec.ts` downloads a region, restarts offline, then
+creates a new route and checks both class and special use airspace in Profile.
+`test/e2e/region-downloads.spec.ts` checks adding airspace to an older download
+and retaining that selection if the publisher stops serving the manifest.
 `test/route-airspace-lifecycle.test.ts` checks freshness, slow refreshes,
 reconnect recovery, clock rollback and cancellation of obsolete demand. TFR cases
 also check geometry reuse through timing/freshness updates, closing/reopening,

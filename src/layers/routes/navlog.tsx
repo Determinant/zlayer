@@ -18,6 +18,7 @@ import type { MagneticModel } from '../../core/geo/magnetic-model';
 import { navLogRows } from './navlog-rows';
 import type { RouteFlightState } from './use-route-flight';
 import type { ProfileFocus } from './profile-inspection';
+import type { SavedBundle } from '../../offline/bundle-repository';
 import './navlog.css';
 
 function AltitudeButton({ point, row, onSelect }: { point: RouteWaypoint; row: AltitudeRow; onSelect(point: RouteWaypoint): void }) {
@@ -43,6 +44,7 @@ function AltitudeButton({ point, row, onSelect }: { point: RouteWaypoint; row: A
 }
 
 type NavLogProps = {
+  bundles?: readonly SavedBundle[] | undefined;
   id: string; open: boolean; onToggle: () => void; plan: RoutePlan; status: RouteLoadStatus; pending: boolean;
   flight: RouteFlightState;
   model: MagneticModel | null;
@@ -83,7 +85,7 @@ export const RouteNavLog = memo(function RouteNavLog(props: NavLogProps) {
 // Opening always renders the latest plan, callbacks and source revision.
 }, (previous, next) => !previous.open && !next.open);
 
-function NavLogContent({ open, plan, status, pending, onEditDraft, terrain, notams, flight, model, onProfileFocus, scroll }:
+function NavLogContent({ open, plan, status, pending, onEditDraft, terrain, notams, bundles, flight, model, onProfileFocus, scroll }:
   NavLogProps & { scroll: RefObject<HTMLDivElement | null> }) {
   const { profile, trip, departureTime } = flight;
   const log = useMemo(() => navLogRows(trip, model, departureTime), [trip, model, departureTime]);
@@ -97,7 +99,7 @@ function NavLogContent({ open, plan, status, pending, onEditDraft, terrain, nota
     } as CSSProperties };
   }, [log]);
   const plot = useMemo(() => tripProfile(profile, trip.landingIndex), [profile, trip.landingIndex]);
-  const profileView = useNavLogProfile(plot, open && rows.length > 0, terrain, notams);
+  const profileView = useNavLogProfile(plot, open && rows.length > 0, terrain, notams, bundles);
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
   const altitudes = useMemo(() => altitudeRows(profile, intent), [profile, intent]);
   const [selected, setSelected] = useState<{ row: AltitudeRow; key: string }>();

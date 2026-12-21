@@ -1,4 +1,9 @@
-import type { DownloadPlan } from './downloads';
+import type { DownloadPlan, OfflineFile } from './downloads';
+
+export const isAirspaceFile = (file: OfflineFile) => file.kind === 'chart' && file.product === 'airspace';
+
+// Older clients preserve files on verify but omit unknown top-level fields.
+export const hasAirspace = (plan: DownloadPlan) => plan.airspace ?? plan.files.some(isAirspaceFile);
 
 /** Selection is durable; transfer progress and file availability are not. The
  * legacy on-disk envelope is kept readable by older app versions. */
@@ -34,6 +39,7 @@ export function planMetadata(plan: DownloadPlan): DownloadPlan {
   return { id: plan.id, regionId: plan.regionId, title: plan.title, revision: plan.revision,
     files: plan.files, references: plan.references,
     ...(plan.supplementTargets ? { supplementTargets: plan.supplementTargets } : {}),
+    ...(hasAirspace(plan) ? { airspace: true } : {}),
     ...(plan.glide ? { glide: true } : {}),
     ...(plan.terrain ? { terrain: true } : {}),
     ...(plan.bounds ? { bounds: plan.bounds } : {}),

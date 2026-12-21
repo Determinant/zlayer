@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test, { type TestContext } from 'node:test';
 import { isCatalogResponse } from '@zlayer/contracts';
 import { fetchChartCatalog, fetchLatestDownloadCatalog } from '../src/workspace/catalog/catalog';
@@ -144,6 +145,25 @@ test('verified cached mixed-edition catalogs survive failed refreshes and retain
     'persisted charts cannot be relabeled past their effective interval');
   assert.equal(isCatalogResponse({ ...saved, charts: [{ ...saved.charts[0], revision: next }] }), false,
     'future imagery is not accepted for an older selected cycle');
+});
+
+test('only regional downloads pin the independent airspace publication and require fresh metadata', async t => {
+  const f = fixture(t);
+  t.mock.method(Date, 'now', () => Date.parse('2026-10-01T12:00:00Z'));
+  const url = `${root}/airspace/manifest.json`;
+  const manifest = JSON.parse(readFileSync(new URL('./fixtures/airspace/published/manifest.json', import.meta.url), 'utf8'));
+  f.broken.set(url, manifest);
+  await fetchChartCatalog(notice);
+  assert.ok(!f.requests.includes(url));
+  const latest = await fetchLatestDownloadCatalog();
+  assert.ok(isCatalogResponse(latest));
+  assert.deepEqual(latest.airspace, { ...manifest, root: `${root}/airspace` });
+  f.broken.set(url, 503);
+  await assert.rejects(fetchLatestDownloadCatalog(), /Published airspace/);
+  f.broken.set(url, { ...manifest, datasets: [] });
+  await assert.rejects(fetchLatestDownloadCatalog(), /Published airspace/);
+  f.broken.set(url, 404);
+  assert.equal((await fetchLatestDownloadCatalog()).airspace, undefined);
 });
 
 test('regional update discovery advances at 0901Z and preserves individual product dates', async t => {

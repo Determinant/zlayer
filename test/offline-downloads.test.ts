@@ -591,6 +591,19 @@ test('removal preserves overlapping regions, including selections made in anothe
   assert.equal(f.manager.snapshot().length, 0);
 });
 
+test('overlapping regions download an airspace package once and retain it through the last removal', async () => {
+  const f = fixture();
+  const shared = { ...files[0]!, product: 'airspace' as const, url: 'https://charts.test/airspace/shared.gz' };
+  const west = { ...plan, airspace: true, files: [files[0]!, shared] };
+  await f.manager.start(west);
+  await f.manager.start({ ...west, id: 'east', regionId: 'east', files: [files[1]!, shared] });
+  assert.equal(f.requests.filter(url => url === shared.url).length, 1);
+  await f.manager.remove('west');
+  assert.ok(f.cached.has(shared.url));
+  await f.manager.remove('east');
+  assert.equal(f.cached.size, 0);
+});
+
 test('failed removal releases the queue and can be retried without losing other regions', async () => {
   const f = fixture();
   await f.manager.start(plan);
@@ -798,14 +811,15 @@ test('a failed verification displays the staged plan without inheriting its prio
 });
 
 
-test('regional readiness does not borrow a terrain-only result for a selection requiring glide', async () => {
+test('regional readiness checks terrain, glide and airspace selections independently', async () => {
   const f = fixture();
   for (const file of files) f.cached.add(file.url);
   f.saved.set('terrain', { ...plan, id: 'terrain', terrain: true });
   f.saved.set('glide', { ...plan, id: 'glide', terrain: true, glide: true });
+  f.saved.set('airspace', { ...plan, id: 'airspace', terrain: true, airspace: true });
   let checks = 0;
-  f.backend.referencesReady = async selection => { checks++; return !selection.glide; };
+  f.backend.referencesReady = async selection => { checks++; return !selection.glide && !selection.airspace; };
   await f.manager.restore();
-  assert.equal(checks, 2);
-  assert.deepEqual(f.manager.snapshot().map(job => job.state), ['complete', 'paused']);
+  assert.equal(checks, 3);
+  assert.deepEqual(f.manager.snapshot().map(job => job.state), ['complete', 'paused', 'paused']);
 });

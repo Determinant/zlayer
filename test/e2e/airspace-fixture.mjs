@@ -45,7 +45,7 @@ export function createAirspaceFixture() {
     if (!path.startsWith('/chart-data/airspace/')) return false;
     queries++;
     if (gate) await gate;
-    if (failure) { response.writeHead(503).end('Airspace unavailable'); return true; }
+    if (failure) { response.writeHead(failure === 404 ? 404 : 503).end('Airspace unavailable'); return true; }
     if (path.endsWith('/manifest.json')) {
       response.setHeader('Content-Type', 'application/json'); response.end(JSON.stringify(manifest));
     } else {

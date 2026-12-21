@@ -3,14 +3,25 @@ import { readOfflineRecord, writeOfflineRecord, writeOfflineRecords } from '../c
 import { persistBundleSnapshot } from './bundle-snapshots';
 import { isDownloadPlan, REGION_PREFIX } from './plan-records';
 import { savedPlans } from './saved-plans';
-import { activatedPlan, stagedPlan, supersededRegionPlans } from './region-selection';
+import { activatedPlan, hasAirspace, regionKey, stagedPlan, supersededRegionPlans } from './region-selection';
 import { notifyOfflineInventory } from './inventory-events';
 
 // Callers hold the region download Web Lock through staging, transfer and activation.
 export async function stageRegion(plan: DownloadPlan): Promise<DownloadPlan> {
-  const next = await persistBundleSnapshot(plan);
   const stored = await readOfflineRecord(`${REGION_PREFIX}${plan.id}`);
-  const staged = stagedPlan(next, isDownloadPlan(stored) ? stored : undefined);
+  const prior = isDownloadPlan(stored) ? stored : undefined;
+  // Another window may have updated this region while discovery was running.
+  // A resumed plan must still own the staged record. New plans have an inline catalog.
+  if (!plan.catalog && plan.snapshotId && plan.snapshotId !== prior?.snapshotId) {
+    throw new Error('This download changed in another window. Check saved files and try again.');
+  }
+  if (!hasAirspace(plan)) {
+    const key = regionKey(plan);
+    const protectedRegion = (await savedPlans(true)).some(other => other.revision <= plan.revision &&
+      regionKey(other) === key && (hasAirspace(other) || (other.previous && hasAirspace(other.previous))));
+    if (protectedRegion) throw new Error('Airspace data is unavailable. The saved edition is kept.');
+  }
+  const staged = stagedPlan(await persistBundleSnapshot(plan), prior);
   await writeOfflineRecord(`${REGION_PREFIX}${plan.id}`, staged);
   return staged;
 }

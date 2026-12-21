@@ -9,10 +9,12 @@ import { chartEditionCoversCycle } from '../chart-editions.js';
 import { isPreferredRoutesResource } from '../preferred-routes.js';
 import { isGlideManifest } from '../glide.js';
 import { isTerrainManifest } from '../terrain.js';
+import { isAirspaceManifest } from '../airspace.js';
 
 export function isCatalogResponse(value: unknown): value is CatalogResponse {
   if (!isRecord(value)) return false;
   return value.schemaVersion === 1 &&
+    (value.airspace === undefined || (isRecord(value.airspace) && isNonEmptyString(value.airspace.root) && isAirspaceManifest(value.airspace))) &&
     (value.glide === undefined || (isRecord(value.glide) && isNonEmptyString(value.glide.root) && isGlideManifest(value.glide))) &&
     (value.terrain === undefined || (isRecord(value.terrain) && isNonEmptyString(value.terrain.root) && isTerrainManifest(value.terrain))) &&
     isNonEmptyString(value.generatedAt) &&

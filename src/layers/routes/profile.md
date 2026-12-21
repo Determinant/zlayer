@@ -530,9 +530,8 @@ the displayed terrain immediately and start a new request.
 The **Airspace B/C/D + SUA + TFR** option shows published FAA volumes along the route
 centerline, including MOAs and TFRs from the optional NOTAM plugin, behind terrain
 and the flight path. Tap a volume to inspect its floor, ceiling and published
-schedule. The [airspace guide](airspace.md)
-owns source coverage, altitude references, unavailable-data behavior and online
-loading limits. Tower hours and SUA activation are not evaluated. TFR timing follows
+schedule. The [airspace guide](airspace.md) covers regional downloads, browsing
+cache limits, altitude references and missing data. Tower hours and SUA activation are not evaluated. TFR timing follows
 the current clock and saved source schedules, not planned route ETAs.
 
 ## Verification and remaining scope
@@ -576,6 +575,6 @@ also owns compact row/control heights, single-row dialog actions, usable aircraf
 field widths and successful touch edits. Legend checks compare swatch, slider and
 value bounds, including separation from the zoomed distance label.
 
-Durable offline airspace packages, terrain clearance alerts, obstructions in the graph, performance tables,
+Terrain clearance alerts, obstructions in the graph, performance tables,
 procedure VNAV and adjustable map-corridor outlines remain
 future work. No MEA/MOCA display is planned as part of this increment.

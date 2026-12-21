@@ -42,6 +42,16 @@ labels downloads that do not include terrain, including selections from feeds wh
 terrain has not yet been published. Publishing the terrain product does not add bytes
 to a previously saved region automatically.
 
+New downloads include published [Class B/C/D and special use airspace](../../src/layers/routes/airspace.md#source-and-lifecycle)
+for NavLog Profile. A route inside the saved coverage can show those boundaries
+on its first offline use. Use **Update to latest** to add them to an older region.
+The region pins the airspace manifest independently of the FAA chart cycle.
+Overlapping regions share identical files. Older windows can read the existing
+chart archive records and preserve the airspace labels on the files. The current
+client checks for a superseded selection under the download lock before resuming
+and rejects an update that would drop saved airspace. TFRs use the NOTAM
+plugin's separate snapshot and refresh schedule.
+
 Regional saves include the optional national preferred/TEC, SID/STAR, approach and historical
 route references when published. Each export is shared once per identity in the same
 reference cache used by routing. **Update to latest** adds newly available references

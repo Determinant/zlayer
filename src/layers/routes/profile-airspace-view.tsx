@@ -49,7 +49,7 @@ export function ProfileTfrStatus({ available, state, loading, error, crossings, 
 export function ProfileAirspaceSource({ data, tfrs }: { data: AirspaceProfile | undefined; tfrs?: TfrDisplayState | undefined }) {
   return <details className="ui-disclosure ui-disclosure--compact profile-airspace-source">
     <summary>Airspace source &amp; limits</summary>
-    <p className="ui-note">FAA published airspace</p>
+    <p className="ui-note">{data?.saved ? 'FAA published airspace · Saved region' : 'FAA published airspace'}</p>
     <dl className="navlog-source-fields ui-meta">
       {data && <><div><dt>FAA checked</dt><dd>{formatTimestamp(data.checkedAt)}</dd></div>
       <div><dt>Prepared</dt><dd>{formatTimestamp(data.generatedAt)}</dd></div>

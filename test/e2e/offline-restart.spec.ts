@@ -12,6 +12,20 @@ async function offlineSettings(page: Page) {
   await page.getByRole('tab', { name: 'Offline', exact: true }).click();
 }
 
+async function checkOfflineProfile(page: Page) {
+  // First Profile demand and first route edit both happen after the offline restart.
+  const input = page.getByRole('textbox', { name: 'Add route waypoint' });
+  await input.fill('KSBA KSMO ');
+  await input.press('Enter');
+  await expect(page.locator('[data-route-entry]')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Route actions', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
+  await expect(page.locator('.profile-airspace-c path')).toBeVisible();
+  await expect(page.locator('.profile-airspace-sua path')).toBeVisible();
+  await page.getByText('Airspace source & limits', { exact: true }).click();
+  await expect(page.getByText('FAA published airspace · Saved region')).toBeVisible();
+}
+
 // A fresh page does not discard a worker's resident chart Blobs. Restart the
 // browser process with the same disk profile and disconnect the actual origin.
 // WebKit's offline emulation can also block service-worker responses themselves.
@@ -40,6 +54,16 @@ for (const scenario of ['desktop', 'touch', 'retained shell'] as const) test(`sa
     };
     try {
       await request.post('/__test/reset');
+      const volume = {
+        sector: '', remarks: '', schedule: '', exclusion: false, attributes: {}, bounds: [-119.7, 34, -119, 35],
+        rings: [[[-119.7, 34], [-119, 34], [-119, 35], [-119.7, 35], [-119.7, 34]]],
+        floor: { reference: 'MSL', value: 1000, label: '1,000 ft MSL' },
+        ceiling: { reference: 'MSL', value: 3000, label: '3,000 ft MSL' },
+      };
+      await request.post('/__test/airspace', { data: { volumes: {
+        Class_Airspace: [{ ...volume, id: 'Class_Airspace:1', name: 'Saved Charlie', kind: 'C', type: 'Class C' }],
+        Special_Use_Airspace: [{ ...volume, id: 'Special_Use_Airspace:1', name: 'Saved MOA', kind: 'SUA', type: 'MOA' }],
+      } } });
       let page = await start();
       await page.goto(baseURL!);
       await offlineSettings(page);
@@ -121,6 +145,8 @@ for (const scenario of ['desktop', 'touch', 'retained shell'] as const) test(`sa
         return { status: response.status, bytes: [...new Uint8Array(await response.arrayBuffer())] };
       }, { archive, bytes });
       expect(tail).toEqual({ status: 206, bytes: [0, 0, 0, 0] });
+      // The stacked notices obscure most of the phone's map in a page screenshot.
+      if (mobile) await page.getByRole('button', { name: 'Dismiss Offline', exact: true }).click();
       await expect.poll(async () => {
         const png = decode(await page.locator('.maplibregl-canvas').screenshot());
         let chartPixels = 0;
@@ -129,8 +155,9 @@ for (const scenario of ['desktop', 'touch', 'retained shell'] as const) test(`sa
         }
         return chartPixels / (png.width * png.height);
       }, { timeout: 30_000 }).toBeGreaterThan(.25);
-      expect(errors).toEqual([]);
       await page.screenshot({ path: testInfo.outputPath('saved-charts-offline.png') });
+      await checkOfflineProfile(page);
+      expect(errors).toEqual([]);
     } finally {
       await context?.close();
       await request.post('/__test/reset');

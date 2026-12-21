@@ -6,6 +6,7 @@ import type { AirspaceProfile } from './airspace-source';
 import type { AirspaceWorker } from './airspace.worker';
 import type { Remote } from 'comlink';
 import type { ProfileAirspace } from './profile-airspace';
+import type { SavedAirspace } from './offline';
 
 /** One request owns its worker, including fetch, decoding and synchronous intersection. */
 async function readProfile<T>(signal: AbortSignal, read: (remote: Remote<AirspaceWorker>) => Promise<T>): Promise<T> {
@@ -26,9 +27,9 @@ async function readProfile<T>(signal: AbortSignal, read: (remote: Remote<Airspac
   finally { signal.removeEventListener('abort', abort); reader.dispose(); }
 }
 
-export async function loadAirspaceProfile(paths: TerrainProfilePath[], signal: AbortSignal): Promise<AirspaceProfile> {
+export async function loadAirspaceProfile(paths: TerrainProfilePath[], signal: AbortSignal, saved?: SavedAirspace): Promise<AirspaceProfile> {
   const root = new URL(chartRoot(), globalThis.location.href).href;
-  const result = await readProfile(signal, remote => remote.prepare(paths, root));
+  const result = await readProfile(signal, remote => remote.prepare(paths, root, saved));
   // Reuse age belongs to the receiving view's clock, not worker execution time.
   return { ...result, loadedAt: Date.now() };
 }

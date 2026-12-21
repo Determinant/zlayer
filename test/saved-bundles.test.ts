@@ -284,6 +284,19 @@ test('a cross-cycle activation atomically replaces its region and leaves shared 
   assert.deepEqual(present, bytes, 'activation never deletes shared or in-use bytes');
 });
 
+test('a stale window cannot replace an upgraded region with an older selection or drop its airspace', async t => {
+  setup(t);
+  const original = plan(catalog());
+  const stale = await save(original);
+  const upgraded = await save({ ...plan(catalog(original.revision, '2026-09-17T00:00:00Z')), airspace: true });
+  await assert.rejects(stageRegion(stale), /changed in another window/);
+  await assert.rejects(stageRegion(original), /Airspace data is unavailable/);
+  await assert.rejects(stageRegion(plan(catalog('2026-10-01'))), /Airspace data is unavailable/);
+  assert.equal(records.get(`region:${original.id}`), upgraded);
+  assert.equal((await savedPlans()).length, 1);
+  await stageRegion(plan(catalog(), 'us-NV'));
+});
+
 test('same-cycle staging preserves its selected snapshot through failure and activates on retry', async t => {
   setup(t);
   const old = await save(plan(catalog()));
