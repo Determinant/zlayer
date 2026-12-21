@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import type { MagneticReferenceResolver } from '@zlayer/domain';
+import type { NavigationData } from '@zlayer/contracts';
+import { featureIdentifiers, isVorReference, parseRadialDefinition, type RouteDraft, type MagneticReferenceResolver } from '@zlayer/domain';
 import { magneticField } from '../../core/geo/magnetic-model';
 import { fetchMagneticModel } from '../../workspace/catalog/catalog';
 import { useRouteResource } from './use-resource';
@@ -17,4 +18,16 @@ export function useReferenceBearing(revision: string | undefined, active: boolea
       return field && field.horizontal >= 6000 ? { declination: field.declination, model: model.model, epoch: model.epoch, time } : undefined;
     }) satisfies MagneticReferenceResolver;
   }, [model, time]);
+}
+
+/** Main plan, Stash and Advise resolve newly entered magnetic positions alike. */
+export function useRouteBearing(revision: string | undefined, data: NavigationData, entries?: RouteDraft['entries']) {
+  const vorIdentifiers = useMemo(() => new Set(data.navaids?.features.filter(isVorReference).flatMap(featureIdentifiers)), [data.navaids]);
+  const needsMagnetic = useMemo(() => entries?.some(entry => {
+    const definition = parseRadialDefinition(entry.text);
+    if (!definition || definition.bearing === 'true' || definition.bearing === 'radial') return false;
+    if (definition.bearing === 'magnetic' || entry.radialPosition?.reference.bearing === 'magnetic') return true;
+    return Object.keys(data).length > 0 && !vorIdentifiers.has(definition.station);
+  }) ?? false, [entries, data, vorIdentifiers]);
+  return useReferenceBearing(revision, needsMagnetic);
 }

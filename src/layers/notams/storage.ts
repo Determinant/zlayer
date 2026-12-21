@@ -1,4 +1,5 @@
-import { isNotamAirportSnapshot, isNotamSnapshot, isTfrSnapshot, notamQueryKey, type NotamAirportSnapshot, type NotamSnapshot, type TfrSnapshot } from '@zlayer/contracts';
+import { decodeTfrSnapshot, encodeTfrSnapshot, isNotamAirportSnapshot, isNotamSnapshot, isTfrSnapshot, notamQueryKey,
+  type NotamAirportSnapshot, type NotamSnapshot, type TfrSnapshot } from '@zlayer/contracts';
 import { createPluginStorage } from '../../core/storage/plugin-storage';
 
 export const MAX_QUERY_SNAPSHOTS = 24;
@@ -16,8 +17,8 @@ export const querySnapshots = pluginStorage.record<NotamSnapshot[]>('query-snaps
 });
 export const tfrSnapshot = pluginStorage.record<TfrSnapshot | null>('tfr-snapshot', {
   version: 1, fallback: null,
-  decode: value => value === null || isTfrSnapshot(value) ? value : undefined,
-  encode: value => value,
+  decode: value => value === null ? null : isTfrSnapshot(value) ? decodeTfrSnapshot(value) : undefined,
+  encode: value => value && encodeTfrSnapshot(value),
 });
 
 export const notamSnapshotTimeValid = (snapshot: NotamSnapshot, now: number) =>

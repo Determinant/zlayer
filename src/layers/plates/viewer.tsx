@@ -96,7 +96,7 @@ export default function ProcedureViewer({ selection, onShowOnMap, Notice }: Proc
     };
   }, []);
   const { document: source } = selection;
-  const { viewer, cacheState, downloadProgress, selectedPageIndex } = useProcedureDocument(source, savedPage, setPageIndex, error => {
+  const { viewer, cacheState, downloadProgress, selectedPageIndex, retry } = useProcedureDocument(source, savedPage, setPageIndex, error => {
     mapPreparation.current?.abort(error);
     setPreparingMap(false);
   });
@@ -235,6 +235,7 @@ export default function ProcedureViewer({ selection, onShowOnMap, Notice }: Proc
       {viewer.error ? <div className="procedure-error" role="alert">
         <strong>Unable to render this plate</strong>
         <span>{viewer.error}</span>
+        <button type="button" className="ui-button" onClick={retry}>Retry plate</button>
       </div> : <>
         <canvas ref={attachCanvas} aria-label={`PDF page ${pageIndex + 1}`} aria-hidden={!ready}
           style={painted ? { width: painted.width * zoom / painted.zoom, height: painted.height * zoom / painted.zoom } : undefined} />

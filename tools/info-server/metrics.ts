@@ -1,4 +1,6 @@
 import { monitorEventLoopDelay, performance } from 'node:perf_hooks';
+import type { ServerResponse } from 'node:http';
+import type { routeFor } from './weather-resources';
 
 type InfoOperation = 'notams.round' | 'notams.bulk' | 'notams.delta' | 'notams.parse' | 'notams.merge' |
   'notams.persist' | 'notams.index' | 'forecast.clouds' | 'forecast.icing' | 'forecast.winds';
@@ -42,11 +44,34 @@ export class DurationStats {
   }
 }
 
+class DeliveryStats extends DurationStats {
+  private incomplete = 0;
+  private serverErrors = 0;
+  private hits = 0;
+  private misses = 0;
+  track() {
+    const finish = this.start();
+    return (response: Pick<ServerResponse, 'writableFinished' | 'statusCode'>, hit?: boolean) => {
+      if (!response.writableFinished) this.incomplete++;
+      else if (response.statusCode >= 500) this.serverErrors++;
+      if (hit === true) this.hits++;
+      if (hit === false) this.misses++;
+      finish(!response.writableFinished || response.statusCode >= 500);
+    };
+  }
+  override get status() {
+    return { ...super.status, incomplete: this.incomplete, serverErrors: this.serverErrors, hits: this.hits, misses: this.misses };
+  }
+}
+
 export class InfoMetrics {
   private readonly started = performance.now();
   private readonly delay = monitorEventLoopDelay({ resolution: 20 });
   private readonly operations = new Map<InfoOperation, DurationStats>();
-  private readonly requests = new Map<DeliveryKind, DurationStats>();
+  private readonly requests = new Map<DeliveryKind, DeliveryStats>();
+  readonly weather: Record<ReturnType<typeof routeFor>['type'], DeliveryStats> = {
+    query: new DeliveryStats(), catalog: new DeliveryStats(), artifact: new DeliveryStats(),
+  };
   constructor() { this.delay.enable(); }
   private operation(name: InfoOperation) {
     let stats = this.operations.get(name);
@@ -65,8 +90,8 @@ export class InfoMetrics {
   }
   request(kind: DeliveryKind) {
     let stats = this.requests.get(kind);
-    if (!stats) { stats = new DurationStats(); this.requests.set(kind, stats); }
-    return stats.start();
+    if (!stats) { stats = new DeliveryStats(); this.requests.set(kind, stats); }
+    return stats.track();
   }
   get status() {
     const memory = process.memoryUsage();
@@ -76,6 +101,7 @@ export class InfoMetrics {
       eventLoop: { samples: this.delay.count, p95Ms: this.delay.count ? this.delay.percentile(95) / 1e6 : null,
         p99Ms: this.delay.count ? this.delay.percentile(99) / 1e6 : null, maxMs: this.delay.count ? this.delay.max / 1e6 : null },
       requests: Object.fromEntries([...this.requests].map(([name, stats]) => [name, stats.status])),
+      weather: Object.fromEntries(Object.entries(this.weather).map(([name, stats]) => [name, stats.status])),
       operations: Object.fromEntries([...this.operations].map(([name, stats]) => [name, stats.status])) };
   }
   close() { this.delay.disable(); }

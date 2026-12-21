@@ -1,5 +1,5 @@
 import { TFR_DETAIL_REFRESH_MS, type NotamRecord, type NotamSourceIssue } from '@zlayer/contracts';
-import { test, expect, type Locator } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1089,6 +1089,17 @@ async function containedText(region: Locator) {
 
 test.describe('NOTAM reading layout', () => {
   test.use({ hasTouch: true });
+  async function openAirportNotice(page: Page, record: NotamRecord) {
+    await page.route('**/api/notams/airports?**', route => {
+      const snapshot = notamSnapshot([record]);
+      snapshot.feed.environment = 'production';
+      snapshot.feed.checkedAt = snapshot.feed.watermark = Date.now();
+      return route.fulfill({ json: snapshot });
+    });
+    await page.getByRole('tab', { name: 'NOTAM', exact: true }).click();
+    return page.getByRole('tabpanel', { name: 'NOTAM', exact: true }).getByRole('region', { name: 'Airport NOTAMs', exact: true });
+  }
+
   for (const width of [320, 1280]) test(`expanded publisher formats retain units, scopes and conditions at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 900 });
     const names = ['explicit-units', 'newline-minima', 'conditional-rvr', 'short-climb-stage', 'escaped-airport'];
@@ -1187,14 +1198,7 @@ test.describe('NOTAM reading layout', () => {
   for (const width of [320, 393, 1440]) test(`approach content keeps its typography and conditions in both hosts at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 1440 ? 900 : 852 });
     const record = approachAmendmentNotice();
-    await page.route('**/api/notams/airports?**', route => {
-      const snapshot = notamSnapshot([record]);
-      snapshot.feed.environment = 'production';
-      snapshot.feed.checkedAt = snapshot.feed.watermark = Date.now();
-      return route.fulfill({ json: snapshot });
-    });
-    await page.getByRole('tab', { name: 'NOTAM', exact: true }).click();
-    const airport = page.getByRole('tabpanel', { name: 'NOTAM', exact: true }).getByRole('region', { name: 'Airport NOTAMs', exact: true });
+    const airport = await openAirportNotice(page, record);
     await expect(airport.locator('.notam-minima')).toHaveCount(3);
     const minimumTypography = (root: Locator) => root.locator('.notam-minimum-row').first().evaluate(row =>
       ['dt', 'dd', 'dl', 'dl > div'].map(selector => {
@@ -1266,14 +1270,7 @@ test.describe('NOTAM reading layout', () => {
   for (const width of [393, 320, 1440]) test(`departure minimums keep runway alternatives readable at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 852 });
     const record = departureNotice();
-    await page.route('**/api/notams/airports?**', route => {
-      const snapshot = notamSnapshot([record]);
-      snapshot.feed.environment = 'production';
-      snapshot.feed.checkedAt = snapshot.feed.watermark = Date.now();
-      return route.fulfill({ json: snapshot });
-    });
-    await page.getByRole('tab', { name: 'NOTAM', exact: true }).click();
-    const airport = page.getByRole('tabpanel', { name: 'NOTAM', exact: true }).getByRole('region', { name: 'Airport NOTAMs', exact: true });
+    const airport = await openAirportNotice(page, record);
     await expect(airport.getByText('1 of 1 retained notices')).toBeVisible();
     await airport.getByRole('button', { name: 'Filters', exact: true }).click();
     const search = airport.getByRole('searchbox', { name: 'Search' });
@@ -1409,7 +1406,7 @@ test.describe('NOTAM reading layout', () => {
       await summary.press('Enter');
       await expect(airport.locator('.notam-raw[open] pre').first()).toHaveText(raw);
       const target = (await summary.boundingBox())!;
-      expect(target.height).toBeGreaterThanOrEqual(44 - .001);
+      expect(target.height).toBeCloseTo(32);
       expect(await summary.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
       for (const theme of ['dark', 'light']) {
         await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -1527,9 +1524,12 @@ for (const width of [393, 1280]) test(`TFR source review includes retained, unkn
   const unmappable = { ...retained, id: '6/9003', detailCheckedAt: now, title: 'Unmappable source notice',
     text: 'Complete retained raw text for the notice without a drawable boundary.', areas: [{ ...retained.areas[0]!, geometry: null }] };
   const noAreas = { ...unmappable, id: '6/9004', title: 'Notice without published areas', areas: [] };
+  const noGraphic = { ...unmappable, id: '6/9005', title: 'Event-dependent notice', noGraphic: true };
+  const fromText = { ...noGraphic, id: '6/9006', title: 'Text polygon',
+    areas: [{ ...noGraphic.areas[0]!, textGeometry: retained.areas[0]!.geometry }] };
   const identity = { modifiedAt: now - 1000, title: 'Updated fixture detail', type: 'HAZARDS', facility: 'TST', state: 'CA', reason: 'detail-unavailable' };
   await page.route('**/api/notams/tfrs', route => route.fulfill({ json: { schemaVersion: 1, source: 'FAA-TFR', checkedAt: now,
-    notices: [retained, unknown, unmappable, noAreas], error: 'incomplete-details', issues: [
+    notices: [retained, unknown, unmappable, noAreas, noGraphic, fromText], error: 'incomplete-details', issues: [
       { ...identity, id: retained.id, retainedCheckedAt: startsAt }, { ...identity, id: '6/9002', retainedCheckedAt: null },
       { ...tfrConflict.index, modifiedAt: now, reason: 'detail-invalid', retainedCheckedAt: null,
         validityConflict: { ...tfrConflict.conflict, checkedAt: now } },
@@ -1539,7 +1539,15 @@ for (const width of [393, 1280]) test(`TFR source review includes retained, unkn
   const footer = page.locator('.notam-tfr-status');
   await expect(footer).not.toContainText('Red:');
   await expect(footer).toContainText('6 need source review');
+  const unmapped = footer.getByText('1 unmapped · No FAA graphic', { exact: true });
+  await expect(unmapped).toBeVisible();
   await footer.screenshot({ animations: 'disabled', path: testInfo.outputPath('tfr-footer.png') });
+  await unmapped.click();
+  const event = footer.locator('section').filter({ hasText: noGraphic.title });
+  await expect(event.getByRole('link')).toHaveAttribute('href', /detail_6_9005$/);
+  await event.getByText('Show raw', { exact: true }).click();
+  await expect(event.locator('pre')).toHaveText(noGraphic.text);
+  await unmapped.click();
   await footer.getByText('6 need source review', { exact: true }).click();
   await expect(footer).toContainText('No retained detail');
   await expect(footer).toContainText('Retained detail');
@@ -1576,7 +1584,8 @@ for (const width of [393, 1280]) test(`TFR source review includes retained, unkn
   await expect(details).toContainText('Red: active or unknown schedule · Yellow: upcoming. Colors follow the saved schedule.');
   await expect(details).toContainText('FAA detail refresh failed. Showing retained detail.');
   await expect(details).toContainText('Check source schedule');
-  await expect(details.getByText('Active', { exact: true })).toHaveCount(0);
+  await expect(details.locator('section').filter({ hasText: fromText.id })).toContainText('Boundary and altitude from NOTAM text');
+  await expect(details.locator('section').filter({ hasNotText: fromText.id }).getByText('Active', { exact: true })).toHaveCount(0);
   await page.screenshot({ animations: 'disabled', path: testInfo.outputPath('tfr-unresolved-details.png') });
 });
 

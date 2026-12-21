@@ -34,6 +34,15 @@ test('fresh qualified TFR conflicts warn without hiding coverage gaps or acquisi
   delete value.tfrs.sourceConflictOnly;
   assert.equal(assessInfoHealth(value, NOTAM_NOW).ready, false, 'legacy status cannot claim qualified conflict evidence');
 });
+test('an unconfirmed national withdrawal blocks readiness even with a recent retained TFR index', () => {
+  const value = healthy();
+  for (const error of ['index-empty-unconfirmed', 'refresh-failed']) {
+    const health = assessInfoHealth({ ...value, tfrs: { ...value.tfrs, error } }, NOTAM_NOW);
+    assert.equal(health.ready, false);
+    assert.equal(health.sources.tfrs?.coverage, 'unknown');
+    assert.deepEqual(health.problems, [{ product: 'tfrs', reason: error, severity: 'error' }]);
+  }
+});
 test('health distinguishes expected coverage gaps from source freshness and availability', () => {
   const value = healthy();
   value.radar.unavailable = ['TBWI', 'TFLL', 'TPIT', 'TSDF', 'TTPA', 'TTUL'];
@@ -214,6 +223,13 @@ test('bounded duration metrics retain failures, active work and approximate perc
     assert.throws(() => metrics.measureSync('notams.merge', () => { throw new Error('fixture'); }), /fixture/);
     assert.equal(metrics.status.operations['forecast.clouds']!.failed, 1);
     assert.equal(metrics.status.operations['notams.merge']!.active, 0);
+    metrics.request('weather')({ writableFinished: false, statusCode: 200 });
+    metrics.request('weather')({ writableFinished: true, statusCode: 503 });
+    const requests = metrics.status.requests.weather!;
+    assert.equal(requests.failed, 2);
+    assert.equal(requests.incomplete, 1);
+    assert.equal(requests.serverErrors, 1);
+    assert.equal(requests.misses, 0, 'a request without a cache lookup is not a miss');
     assert.ok(metrics.status.memory.peakRssBytes >= metrics.status.memory.rssBytes * 0.9);
   } finally { metrics.close(); }
 });

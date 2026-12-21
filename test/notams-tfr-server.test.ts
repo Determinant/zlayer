@@ -12,6 +12,63 @@ import conflict from './fixtures/tfr-validity-conflict.json' with { type: 'json'
 const START = Date.parse('2026-10-05T21:00Z');
 const index = corpus.cases.slice(0, 2).map(c => c.index);
 
+test('a single empty national index cannot withdraw every TFR or advance freshness', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tfr-empty-'));
+  let now = START, indexes = 0, details = 0, members: unknown = index;
+  const options = { directory, signal: new AbortController().signal, now: () => now,
+    wait: async (ms: number) => { now += ms; }, fetch: async (input: string | URL | Request) => {
+      if (String(input).endsWith('getTfrList')) { indexes++; return Response.json(members); }
+      details++;
+      return new Response(corpus.cases.find(c => String(input).includes(c.index.notam_id.replace('/', '_')))!.xml);
+    } };
+  let service = createTfrService(options);
+  t.after(async () => { await service.close(); await rm(directory, { recursive: true, force: true }); });
+  async function poll(value: unknown) {
+    members = value; now = service.status.nextAttemptAt; await service.refresh();
+    return service.read()!;
+  }
+  await service.restore(); await service.refresh();
+  const original = service.read()!;
+  const pending = await poll([]);
+  assert.deepEqual(pending, { ...original, error: 'index-empty-unconfirmed' });
+  assert.equal(service.status.error, pending.error);
+  assert.ok(service.status.nextAttemptAt >= now + TFR_REFRESH_MS);
+  await service.refresh(); assert.equal(indexes, 2);
+  await service.close(); service = createTfrService(options); await service.restore();
+  assert.deepEqual(service.read()!.notices, original.notices);
+  assert.equal(service.read()!.checkedAt, original.checkedAt);
+  assert.ok(service.status.error);
+  const reduced = await poll(index.slice(0, 1));
+  assert.equal(reduced.error, undefined);
+  assert.equal(reduced.notices.length, 1, 'a nonempty index still withdraws missing members immediately');
+  assert.equal((await poll([])).error, 'index-empty-unconfirmed');
+  assert.equal((await poll({})).error, 'refresh-failed');
+  assert.equal((await poll([])).error, 'index-empty-unconfirmed', 'invalid responses interrupt confirmation');
+  const confirmed = await poll([]);
+  assert.deepEqual(confirmed.notices, []); assert.deepEqual(confirmed.issues, []);
+  assert.equal(confirmed.error, undefined);
+  assert.ok(confirmed.checkedAt > reduced.checkedAt);
+  await service.close(); service = createTfrService(options); await service.restore();
+  assert.deepEqual(service.read(), confirmed);
+  const before = details;
+  await poll(index);
+  assert.equal(details - before, index.length, 'withdrawn XML cannot be restored from the progress file');
+});
+
+test('an unresolved-only index also needs confirmation before national withdrawal', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tfr-empty-issues-'));
+  let now = START, empty = false;
+  const service = createTfrService({ directory, signal: new AbortController().signal, now: () => now,
+    wait: async ms => { now += ms; }, fetch: async input => String(input).endsWith('getTfrList')
+      ? Response.json(empty ? [] : index) : new Response(null, { status: 502 }) });
+  t.after(async () => { await service.close(); await rm(directory, { recursive: true, force: true }); });
+  await service.restore(); await service.refresh();
+  const prior = service.read()!;
+  assert.equal(prior.notices.length, 0); assert.equal(prior.issues!.length, 2);
+  empty = true; now = service.status.nextAttemptAt; await service.refresh();
+  assert.deepEqual(service.read(), { ...prior, error: 'index-empty-unconfirmed' });
+});
+
 test('source validity conflicts survive restart, keep their acquisition clock and recover without bypassing admission', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'tfr-validity-'));
   let now = Date.parse('2026-12-15T12:00Z'), calls = 0, revision = '202612141949', mode: 'conflict' | 'corrected' | 'unavailable' = 'conflict';
@@ -153,7 +210,10 @@ test('an interrupted TFR withdrawal cannot erase the published revision guard', 
   try {
     await service.restore(); await service.refresh();
     const original = service.read()!, file = join(directory, 'tfrs', 'snapshot.json'), saved = await readFile(file);
-    await rm(file); await mkdir(file); withdraw = true; now += TFR_REFRESH_MS; await service.refresh();
+    withdraw = true; now += TFR_REFRESH_MS; await service.refresh();
+    assert.equal(service.read()!.error, 'index-empty-unconfirmed');
+    await rm(file); await mkdir(file); now += TFR_REFRESH_MS; await service.refresh();
+    assert.equal(service.read()!.error, 'refresh-failed', 'confirmed withdrawal still requires a durable publication');
     assert.equal(service.read()!.checkedAt, original.checkedAt);
     await rm(file, { recursive: true }); await writeFile(file, saved);
     withdraw = false; revision = '202610051900'; now += TFR_REFRESH_MS; await service.refresh();

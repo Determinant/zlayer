@@ -10,9 +10,12 @@ export { PROFILE_MAX_FT, PROFILE_MIN_FT } from './route-profile-bounds.js';
 export { planningTas } from './route-profile-atmosphere.js';
 
 export type ClimbMode = 'cruise' | 'vy' | 'vx';
-export type VerticalPerformance = { iasKt: number; rateFpm: number; fuelGph?: number };
-export type AircraftPerformance = {
-  id: string; name: string; cruiseTasKt: number; cruiseFuelGph?: number;
+// The field name carries the speed reference, including in older saved profiles.
+type PhaseAirspeed = { iasKt: number; tasKt?: never } | { tasKt: number; iasKt?: never };
+export type VerticalPerformance = PhaseAirspeed & { rateFpm: number; fuelGph?: number };
+export type CruiseSpeedInput = { cruiseTasKt: number; cruiseIasKt?: never } | { cruiseIasKt: number; cruiseTasKt?: never };
+export type AircraftPerformance = CruiseSpeedInput & {
+  id: string; name: string; cruiseFuelGph?: number;
   climb: { cruise: VerticalPerformance; vy?: VerticalPerformance; vx?: VerticalPerformance };
   descent: VerticalPerformance;
 };
@@ -44,8 +47,10 @@ const between = (value: unknown, low: number, high: number): value is number =>
   typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high;
 const text = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 2048;
 const optionalFuel = (value: unknown): boolean => value === undefined || between(value, 0, MAX_FUEL_FLOW_GPH);
+const validSpeed = (ias: unknown, tas: unknown, max: number) =>
+  ias === undefined ? between(tas, 20, max) : tas === undefined && between(ias, 20, max);
 export function isVerticalPerformance(value: unknown): value is VerticalPerformance {
-  return isRecord(value) && between(value.iasKt, 20, 400) && between(value.rateFpm, 50, 6000) && optionalFuel(value.fuelGph);
+  return isRecord(value) && validSpeed(value.iasKt, value.tasKt, 400) && between(value.rateFpm, 50, 6000) && optionalFuel(value.fuelGph);
 }
 export function isClimbOverride(value: unknown): value is ClimbOverride {
   return isRecord(value) && (value.mode === 'custom' ? isVerticalPerformance(value.performance)
@@ -53,7 +58,7 @@ export function isClimbOverride(value: unknown): value is ClimbOverride {
 }
 export function isAircraftPerformance(value: unknown): value is AircraftPerformance {
   return isRecord(value) && text(value.id) && text(value.name) && value.name.trim().length > 0 && value.name.length <= 80 &&
-    between(value.cruiseTasKt, 20, 500) && optionalFuel(value.cruiseFuelGph) && isVerticalPerformance(value.descent) && isRecord(value.climb) &&
+    validSpeed(value.cruiseIasKt, value.cruiseTasKt, 500) && optionalFuel(value.cruiseFuelGph) && isVerticalPerformance(value.descent) && isRecord(value.climb) &&
     isVerticalPerformance(value.climb.cruise) && (value.climb.vy === undefined || isVerticalPerformance(value.climb.vy)) &&
     (value.climb.vx === undefined || isVerticalPerformance(value.climb.vx));
 }
@@ -98,11 +103,12 @@ export function migrateRouteProfileClimb(draft: RouteDraft, plan: RoutePlan): Ro
   const migrated = { ...profile, legs: [...legs.values()] };
   return isRouteProfileIntent(migrated) ? { ...draft, profile: migrated } : draft;
 }
-export type ProfilePosition = { distanceNm: number; altitudeFt: number };
-/** Interpolate in the same integrated ISA-height coordinates used by the solver. */
-export function interpolateProfileAltitude(fromFt: number, toFt: number, fraction: number): number {
+/** A constant-TAS vertical segment is linear in feet up to this sample. */
+export type ProfilePosition = { distanceNm: number; altitudeFt: number; linear?: true };
+export function interpolateProfileAltitude(fromFt: number, toFt: number, fraction: number, linear = false): number {
   if (fraction <= 0 || fromFt === toFt) return fromFt;
   if (fraction >= 1) return toFt;
+  if (linear) return fromFt + (toFt - fromFt) * fraction;
   return altitudeFromPerformance(performanceHeight(fromFt) + (performanceHeight(toFt) - performanceHeight(fromFt)) * fraction);
 }
 /** First path sample at or beyond this distance. */
@@ -117,7 +123,7 @@ export function profileAltitudeAt(path: readonly ProfilePosition[], distance: nu
   const end = path[low]!;
   if (end.distanceNm === distance) return end.altitudeFt;
   const start = path[low - 1]!;
-  return interpolateProfileAltitude(start.altitudeFt, end.altitudeFt, (distance - start.distanceNm) / (end.distanceNm - start.distanceNm));
+  return interpolateProfileAltitude(start.altitudeFt, end.altitudeFt, (distance - start.distanceNm) / (end.distanceNm - start.distanceNm), end.linear);
 }
 export type ProfileLeg = ProfileGeometryLeg & {
   targetFt: number; savedTarget?: true; minimumAltitudeFt?: number; maximumAltitudeFt?: number; path: ProfilePosition[]; issue?: string;

@@ -116,7 +116,7 @@ export function ProfileChart({ profile, terrain, airspace = [], cruiseFt, onPoin
         setInspectedNm(position.distanceNm);
         setSelectedAirspace(profileAirspaceAt(sections.slices, position.distanceNm, position.altitudeFt));
       }}
-      aria-label="Route altitude profile. Hover or tap to inspect terrain clearance and its map position. Distance in nautical miles; altitude in feet MSL. Drag to pan; scroll or pinch to zoom. Arrow keys pan, plus and minus zoom, Home fits the route. Enter inspects the center; Escape clears inspection.">
+      aria-label="Route altitude profile. Hover or tap to inspect terrain clearance and its map position. Distance in nautical miles and altitude in feet MSL. Swipe up or down to scroll NavLog. Drag sideways to pan. Use the mouse wheel or pinch to zoom. Arrow keys pan, plus and minus zoom, Home fits the route. Enter inspects the center. Escape clears inspection.">
       <defs>
         <pattern id={`${id}-unknown`} patternUnits="userSpaceOnUse" width="6" height="6"><path d="M0 6 6 0" className="profile-unknown-line" /></pattern>
         <clipPath id={`${id}-plot`}><rect x={left} y={top} width={right - left} height={bottom - top} /></clipPath>
@@ -217,16 +217,16 @@ export function ProfileChart({ profile, terrain, airspace = [], cruiseFt, onPoin
     <ProfileAirspaceDetails ids={selectedAirspace} crossings={airspace} onClose={() => setSelectedAirspace([])} />
     {sections.unresolved > 0 && <div className="profile-airspace-warning ui-note" role="status" aria-label="Airspace coverage">
       <strong>Incomplete airspace display</strong>
-      <p>{sections.unresolved} airspace {sections.unresolved === 1 ? 'area cannot' : 'areas cannot'} be fully drawn. Altitude limits or terrain are unavailable.</p>
+      <p>{sections.unresolved} airspace {sections.unresolved === 1 ? 'area cannot' : 'areas cannot'} be fully drawn. Altitude limits are missing or inconsistent, or terrain is unavailable.</p>
     </div>}
     <div className="profile-view-controls" aria-label="Profile view controls">
       <label>Zoom <input type="range" min="0" max="100" step="1" aria-label="Profile horizontal zoom"
         aria-valuetext={`${navigation.level.toFixed(1)} times zoom`} value={Math.log2(navigation.level) * 20}
         onChange={event => navigation.zoom(2 ** (Number(event.target.value) / 20) / navigation.level)} /></label>
-      <button type="button" className="ui-button ui-button--quiet ui-button--slim" aria-label="Zoom profile out" disabled={navigation.level <= 1.001} onClick={() => navigation.zoom(.5)}>−</button>
-      <button type="button" className="ui-button ui-button--quiet ui-button--slim" aria-label="Zoom profile in" disabled={navigation.level >= 31.99} onClick={() => navigation.zoom(2)}>+</button>
-      <button type="button" className="ui-button ui-button--quiet ui-button--slim" aria-label="Fit entire route profile" disabled={navigation.level <= 1.001} onClick={navigation.fit}>Fit</button>
-      <span title="Drag to pan; scroll or pinch to zoom">{navigation.level.toFixed(1)}×</span>
+      <button type="button" className="ui-button ui-button--quiet ui-button--compact" aria-label="Zoom profile out" disabled={navigation.level <= 1.001} onClick={() => navigation.zoom(.5)}>−</button>
+      <button type="button" className="ui-button ui-button--quiet ui-button--compact" aria-label="Zoom profile in" disabled={navigation.level >= 31.99} onClick={() => navigation.zoom(2)}>+</button>
+      <button type="button" className="ui-button ui-button--quiet ui-button--compact" aria-label="Fit entire route profile" disabled={navigation.level <= 1.001} onClick={navigation.fit}>Fit</button>
+      <span title="Drag sideways to pan. Use the mouse wheel or pinch to zoom.">{navigation.level.toFixed(1)}×</span>
     </div>
   </div>;
 }

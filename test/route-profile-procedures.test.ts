@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isTerminalProceduresData, type FeatureCollectionResponse, type TerminalProceduresData } from '@zlayer/contracts';
 import { calculateFlightProfile, calculateWindFlight, codedTerminalSelection, createRouteResolver, DEFAULT_ROUTE_PROFILE, distanceNm, profileLegConsumption, profilePointKey, terminalPaths,
-  routeDraftFromText, type AircraftPerformance, type RouteApproach, type RoutePlan } from '@zlayer/domain';
-import { navLogRows } from '../src/layers/routes/navlog-rows';
+  routeDraftFromText, routeTrip, stillAirLegs, type AircraftPerformance, type RouteApproach, type RoutePlan } from '@zlayer/domain';
+import { navLogRows } from './helpers/navlog';
 import maneuvers from '../packages/domain/test/fixtures/approach-maneuvers.json';
 import coded from './fixtures/coded-terminal-procedures.json';
 
@@ -90,6 +90,12 @@ test('trip totals stop before a trailing missed approach and keep an onward rout
   assert.equal(destination?.waypoint.ident, 'RW28R');
   assert.ok(destination!.totalNm < rows.at(-1)!.totalNm);
   assert.ok(destination!.totalConsumption.minutes! > 0);
+  const profile = calculateFlightProfile(plan);
+  const legs = stillAirLegs(profile, intent).map((leg, index) => ({
+    ...leg, windCoverage: profile.legs[index]!.to.approachPhase === 'missed' ? 0 : .75,
+  }));
+  assert.ok(legs.some(leg => leg.windCoverage === 0 && leg.minutes));
+  assert.ok(Math.abs(routeTrip(plan, profile, legs).windCoverage! - .75) < 1e-9);
   const onward = navLogRows(route('transition:ARCHI'), null);
   assert.equal(onward.destination, onward.rows.at(-1));
 });

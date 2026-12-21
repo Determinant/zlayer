@@ -18,6 +18,7 @@ import ewr from './fixtures/notams-ewr-designator-2026-10-22.json';
 import ind from './fixtures/notams-ind-list-spacing-2026-12-15.json';
 import fim from './fixtures/notams-fim-association-2026-10-22.json';
 import fra from './fixtures/notams-fra-association-2026-10-28.json';
+import hrv from './fixtures/notams-hrv-limits-2026-12-16.json';
 import { aixm, departureNotice, notice } from './fixtures/notams';
 import { fdcHeaderCases, localGrammarNotice } from './fixtures/notams-local-grammar';
 import { permutations, batchPartitions } from './helpers/permutations';
@@ -431,7 +432,7 @@ for (const captured of [ewr, ind]) test(`captured ${captured.issues[0]!.location
 });
 
 test('year, schedule and complementary-scope proofs compose across three observations and lifecycle transitions', () => {
-  for (const issue of [...schedules.issues, ...scopes.issues.slice(1), ...fim.issues, ...fra.issues]) {
+  for (const issue of [...schedules.issues, ...scopes.issues.slice(1), ...fim.issues, ...fra.issues, ...hrv.issues]) {
     const [a, b] = issue.variants.map(record) as [NotamRecord, NotamRecord];
     const missing = changed(b, { year: '' });
     assertSequence([a, b, missing], 'active');

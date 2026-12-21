@@ -86,20 +86,21 @@ function TerrainHelp({ coverage }: { coverage: TerrainCoverage }) {
       {coverage === 'route' ? <>
         <p>1,000 ft contours; zoom in for 500 ft detail. Dashed edges mark 4 NM on each side of the route. Full color inside, fading out by 8 NM.</p>
         <p>^ marks sampled highs, rounded up to 100 ft. Elevation mode leaves terrain below the first contour unshaded.</p>
-        <p>Contours and shading follow the same interpolated ground surface. Clearance colors compare your selected altitude with the top of each contour band.</p>
+        <p>Clearance compares the NavLog altitude at the nearest route point with the top of each contour band. Without an aircraft or during previews it uses the cruise target. Unsolved sections have no clearance colors or values.</p>
       </> : <>
         <p>Colors cover the visible map without a route. Zoom in for finer terrain detail.</p>
-        <p>Clearance uses sampled terrain elevations. Contours and peak labels are available in Route mode.</p>
+        <p>Clearance compares your selected MSL altitude with sampled terrain elevations. Contours and peak labels are available in Route mode.</p>
       </>}
-      <p>Clearance compares your selected MSL altitude with terrain. Areas with 2,000 ft+ clearance are unshaded.</p>
+      <p>Areas with 2,000 ft+ clearance are unshaded.</p>
     </div>}
   </div>;
 }
 
-export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeChange, coverage, onCoverageChange, routeCruise = false }: {
+export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeChange, coverage, onCoverageChange, routeCruise = false,
+  profiled = false, profileGaps = false }: {
   enabled: boolean; onToggle: () => void;
   status: TerrainStatus; altitude: number | null; onAltitudeChange: (altitude: number | null) => void;
-  routeCruise?: boolean;
+  routeCruise?: boolean; profiled?: boolean; profileGaps?: boolean;
 } & CoverageProps) {
   const sliderId = useId();
   const altitudeRecord = pluginStorage.ui('terrain-last-altitude', altitude ?? DEFAULT_TERRAIN_ALTITUDE,
@@ -150,14 +151,14 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     <div className="terrain-legend-heading"><strong className="ui-toolbox-title">Terrain</strong>
       <span>{comparison ? 'Difference in ft' : 'ft MSL'}</span>
-      <button className="ui-switch" type="button" role="switch" aria-label="Show terrain" aria-checked={enabled}
+      <button className="ui-switch ui-switch--compact" type="button" role="switch" aria-label="Show terrain" aria-checked={enabled}
         onClick={onToggle}><span className="switch" aria-hidden="true"><i /></span></button>
     </div>
     <TerrainCoverageControl coverage={coverage} onCoverageChange={onCoverageChange} />
     {enabled && status.state === 'zoom' && <div className="terrain-zoom-hint" role="status">
       <span aria-hidden="true">＋</span><span>Zoom in to see terrain contours</span>
     </div>}
-    <TabList id={sliderId} size="slim" label="Terrain coloring" tabs={COLOR_TABS} value={colorMode}
+    <TabList id={sliderId} size="compact" label="Terrain coloring" tabs={COLOR_TABS} value={colorMode}
       onChange={mode => selectMode(mode === 'clearance')} />
     <div className="terrain-legend-panel" {...tabPanelProps(sliderId, 'elevation', colorMode)} tabIndex={0}>
       <span className="terrain-scale" aria-hidden="true" style={{ background: `linear-gradient(to right, ${
@@ -198,13 +199,14 @@ export function TerrainLegend({ enabled, onToggle, status, altitude, onAltitudeC
       <div className="terrain-altitude-limits"><span>{minimumAltitude.toLocaleString('en-US')} ft</span><span>{maximumAltitude.toLocaleString('en-US')} ft</span></div>
       <div className="terrain-clearance-key" aria-label="Clearance colors"
         title={coverage === 'viewport' ? 'Colors compare the selected altitude with sampled terrain elevations.'
+          : profiled ? 'Colors compare NavLog altitude with the top of each terrain band.'
           : 'Colors compare the selected altitude with the top of each terrain band.'}>
         {[[CLEARANCE_COLORS.above, '≤ 0'], [CLEARANCE_COLORS.close, '0–500'], [CLEARANCE_COLORS.near, '500–1k'],
           [CLEARANCE_COLORS.below, '1–2k']].map(([color, label]) =>
           <span key={label}><i style={{ background: color }} /><span>{label}</span></span>)}
         <span className="terrain-clearance-unshaded"><i /><span>2k+</span></span>
       </div>
-      <small>{routeCruise ? 'Cruise target' : 'Selected altitude'} − terrain · 2k+ unshaded</small>
+      <small>{profiled ? 'NavLog' : routeCruise ? 'Cruise target' : 'Selected altitude'} − terrain · {profileGaps ? '2k+ and gaps' : '2k+'} unshaded</small>
     </div>
     {enabled && coverage === 'route' && status.state !== 'idle' && status.state !== 'zoom' &&
       <div className="terrain-corridor-key">

@@ -2,7 +2,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
 
-const paths = ['/api/weather/healthz', '/api/notams/airports?faaId=SJC&icaoId=KSJC', '/api/notams/regions?artccId=ZOA'];
+const paths = ['/info-server/healthz', '/info-server/api/notams/airports?faaId=SJC&icaoId=KSJC', '/info-server/api/notams/regions?artccId=ZOA'];
 /** Bounded local-read sampling: never requests uncached reports or FAA work. */
 export async function profileInfoServer(origin: string, options: { seconds: number; concurrency: number }) {
   const url = new URL(origin);

@@ -2,7 +2,7 @@ import { routingCatalog, type CatalogReadSource } from '../../workspace/read-con
 import { useEffect, useMemo, useState } from 'react';
 
 import type { FeatureCollectionResponse, MetarFeatureCollection, NavigationLayerId, SearchResult } from '@zlayer/contracts';
-import { mergeMetarsIntoAirports, createNavigationSearch } from '@zlayer/domain';
+import { mergeMetarsIntoAirports, createNavigationSearch, normalizeRouteCoordinate, parseRouteCoordinate } from '@zlayer/domain';
 
 import { fetchNavigationResult, regionalNavigationLayers, type NavigationIssue, type NavigationResult } from './api';
 import { useOnline } from '../../core/use-online';
@@ -10,6 +10,8 @@ import { useInventoryVersion } from '../../offline/use-inventory-version';
 import { withStationAirports } from './airport-stations';
 
 const SEARCH_DEBOUNCE_MS = 120;
+
+export type NavigationMatch = SearchResult | { layer: 'coordinate'; feature: SearchResult['feature'] };
 
 type SearchState = {
   catalog: CatalogReadSource;
@@ -22,8 +24,13 @@ export function useNavigationSearch(
   query: string,
   metars: MetarFeatureCollection | undefined,
   stations?: FeatureCollectionResponse,
-): { results: SearchResult[]; loading: boolean; unavailable: NavigationLayerId[]; issues: NavigationIssue[] } {
-  const normalizedQuery = query.trim().toUpperCase();
+): { results: NavigationMatch[]; loading: boolean; unavailable: NavigationLayerId[]; issues: NavigationIssue[] } {
+  const text = query.trim().toUpperCase();
+  const coordinate = useMemo(() => {
+    const token = normalizeRouteCoordinate(text);
+    return token ? parseRouteCoordinate(token) : undefined;
+  }, [text]);
+  const normalizedQuery = coordinate ? '' : text;
   const [state, setState] = useState<SearchState>();
   const online = useOnline();
   const inventoryVersion = useInventoryVersion();
@@ -79,6 +86,9 @@ export function useNavigationSearch(
     let index = 0;
     return matches.map(result => result.layer === 'airports' ? { ...result, feature: enriched[index++]! } : result);
   }, [matches, metars]);
+  if (coordinate && catalog) return {
+    results: [{ layer: 'coordinate', feature: coordinate }], loading: false, unavailable: [], issues: [],
+  };
   return {
     results,
     loading: Boolean(catalog && normalizedQuery.length >= 2 && (!current || current.layers.some(layer => layer.pending))),

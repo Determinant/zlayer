@@ -1,19 +1,24 @@
-import type { AircraftPerformance, ProfileLeg, RouteProfileIntent } from './route-profile.js';
+import type { AircraftPerformance, CruiseSpeedInput, ProfileLeg, RouteProfileIntent } from './route-profile.js';
 import { planningTas } from './route-profile-atmosphere.js';
 
 export type ProfileConsumption = { minutes: number | null; gallons: number | null };
+
+export function cruiseTas(aircraft: CruiseSpeedInput, altitudeFt: number): number {
+  return aircraft.cruiseTasKt ?? planningTas(aircraft.cruiseIasKt, altitudeFt);
+}
 
 /** One phase rule for the altitude solver and both wind/still-air consumption. */
 export function profilePhasePerformance(leg: ProfileLeg, aircraft: AircraftPerformance, change: number, altitudeFt: number) {
   const vertical = change > 1e-7 ? leg.climb.mode === 'custom' ? leg.climb.performance : aircraft.climb[leg.climb.mode]
     : change < -1e-7 ? aircraft.descent : undefined;
   if (change > 1e-7 && !vertical) return undefined;
-  return { tas: vertical ? planningTas(vertical.iasKt, altitudeFt) : aircraft.cruiseTasKt,
+  return { tas: vertical ? vertical.tasKt ?? planningTas(vertical.iasKt, altitudeFt) : cruiseTas(aircraft, altitudeFt),
+    constantTas: vertical ? vertical.tasKt !== undefined : aircraft.cruiseTasKt !== undefined,
     fuel: vertical?.fuelGph ?? aircraft.cruiseFuelGph, rate: vertical?.rateFpm ?? 0 };
 }
 
 /** Still-air time/fuel fallback for the shared altitude solution. Vertical phases
- * retain selected ft/min; level portions use entered cruise TAS. */
+ * retain selected ft/min. Level portions use cruise TAS at the solved altitude. */
 export function profileLegConsumption(leg: ProfileLeg, intent: RouteProfileIntent): ProfileConsumption {
   const aircraft = intent.aircraft;
   if (!aircraft || !leg.path.length) return { minutes: null, gallons: null };

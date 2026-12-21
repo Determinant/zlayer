@@ -31,7 +31,7 @@ export type WeatherSelection = {
   preferences: WeatherAwcPreferences;
   now: number;
   selectedTime: number | null;
-  /** Typed ETDs survive catalog changes and return to Now when they elapse. */
+  /** NavLog ETDs survive catalog changes and return to Now when they elapse. */
   selectedTimeSource: 'timeline' | 'departure';
   selectedIds: string[];
   gridPoint?: { longitude: number; latitude: number } | undefined;

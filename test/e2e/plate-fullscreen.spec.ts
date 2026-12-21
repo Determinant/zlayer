@@ -30,7 +30,8 @@ async function expectFittedPage(page: Page) {
     const plate = canvas.getBoundingClientRect();
     const style = getComputedStyle(stage);
     const availableWidth = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    return canvas.width > 0 && plate.width > 0 && plate.height > 0 &&
+    const availableHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    return availableHeight > 0 && canvas.width > 0 && plate.width > 0 && plate.height > 0 &&
       Math.abs(plate.width - availableWidth) <= 1 &&
       Math.abs(plate.top - area.top - parseFloat(style.paddingTop)) <= 1 &&
       plate.left >= area.left && plate.right <= area.right + 1 &&

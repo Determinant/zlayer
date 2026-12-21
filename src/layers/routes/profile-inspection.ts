@@ -1,4 +1,5 @@
-import { distanceNm, profileAltitudeAt, type FlightProfile } from '@zlayer/domain';
+import { profileLegSegments } from '../../core/geo/route-altitude';
+import { profileAltitudeAt, type FlightProfile } from '@zlayer/domain';
 import type { PointGeometry } from '@zlayer/contracts';
 import type { TerrainProfile } from '../terrain/public';
 
@@ -45,18 +46,8 @@ function atDistance<T extends { startNm: number; endNm: number }>(items: readonl
 /** Index geometry once; pointer updates read the existing flight and terrain data.
  * Position follows the displayed Mercator polyline, including turns and holds. */
 export function createProfileInspector(profile: FlightProfile) {
-  const legs = profile.legs.filter(leg => leg.endNm > leg.startNm).map(leg => {
-    const lengths = leg.coordinates.slice(1).map((point, i) => distanceNm(leg.coordinates[i]!, point));
-    const length = lengths.reduce((sum, value) => sum + value, 0);
-    let travelled = 0;
-    const segments = lengths.map((distance, i) => {
-      const startNm = leg.startNm + travelled / length * (leg.endNm - leg.startNm);
-      travelled += distance;
-      return { startNm, endNm: leg.startNm + travelled / length * (leg.endNm - leg.startNm),
-        from: leg.coordinates[i]!, to: leg.coordinates[i + 1]! };
-    }).filter(segment => segment.endNm > segment.startNm);
-    return { ...leg, segments };
-  });
+  const legs = profile.legs.filter(leg => leg.endNm > leg.startNm)
+    .map(leg => ({ ...leg, segments: profileLegSegments(leg) }));
   return (nm: number, terrain?: TerrainProfile): ProfileInspection | undefined => {
     if (!Number.isFinite(nm)) return;
     const leg = atDistance(legs, nm), segment = leg && atDistance(leg.segments, nm);

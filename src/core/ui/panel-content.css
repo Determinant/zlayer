@@ -73,19 +73,3 @@
   line-height: var(--ui-line-height);
   overflow-wrap: anywhere;
 }
-
-.ui-disclosure > summary {
-  min-height: max(var(--ui-control-height-compact), var(--touch-target));
-  padding-block: 6px;
-  align-content: center;
-  color: var(--text-action);
-  font-size: var(--ui-text-compact);
-  line-height: var(--ui-line-height);
-  cursor: pointer;
-}
-.ui-disclosure > summary:where(:hover) { text-decoration: underline; }
-.ui-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 3px; }
-.ui-disclosure[open] > summary { margin-bottom: var(--ui-panel-gap); }
-/* Opt-in density matches slim buttons without fixing the height of wrapping text. */
-.ui-disclosure--slim > summary { min-height: var(--ui-control-height-compact); padding-block: 4px; }
-.ui-disclosure--slim[open] > summary { margin-bottom: var(--ui-space-related); }

@@ -78,6 +78,11 @@ test('rendered clearance text sits above the existing MSL label and mode switchi
     const formatted = expression(field).evaluate({ zoom: 9 }, feature);
     assert.equal(String(formatted), `${clearanceText(altitude, 4400)}\n^ ~4,400 ft`);
   }
+  syncTerrainAltitude(map, 7500, 500, 'route', true);
+  const local = expression(field);
+  assert.equal(String(local.evaluate({ zoom: 11 }, { ...feature, properties: { ...feature.properties, profileFt: 9500 } })),
+    '+5,100 ft\n^ ~4,400 ft');
+  assert.equal(String(local.evaluate({ zoom: 11 }, feature)), '^ ~4,400 ft', 'no subtraction in an unsolved gap');
   syncTerrainAltitude(map, null, 1000);
   assert.equal(expression(field).evaluate({ zoom: 9 }, feature), '^ ~4,400 ft');
 });

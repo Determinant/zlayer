@@ -93,7 +93,7 @@ affect the available viewport.
   share core's keyboard navigation and retain selection while stowed. One weather
   timeline above the content tabs combines recent radar observations and forecasts
   while preserving the selected time across all seven tabs.
-  The selector uses two fixed rows (four and three products) with core's explicit slim sizing; enabled-product
+  The selector uses two fixed rows (four and three products) with core's compact sizing. Enabled-product
   dots remain distinct from the selected tab. The bottom-anchored toolbox grows
   upward by 36px (656px preferred height), capped by available map height. Active
   wind barbs, radar and Progs remain over the selected shaded forecast when switching tabs.
@@ -102,8 +102,9 @@ affect the available viewport.
   When the map container is at most 300px tall, the bottom tab stack uses a second
   column 48px inward. AWC remains above Terrain, and the top/bottom stacks cannot
   cover each other's touch targets. Panel widths account for that inset.
-- The experimental AHRS toolbox also opens from the left edge. Stowing an active
-  session asks for confirmation and pauses display updates; calibration and
+- The experimental AHRS toolbox also opens from the left edge. The simulator
+  display stows immediately. Stowing a device session asks for confirmation and
+  pauses display updates. Calibration and
   estimation still receive every IMU sample. Stop ends the session. Full screen
   preserves calibration, selected leg and instrument state. See the
   [AHRS lifecycle](../../src/layers/ahrs/README.md#integration).
@@ -130,8 +131,9 @@ affect the available viewport.
   data still updates. Deliberate camera movement dismisses the menu, while automatic
   GPS movement cannot dismiss it. Keyboard arrows/Home/End select
   its actions. Plugins retain ownership of the commands and revoke them on unload.
-- Component styles consume the shared 44px touch minimum, including tablets with a
-  mouse or trackpad. Text-entry controls use 16px on touch devices. MapLibre CSS is
+- Map handles and sliders can opt into a 44px touch minimum, including on tablets
+  with a mouse or trackpad. Shared controls keep their chosen height on touch
+  devices. Text-entry controls use 16px on those devices. MapLibre CSS is
   imported in a lower-priority cascade layer; lazy loading cannot override app controls.
 - Map and PDF ResizeObservers preserve the mounted view through rotation and folding.
   PDF fitting fills the available width at 100% zoom, allows vertical scrolling,
@@ -141,16 +143,22 @@ affect the available viewport.
 
 Settings tabs appear in this order: **General**, **Offline**, **Plugins**,
 **Notifications**. General contains appearance, FAA data cycle, app updates, About,
-and the advanced local-data reset. Offline groups regional downloads with app
+and **Advanced**. Offline groups regional downloads with app
 storage controls. The selected tab persists across closing and reloading; switching
 tabs leaves downloads running. The tab rail scrolls on narrow screens and supports
 arrow-key navigation.
 
+**General → Advanced** places **Position source** above **Delete all local data**.
+The default is **Device GPS**. Choosing [X-Plane (localhost)](../development/local-development.md#x-plane-11-bridge)
+shows connection status and setup instructions. The header keeps **SIM** visible
+while the simulator is selected, including when the GPS panel is closed or the
+bridge is offline.
+
 Settings uses a single B612 hierarchy: a 24px dialog title, 18px bold section
 headings, 16px bold subsection/group titles, 15px body text and actions, and 14px
 supporting text and tabs. Text-entry fields retain the shared 16px minimum.
-Appearance and FAA data cycle use the same group-title treatment; Advanced is a
-section disclosure with a subordinate reset heading. Sentence case and natural
+Appearance and FAA data cycle use the same group-title treatment. Advanced is a
+section disclosure with subordinate source and reset headings. Sentence case and natural
 letter spacing apply throughout, apart from the small ZLayer brand eyebrow.
 
 General, Plugins and Notifications do not initialize regional downloads. Offline
@@ -163,10 +171,10 @@ and saved-file checks run, with local status messages and disabled mutations.
 Workspace status bubbles (offline, FAA cycle/feed issues, saved-download health,
 navigation availability, chart-cache failures, map errors and workspace connection
 failures) dismiss when their body is clicked or tapped. The body is a native button
-with keyboard activation and a muted, regular-weight 11px **Tap to dismiss** hint
-below the message. No close icon reserves a column: titles and messages use the
-full bubble width. Retry/reload buttons remain separate controls; using an action
-does not dismiss the notice.
+with keyboard activation. Titles use 15px bold text, messages use 14px prose
+and **Tap to dismiss** uses muted 12px text. Retry and reload are separate
+regular controls (15px text, 44px minimum height). Using an action does not
+mark the notice as dismissed.
 
 Dismiss buttons expose the notice title as their accessible name and the message
 as their description, including the available version and reload guidance for app
@@ -213,24 +221,18 @@ feature validation keep their own recovery UI.
 
 ## Startup status
 
-The splash lists requested startup work using registered plugin names, alongside
-Workspace discovery and Map rendering. Hidden/disabled layers, empty routes, and
-terrain/obstruction coverage that requests no data do not add placeholder rows.
-Terrain's `idle` and `zoom` states mean there is no requested work, not an unfinished
-download. Activation failures from any registered plugin remain visible.
+The splash shows Workspace, the requested map layers and Map. The progress
+bar counts finished steps once the workspace is known. Navigation, a saved
+route, an on-map approach, selected charts, terrain and obstructions appear
+only when needed. Empty routes and layers with no work at this scale add no
+rows. Plugin names come from their registrations. Activation failures remain
+visible, and **Limited data** or **Unavailable** lets startup finish.
 
-Data adapters report loading, rendering, ready, cached, limited or unavailable from
-the same state used by the feature UI. AWC includes enabled advisories, radar,
-Progs pressure charts/weather coverage, and the selected numeric timeline's
-preparation count. METAR/TAF includes visible map reports and
-the active airport report cards. Live weather work is labeled **In background** and
-does not block a usable workspace. The progress bar counts required startup steps;
-background rows remain informative and are not falsely counted as ready.
-Startup still waits for required data, the first settled map and responsive frames.
-The [finishing phase](../architecture/workspace-startup.md) is one-way: background
-updates cannot rewind completed startup steps or alternate the final heading.
-The existing slow-start recovery action remains available, and later refreshes never
-bring the splash back.
+Weather overlays and restored airport reports start when the workspace opens.
+Their progress and errors appear in the Weather toolbox or report cards. The
+[launch sequence](../architecture/workspace-startup.md) covers the first map
+render, responsive frames, early entry and offline recovery. Later refreshes
+cannot bring the splash back.
 
 ## Typography
 
@@ -249,7 +251,8 @@ bring the splash back.
 | Long airport and procedure names | Wrap without discarding identifying suffixes; search names use the full width below the identifier/category row |
 
 Core's `--ui-text-meta`, `--ui-text-compact`, `--ui-text-title` and `--ui-text-body`
-tokens own this compact scale. `ui-toolbox` in `src/core/ui/toolbox.css` provides
+tokens own this compact scale. `--ui-text-action` and `--ui-text-large` provide
+15px actions and 16px fields and group headings. `ui-toolbox` in `src/core/ui/toolbox.css` provides
 the shared 8px × 10px inset, panel surface, border and 1.5 reading rhythm;
 `ui-toolbox-title` and `ui-section-title` distinguish headings from metadata.
 Plugins retain widths, scrolling, report layouts, status colors and instrument
@@ -258,8 +261,8 @@ The feature identifier stays prominent at 24px; coordinate titles use 22px.
 Settings retains its larger dialog hierarchy above. NavLog and ruler captions
 follow the 11px metadata minimum. Fullscreen AHRS keeps 14px supporting prose
 and its specialized instrument scaling. Touch text-entry minimums still apply.
-On phone layouts, the left map toolboxes start below the NavLog handle's touch
-target so an expanded chart-status tab remains reachable.
+Map notices sit below the NavLog handle and zoom controls. On phones, the left
+map toolboxes also clear the handle so an expanded chart-status tab remains reachable.
 
 Use the shared font stacks and `--text-muted` for secondary labels, with explicit
 placeholder color and opacity. `src/core/ui/styles.css` owns the shared heading
@@ -299,6 +302,7 @@ Core's `src/core/ui/panel-content.css` owns the ordinary content hierarchy insid
 side panels, toolboxes and compact menus. Choose a role by what the element does;
 do not copy its font size, weight, line height or muted color into a plugin rule.
 Use the native heading, label, table or disclosure element for its semantics.
+Disclosure sizing and states live with the [shared controls](#shared-controls).
 
 | Shared class | Use |
 | --- | --- |
@@ -313,15 +317,14 @@ Use the native heading, label, table or disclosure element for its semantics.
 | `ui-item-copy` | Wrapping 13px bold identity and 11px supporting description, separated by 2px |
 | `ui-data-table` | 12px data, 11px column labels, aligned numbers and restrained row dividers |
 | `ui-badge` | Compact 11px status badge; the feature supplies meaningful status colors |
-| `ui-disclosure` | Consistent 12px summary, keyboard focus and 32px desktop / 44px touch minimum |
-| `ui-disclosure--slim` | Opt-in 32px summary on every device, 4px vertical padding and 4px separation from expanded content; used alongside slim NavLog controls |
+| `ui-disclosure` | Regular summary with a 44px minimum, bold 16px label, keyboard focus and 8px separation from expanded content |
+| `ui-disclosure--compact` | Compact summary with a 32px minimum, 12px label, 4px vertical padding and 4px separation from expanded content |
 
 Use 4px for related content, 8px between groups and 12px between sections, via the
 shared spacing tokens. Keep descriptions and identifying names able to wrap.
 Empty states use the same compact inset as other content instead of reserving a
-large blank card. Interactive list rows retain at least 44px touch targets, and
-text inputs retain their touch font minimum. Compact tabs use their separate
-explicit slim contract below.
+large blank card. Choose the [shared control size](#shared-controls) for each
+panel. Use regular targets for full-size interactive list rows.
 Runway numbers stay with their headings, while the Best Wind badge can wrap below
 that pair so ordinary phone layouts can show both wind components. The table's
 local scroller still handles longer content and enlarged text.
@@ -349,25 +352,25 @@ storage events synchronize open windows. Full local-data reset removes the choic
 Changing appearance updates CSS and browser chrome without recreating the map,
 reloading data, or disturbing open panels, route edits or camera state.
 
-`tools/theme/palette.ts` owns dark seeds and semantic roles; its sibling `color.ts`
-derives the light palette in OKLab, preserving hue and reducing chroma to fit sRGB.
-Surface depth reverses into pale cool tones; text and focus/accent tones become dark enough
-for light surfaces. Light panels are opaque to isolate text from chart content.
-Light elevation shadows keep their ink with reduced opacity; modal scrims and
-explicitly fixed colors retain their original values. Decorative dark gradients
-are omitted on light launch, Layers and plate-reader surfaces. The light route bar
-is flat with a divider; its editor retains only functional overflow-edge shadows,
-with matching opaque covers so the ends do not appear as decorative bands. Generated sRGB
-CSS avoids runtime color math and works in standalone shared-UI fixtures as well
-as lazy-loaded plugins. Native fields inherit the active color scheme.
+Both themes use opaque surfaces to separate controls from the chart. Use
+`--surface-toolbar` for toolbars and dialog headers, `--surface-panel` or
+`--surface-dialog` for reading areas, and `--surface-raised` for fields and data
+rows. In light mode the toolbar is gray and fields are nearly white. Dark mode
+steps from graphite to lighter slate. Use steel blue for selections and links,
+teal for primary actions and enabled switches. The route editor keeps matching
+opaque covers on its overflow shadows so only scrollable edges cast a shadow.
 
-Dark seeds preserve the previous colors exactly. Named roles such as
-`--surface-panel`, `--text-primary`, `--text-muted`, `--border-control` and
-`--focus-ring` are preferred for new UI. Role-prefixed hex suffixes retain distinct
-legacy shades without silently consolidating the dark appearance. Do not add an
-independent light palette or hard-coded UI shades to feature stylesheets. Edit the
-seed/role, run `npm run theme:generate`, and include the generated `tokens.css`;
-`npm run check:theme` fails on stale output and runs within `npm run check`.
+`tools/theme/palette.ts` owns both themes. Main surfaces and controls pair dark
+and light values where their visual hierarchy or text polarity changes.
+`tools/theme/color.ts` derives the other light tones in OKLab, reducing chroma
+to fit sRGB. Light shadows use less opacity. Modal scrims and fixed colors stay
+unchanged. Native fields inherit the active color scheme.
+
+Use named roles in feature CSS. Hex suffixes identify legacy shades. Run
+`npm run theme:generate` after editing the palette and include the generated
+`tokens.css` and light wordmark. `npm run check` checks both for stale output.
+The generated CSS also styles standalone fixtures, lazy plugins, the public
+About page and the info server status page.
 
 Source charts, PDFs/paper, map geometry/halos, weather/terrain scales and their
 legend fills, and AHRS instrument faces keep their established colors.
@@ -377,8 +380,9 @@ Supporting controls and report text adapt; flight-category text keeps its hue
 family. Navigation category glyph ink on light panels mixes its identity color
 with primary text. These are UI modes, not a recoloring of aviation source content.
 
-Palette tests enforce 4.5:1 for derived opaque light text/surface pairs and 7:1 for
-primary panel text in both modes. Browser checks cover switching, keyboard access,
+Palette tests enforce 4.5:1 for opaque light text/surface pairs and 7:1 for
+primary panel text in both modes. They also check buttons, switches, selected
+controls and focus rings. Browser checks cover switching, keyboard access,
 cross-window synchronization, reload, denied storage, and narrow settings layout.
 These checks do not establish contrast for every gradient, chart overlap or
 physical device. The earlier [color-system proposal](../product/color-system-plan.md)
@@ -409,24 +413,38 @@ Startup and AWC forecast preparation share its compact track and fill styling.
 <button className="ui-button ui-button--primary" type="submit" disabled={busy}>Save</button>
 ```
 
-Button modifiers are `ui-button--primary`, `ui-button--danger`, `ui-button--quiet`,
-`ui-button--compact`, `ui-button--slim` and `ui-button--icon`. Icon buttons still need an accessible
-name. `ui-input--compact` is for dense toolboxes. Ordinary controls are at least
-44px high; compact controls start at 32px. Both honor the shared 44px touch minimum
-in width and height, including short action labels such as Use. Explicit
-`ui-button--slim` retains a 32px minimum height, 44px minimum width and compact
-padding/type on every device, including touch screens. `TabList size="slim"`
-selects this same core option; its default remains compact with the shared touch
-minimum. Airport/navaid Info/Plates/NOTAM, NOTAM area selectors, Terrain coloring,
-AWC's Prev/Now/Next and both weather product rows use the slim option consistently.
-Tab labels are bold and retain the same minimum height across primary and
-secondary rows, with 4px horizontal padding. The visible **ARTCC/FIR** label omits
-spaces around its slash so the area row fits narrow cards. Enlarged text can increase
-the height; do not clip labels to enforce a fixed height.
-Fields use 16px text; compact fields use the shared 14px/16px touch font size.
-`ui-input--slim` keeps that readable entry text in a 32px minimum-height field on
-every device. NavLog's profile toolbar and altitude/aircraft editors pair it with
-slim buttons and a single action row, following the weather toolbox's density.
+Choose the size independently of emphasis and state. Regular is the default.
+For compact controls, add the modifier to the base class or pass `size="compact"`
+to `TabList`. Each size sets minimum height, padding and typography together in
+`core/ui/controls.css`. The heights use `--ui-control-height` and
+`--ui-control-height-compact` on both mouse and touch devices. Allow controls to
+grow when labels wrap or the user enlarges text.
+
+Both sizes use B612 with natural spacing and casing. Regular controls use 1.4
+line height. Compact controls use the panel line height of 1.5. Text has weight
+400 unless marked bold (700). Primary actions are bold in either size.
+Padding below is vertical / horizontal, in pixels.
+
+| Control | Regular · 44px | Compact · 32px |
+| --- | --- | --- |
+| Button | `ui-button` · 15px, 8 / 12 | `ui-button--compact` · 12px, 5 / 8 |
+| Input or select | `ui-input` · 16px, 9 / 10 | `ui-input--compact` · 14px (16px on touch), 3 / 6 |
+| Content tabs | `TabList` · bold 14px, 8 / 12 | `size="compact"` · bold 12px, 5 / 4 |
+| Disclosure summary | `ui-disclosure` · bold 16px, 6 / 0 | `ui-disclosure--compact` · 12px, 4 / 0 |
+| Standalone switch | `ui-switch` · 15px, 8 / 4 | `ui-switch--compact` · 12px, 4 / 4 |
+
+Settings uses regular controls. The AWC toolbox, NavLog toolbar and altitude
+and aircraft editors use compact controls. Text buttons keep at least 44px of
+width even for short labels like **Use**. Add `ui-button--icon` to center an icon
+in a square matching the chosen height, without padding. Give it an accessible
+name. Keep layout and content-specific widths in the feature. Preserve specialized
+layouts such as NavLog's two-line altitude cells and the terrain altitude readout.
+
+Airport/navaid Info/Plates/NOTAM, NOTAM area selectors, Terrain coloring and both
+AWC product rows use compact tabs. The visible **ARTCC/FIR** label omits spaces
+around its slash so the area row fits narrow cards.
+
+Compact inputs keep the touch font minimum to avoid zooming on focus.
 Native selects contain their internal painting so long values with expanded text
 spacing cannot widen an enclosing scroller in WebKit; their full option labels
 remain available in the native menu.
@@ -441,10 +459,10 @@ Pressed/selected buttons follow their ARIA state. Preserve text-entry minimums a
 existing specialized geometry, including AHRS's compact bezel and 44px fullscreen
 buttons; see its [toolbox contract](../../src/layers/ahrs/README.md#toolbox-and-full-screen).
 
-Use `--primary` for the main action, `--quiet` for a low-emphasis alternative, and
-`--danger` for deletion/removal instead of feature-specific button colors. Simple
-confirmations use `core/ui/confirmation-dialog.tsx`; pass `destructive` for its
-danger variant. It owns native modality, initial Cancel focus, cancellation and
+Use `ui-button--primary` for the main action, `ui-button--quiet` for a low-emphasis
+alternative and `ui-button--danger` for deletion or removal. Avoid feature-specific
+button colors. Simple confirmations use `core/ui/confirmation-dialog.tsx`. Pass
+`destructive` for its danger variant. It owns native modality, initial Cancel focus, cancellation and
 cleanup. Keep feature-specific decisions and actions in the caller. Local focus
 rules should target specialized controls, without overriding shared buttons/fields.
 Dialogs with custom actions or live status use `core/ui/use-modal-dialog.ts` for
@@ -454,7 +472,7 @@ readers and instruments continue to use `PanelSurface` for inline/modal transiti
 
 Route identification uses these same buttons for station selection and `ui-input`
 for the route-point selector. Navigation owns the bearing table layout; core owns
-its action focus, pressed/disabled states and touch minimum. Supporting text uses
+its action focus, pressed/disabled states and minimum dimensions. Supporting text uses
 `--text-muted`, and bearing/distance columns use tabular numerals.
 
 AHRS, Ownship, Terrain, Ruler actions, navigation fix settings, weather station
@@ -501,21 +519,20 @@ content do not start work. Identification temporarily leaves both tabs unselecte
 The optional `scrollable` variant keeps a single horizontal row with core
 scrollbar styling and overflow-edge cues. Selection/resize reveals the active tab
 by scrolling only the row, preserving the enclosing panel/page position. AWC uses
-the `rowSize` option for two rows of slim tabs with separate rounded backgrounds
+the `rowSize` option for two rows of compact tabs with separate rounded backgrounds
 and a 4px gap, matching the stacked NOTAM tabs. They remain one tab list with
 keyboard navigation across both rows. Its separate hourly weather scale scrolls horizontally
 without widening the toolbox or changing the shared 32px button height.
 
-The shared `.switch` indicator is also defined in core controls. Its native button
-owns `role="switch"` and `aria-checked`; local styles may adjust indicator dimensions
-and row layout. For a standalone switch beside compact text, use `.ui-switch` on
-the button with an accessible name and a decorative `.switch` child. GPS, AWC Weather
-and Terrain use it in their toolbox headings. Its 27×16px indicator sits inside a
-36×24px target that grows to at least 44×44px on touch devices, with shared keyboard
-focus and disabled styling. The feature still owns state and activation:
+The native button owns `role="switch"`, `aria-checked` and activation. Give it an
+accessible name and a decorative `.switch` child. Core sizes the indicator, handles
+keyboard focus and styles disabled switches. Settings uses a regular standalone
+switch with a 44×26px indicator. GPS, AWC Weather and Terrain use compact switches
+with 27×16px indicators in their toolbox headings. Labeled product rows use a
+compact button with the same small indicator.
 
 ```tsx
-<button className="ui-switch" type="button" role="switch" aria-label="Show terrain"
+<button className="ui-switch ui-switch--compact" type="button" role="switch" aria-label="Show terrain"
   aria-checked={enabled} onClick={onToggle}>
   <span className="switch" aria-hidden="true"><i /></span>
 </button>
@@ -539,9 +556,12 @@ and the ability to scroll a plate target fully into view. Its viewport matrix
 covers 320×568 and short landscape, both sides of the 370px route-label, 600px
 phone, 640px detail-panel and 880px shell breakpoints, the 400px stacked-editor
 height boundary, and wide desktop.
-It checks the single header row and cycle selector inside Settings, plus returning
-from About to Settings with Escape and restored focus. Recommendations, Settings
-and About are checked against simulated portrait and landscape safe areas.
+With mouse and touch input it checks the height, padding, font size, weight
+and line height of buttons, fields, tabs, switches and disclosure summaries in
+Settings, AWC and NavLog. It also verifies the switch indicators. It checks the single header row and cycle selector
+inside Settings, plus returning from About to Settings with Escape and restored
+focus. Recommendations, Settings and About are checked against simulated portrait
+and landscape safe areas.
 A controlled visual-viewport fixture changes keyboard geometry without
 resizing the layout viewport, verifies search results and Settings remain reachable,
 and checks that pinch zoom does not resize the application.

@@ -195,6 +195,25 @@ test('many missing columns bridge multiple hours without resampling their neighb
   assert.deepEqual(result, points.map(({ column }) => ({ eastKt: column + column % 3 + 1, northKt: -10 })));
 });
 
+test('repeated columns bridge a shared outage at individual ETAs and stop at a masked hour', async () => {
+  const manifest = gridFixture('winds').manifest, start = manifest.runTime;
+  manifest.frames = Array.from({ length: 9 }, (_, h) =>
+    ({ ...manifest.frames[0]!, validTime: start + h * 3600_000, pressureHpa: 850 }));
+  const points = Array.from({ length: 1024 }, (_, i) => ({
+    column: i % 2, altitudeFt: 6000, time: start + (3 + i % 13 / 4) * 3600_000,
+  }));
+  const hours = new Set<number>();
+  const values = await sampleRouteWindColumns(manifest, points, async frame => {
+    const hour = (frame.validTime - start) / 3600_000;
+    assert.ok(!hours.has(hour));
+    hours.add(hour);
+    const east = hour === 0 || hour === 8 ? hour : GRID_MISSING;
+    return Float32Array.of(6000, east, -10, 0, 6000, hour === 2 ? GRID_BELOW_GROUND : east, -10, 0);
+  }, new AbortController().signal);
+  assert.equal(hours.size, 9);
+  assert.deepEqual(values, points.map(({ column, time }) => column === 1 ? null : { eastKt: (time - start) / 3600_000, northKt: -10 }));
+});
+
 test('only tiles with a missing hour search outward, without duplicate loads or extrapolation', async () => {
   const manifest = gridFixture('winds').manifest;
   const points = [1, 1.5, 3, 0, 4].map((hour, i) => ({
@@ -242,4 +261,20 @@ test('height/terrain bounds stop temporal search, while missing records remain b
     loads++; controller.abort(); return Float32Array.of(NaN, NaN, NaN, 0);
   }, controller.signal), { name: 'AbortError' });
   assert.equal(loads, 1);
+});
+
+test('repeated compact cells reuse only identical heights in the same tile and valid hour', async () => {
+  const manifest = gridFixture('winds').manifest;
+  const points = [[0, 7000, 0], [0, 7000, 0.5], [1, 7000, 0], [0, 7000.1, 0], [0, 7000, 1]] as const;
+  const seen = new Set<string>();
+  const winds = await sampleRouteWindColumns(manifest, points.map(([tile, altitudeFt, hour]) =>
+    ({ tile, column: 0, altitudeFt, time: manifest.runTime + hour * 3600_000 })), async (frame, _, tile) => {
+    const hour = (frame.validTime - manifest.runTime) / 3600_000, high = frame.pressureHpa === 700;
+    const key = [tile, hour, frame.pressureHpa].join('/');
+    assert.ok(!seen.has(key));
+    seen.add(key);
+    return Float32Array.of(high ? 8000 : 6000, (high ? 20 : 0) + 10 * hour, tile, 0);
+  }, new AbortController().signal);
+  assert.deepEqual(winds.map(w => [Number(w!.eastKt.toFixed(4)), w!.northKt]), [[10, 0], [15, 0], [10, 1], [10.001, 0], [20, 0]]);
+  assert.equal(seen.size, 6);
 });

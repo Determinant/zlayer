@@ -75,8 +75,8 @@ physical-device/flight qualification remain outstanding.
 
 ## Browser source and cache contract
 
-The default endpoints are `/api/weather/grids/{clouds,icing,winds}.json`. The
-[info server](../../../../tools/info-server/README.md#source-and-cache-contract)
+The default endpoints are `/info-server/api/weather/grids/{clouds,icing,winds}.json`. The
+[info server](../../../../tools/info-server/weather.md#forecast-grids)
 owns complete-cycle discovery, pinned acquisition, projection and native-field
 preparation. Catalogs describe complete prepared generations. Background updates retain the
 previous catalog until every replacement artifact is saved; HTTP reads never start
@@ -85,7 +85,7 @@ The server rejects older model runs while allowing validated corrections within
 the current run. Referenced immutable files retain their original bytes and
 source-check times across restart and beyond their ordinary retention age;
 availability does not establish freshness. See the server's
-[cache contract](../../../../tools/info-server/README.md#source-and-cache-contract)
+[cache contract](../../../../tools/info-server/weather.md#publication-and-recovery)
 for budgets, protection and expiry.
 
 Native artifacts use
@@ -93,7 +93,7 @@ Native artifacts use
 Identity is SHA-256 of `gridKey`: converter, model, run, valid time, native level,
 source paths/index digests/ranges, model object versions and output geometry.
 Check timestamps are excluded. An object revision changes identity even when its
-index is unchanged. The server's [acquisition contract](../../../../tools/info-server/README.md#source-and-cache-contract)
+index is unchanged. The server's [acquisition contract](../../../../tools/info-server/weather.md#pinning-model-bytes)
 defines conditional reads using HRRR ETags or IFI modification time/length,
 including the limitations of IFI's timestamp-based validator.
 Older saved catalogs without object versions remain readable with their original
@@ -187,7 +187,7 @@ national map request still needs its full planes: these are two materialized vie
 not interchangeable file-cache entries. The map's transfer path is unchanged.
 
 The [winds guide](winds.md#route-sampling) owns interpolation and measured delivery
-evidence; the [server guide](../../../../tools/info-server/README.md#source-and-cache-contract)
+evidence; the [server guide](../../../../tools/info-server/weather.md#cache-pressure)
 owns generation retention and deployment capacity.
 
 ## Published contract
@@ -392,7 +392,7 @@ Future metadata is rejected; reading a saved artifact never advances freshness.
 Server HRRR discovery can recover a damaged primary copy from NOAA's alternate
 mirror before selecting an older run. The complete horizon and terrain remain
 pinned to one provider's indexes and object validators; see the
-[server source contract](../../../../tools/info-server/README.md#source-and-cache-contract).
+[server source contract](../../../../tools/info-server/weather.md#picking-a-complete-run).
 
 ### Forecast download scope
 

@@ -10,6 +10,8 @@ const loader = registerHooks({ resolve(specifier, context, next) {
   return specifier.endsWith('.css') ? { url: 'data:text/javascript,export{}', shortCircuit: true } : next(specifier, context);
 } });
 const { RouteBar } = await import('../src/layers/routes/bar');
+const { RouteNavLog } = await import('../src/layers/routes/navlog');
+const { useRouteFlight } = await import('../src/layers/routes/use-route-flight');
 loader.deregister();
 
 const noop = () => {};
@@ -25,8 +27,7 @@ test('procedure tokens retain filing text and explain the transition and preview
 const props: ComponentProps<typeof RouteBar> = {
   plan: emptyRoutePlan('KSFO BAD KSJC'), status: 'ready', pending: false,
   catalog: { schemaVersion: 1, revision: '2026-09-03', generatedAt: '2026-09-16T00:00:00Z', charts: [], navigation: [], weather: [] },
-  onUseRoute: noop, onEditDraft: noop, onAppendInput: noop, onInsertInput: noop, onReplaceInput: noop, onRemoveEntry: noop,
-  onMoveEntry: noop, onClear: noop, onFit: noop,
+  update: noop, onFit: noop,
 };
 
 test('altitude settings can only be cleared with complete, settled references and a resolved route', () => {
@@ -35,7 +36,13 @@ test('altitude settings can only be cleared with complete, settled references an
     cruiseAltitudeFt: 5500, crossings: [{ point: 'missing', relation: 'at', altitudeFt: 3500 }], legs: [],
   } });
   const plan = build('350000N1190535W 360000N1200000W');
-  const render = (patch: Partial<typeof props>) => renderToStaticMarkup(createElement(RouteBar, { ...props, plan, ...patch }));
+  const html = renderToStaticMarkup(createElement(RouteBar, { ...props, plan }));
+  assert.doesNotMatch(html, /Route navigation log|Clear unmatched/);
+  function OpenLog({ plan, status, pending }: typeof props) {
+    const flight = useRouteFlight(plan, undefined, status !== 'ready');
+    return createElement(RouteNavLog, { plan, status, pending, flight, open: true, model: null, id: 'log', onToggle: noop, onEditDraft: noop });
+  }
+  const render = (patch: Partial<typeof props>) => renderToStaticMarkup(createElement(OpenLog, { ...props, plan, ...patch }));
   assert.match(render({}), /Clear unmatched/);
   for (const html of [render({ pending: true }), render({ status: 'loading' }), render({ status: 'error' }),
     render({ status: 'partial' }), render({ plan: build('350000N1190535W BAD 360000N1200000W') })]) {

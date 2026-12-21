@@ -1,7 +1,11 @@
+import type { RouteLeg } from '@zlayer/domain';
 import { clamp, cross, dot, norm, scale, sub, unit, wrap, RAD, type Vec3 } from './estimator/math';
 
 export type Position = readonly [longitude: number, latitude: number];
-export type HsiLeg = { key: string; from: string; to: string; start: Position; end: Position };
+export type HsiLeg = {
+  key: string; from: string; to: string; start: Position; end: Position;
+  approach?: 'IAP' | 'VTF';
+};
 export type HsiGuidance = {
   leg: HsiLeg;
   course: number;
@@ -15,6 +19,25 @@ export type HsiGuidance = {
 };
 export const HSI_FULL_SCALE_NM = 2;
 const EARTH_NM = 6_371_008.8 / 1852;
+
+/** Only resolved legs can drive the CDI. The route interpreter keeps schematic
+ * maneuvers and planning connections separate. Ownership also covers ordinary
+ * connectors into an approach, so it cannot determine guidance eligibility. */
+export function hsiLegs(legs: readonly RouteLeg[]): HsiLeg[] {
+  return legs.flatMap(({ from, to, geometry, approachPhase, finalExtensionStart }, index): HsiLeg[] => {
+    if (approachPhase === 'missed' || from.approachPhase === 'missed' || to.approachPhase === 'missed') return [];
+    if ((approachPhase || geometry) && geometry?.length !== 2) return [];
+    // Match the map's exact procedure coordinates, even when a nearby nav fix
+    // supplies its label. VTF extends the same great circle back from the FAF.
+    const start = finalExtensionStart ?? geometry?.[0] ?? from.feature.geometry.coordinates;
+    const end = geometry?.[1] ?? to.feature.geometry.coordinates;
+    return [{
+      key: JSON.stringify([index, from.source.entryId, to.source.entryId, from.ident, to.ident, start, end]),
+      from: from.ident, to: to.ident, start, end,
+      ...(approachPhase ? { approach: finalExtensionStart ? 'VTF' : 'IAP' } : {}),
+    }];
+  });
+}
 
 export function validPosition(value: Position | undefined | null): value is Position {
   return value != null && value.length === 2 && value.every(Number.isFinite) &&

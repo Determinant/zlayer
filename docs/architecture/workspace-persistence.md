@@ -15,6 +15,7 @@ lifecycles.
 | Map camera | Center (including wrapped longitude), zoom, bearing, pitch | `shell/use-map-view.ts`; `zlayers-map-view-v1` |
 | Map orientation | North-up / track-up preference; current GPS track is reacquired | `workspace/map/navigation-control.ts`; UI `map-track-up` |
 | Appearance | Explicit Light / Dark choice; default Dark; synchronized across windows | `core/theme/preference.ts`; UI `appearance`, version 1 |
+| Position source | Device GPS (default) or X-Plane on localhost. Each window reads the choice at startup and acquires fresh fixes. | `core/gps/service.ts`, UI `position-source`, version 1 |
 | Layer choices | Chart base and overlay; airports, VFR waypoints, navaids and fixes; fix detail/airspace; METAR, GPS, terrain and obstructions; terrain route/viewport coverage and selected altitude | `workspace/use-map-preferences.ts` with feature-owned decoders; each plugin’s `preferences` record, version 2 |
 | Plugin activation | Disabled built-in identities; prerequisites/dependents resolved by the host | `core/layers/use-plugins.ts`; UI `plugins-unloaded` |
 | Glide Planner | Main coverage switch, independent airport and off-field coverage switches, glide ratio and start altitude in feet MSL | `layers/glide/preferences.ts`; plugin `preferences`, version 2 |
@@ -120,9 +121,13 @@ GPS fixes and active recording do not resume after reload. Saved recordings have
 their own recovery lifecycle.
 
 These records are local to the browser's storage partition, without cloud sync.
-Presentation preferences and the active draft do not synchronize live across
-windows: the last write to each record wins. The route stash coordinates writes
-and refreshes open lists across windows as described above. Feature records remain
+Presentation preferences use the last write to each record across windows.
+The active route draft stays local to the open editor until an edit. A changed
+stored record prompts a choice between loading it and keeping the local draft.
+This synchronous check cannot serialize simultaneous writes. The
+[Routes persistence guide](../../src/layers/routes/README.md#persistence-and-compatibility)
+describes the choices and the separate Web Lock used for Route Stash.
+The stash refreshes open lists across windows as described above. Feature records remain
 independent, without a transaction across the entire workspace.
 Per-feature and per-document presentation records currently remain until full
 reset; there is no age-based pruning of those small UI records.

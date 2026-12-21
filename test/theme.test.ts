@@ -4,7 +4,7 @@ import { contrast, lightColor, parseColor } from '../tools/theme/color';
 import { palettes, seeds } from '../tools/theme/palette';
 import { isTheme, themeRecord } from '../src/core/theme/preference';
 
-test('derived opaque light text remains readable across all opaque UI surface tones', () => {
+test('opaque light text remains readable across all UI surface tones', () => {
   // The two translucent glyph fills are decoration, not text ink.
   const text = Object.entries(seeds).filter(([, seed]) => seed.role === 'text' && parseColor(seed.dark).alpha === 1);
   const surfaces = Object.entries(seeds).filter(([, seed]) => seed.role === 'surface');
@@ -12,10 +12,29 @@ test('derived opaque light text remains readable across all opaque UI surface to
     assert.ok(contrast(palettes.light[foreground]!, palettes.light[background]!) >= 4.5,
       `${foreground} on ${background}`);
   }
-  for (const mode of ['dark', 'light'] as const) {
-    assert.ok(contrast(palettes[mode]['text-primary']!, palettes[mode]['surface-panel']!) >= 7);
-    assert.ok(contrast(palettes[mode]['text-on-accent']!, palettes[mode]['surface-action']!) >= 4.5);
+});
+
+for (const mode of ['dark', 'light'] as const) test(`${mode} controls, labels and focus indicators stay distinct`, () => {
+  const colors = palettes[mode];
+  function check(ink: string, background: string, minimum: number) {
+    const ratio = contrast(colors[ink]!, colors[background]!);
+    assert.ok(ratio >= minimum, `${ink} on ${background}: ${ratio.toFixed(2)}`);
   }
+  for (const background of ['surface-toolbar', 'surface-panel', 'surface-dialog', 'surface-raised', 'surface-control']) {
+    check('text-primary', background, 7);
+    check('text-muted', background, 4.5);
+    check('text-action', background, 4.5);
+    check('border-control', background, 3);
+  }
+  check('text-control', 'surface-selected', 4.5);
+  check('text-muted', 'surface-selected', 4.5);
+  check('border-selected', 'surface-selected', 3);
+  check('focus-ring', 'surface-selected', 3);
+  check('accent-terrain', 'surface-raised', 3);
+  check('accent-terrain', 'surface-panel', 3);
+  check('text-muted', 'border-subtle', 3); // Off switch thumb and track.
+  check('text-on-accent', 'surface-action', 4.5);
+  check('text-on-accent', 'surface-action-hover', 4.5);
 });
 
 test('derivation preserves fixed data colors and gives light panels opaque isolation', () => {
@@ -24,9 +43,11 @@ test('derivation preserves fixed data colors and gives light panels opaque isola
   assert.deepEqual(shadow.rgb, [0, 0, 0]);
   assert.ok(shadow.alpha > 0 && shadow.alpha < 0.15, 'light elevation is a subtle shadow, not an inverted surface');
   assert.equal(parseColor(lightColor('rgba(7, 16, 29, 0.84)', 'surface')).alpha, 1);
-  for (const color of Object.values(palettes.light)) {
+  for (const [name, color] of Object.entries(palettes.light)) {
     const { rgb, alpha } = parseColor(color);
     assert.ok([...rgb, alpha].every(value => Number.isFinite(value) && value >= 0 && value <= 1));
+    if (seeds[name]!.role === 'surface') assert.equal(alpha, 1, name);
+    if (seeds[name]!.role === 'fixed') assert.equal(color, palettes.dark[name], name);
   }
 });
 

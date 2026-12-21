@@ -1,10 +1,11 @@
 import type { PointGeometry } from '@zlayer/contracts';
+import { performanceHeight } from './route-profile-atmosphere.js';
 import { distanceNm, geographicMidpoint } from './geographic.js';
 import { createProfileSolver, DEFAULT_ROUTE_PROFILE, planningTas, profileAltitudeAt, profilePathIndex,
   type FlightProfile, type ProfileLeg, type RouteProfileIntent } from './route-profile.js';
 import type { ProfileRate } from './route-profile-rates.js';
 import type { RoutePlan } from './route-model.js';
-import { trueTrack, windTriangle, type FlightWindPoint, type WindVector } from './route-wind.js';
+import { trackWind, trueTrack, windTriangle, windVelocity, type FlightWindPoint, type WindVector } from './route-wind.js';
 import { profileLegConsumption, profilePhasePerformance, type ProfileConsumption } from './route-profile-performance.js';
 
 type Coordinate = PointGeometry['coordinates'];
@@ -18,6 +19,10 @@ export type FlightLegPerformance = ProfileConsumption & {
   windCoverage: number; blocked: boolean;
 };
 export type RouteFlight = { profile: FlightProfile; legs: FlightLegPerformance[] };
+type Samples = readonly (WindVector | null)[];
+/** UTC milliseconds of the first and last available forecast, independent of cache freshness. */
+export type FlightWindBatch = { samples: Samples; validTime?: { from: number; until: number } };
+type WindSpan = { start: number; end: number };
 const calm: WindVector = { eastKt: 0, northKt: 0 };
 
 /** Fixed stations permit compact forecast-column reuse across altitude/ETA iterations. */
@@ -57,12 +62,24 @@ function samplingProfile(profile: FlightProfile): FlightProfile {
     const { start, end } = leg.performanceGap;
     if (end.distanceNm <= start.distanceNm) return leg;
     const path = [leg.startNm, leg.endNm].map(distanceNm =>
-      ({ distanceNm, altitudeFt: profileAltitudeAt([start, end], distanceNm)! }));
+      ({ ...end, distanceNm, altitudeFt: profileAltitudeAt([start, end], distanceNm)! }));
     return { ...leg, path };
   }) };
 }
 
-function integrate(profile: FlightProfile, intent: RouteProfileIntent, stations: readonly Station[], winds: readonly (WindVector | null)[], departure: number) {
+/** Locate a time boundary on the current phase path. Vertical time is
+ * proportional to feet, while distance on a KIAS slope uses performance height. */
+function phaseFraction(from: number, to: number, fraction: number, linear: boolean) {
+  if (linear || Math.abs(to - from) <= 1e-7) return fraction;
+  const start = performanceHeight(from);
+  return (performanceHeight(from + (to - from) * fraction) - start) / (performanceHeight(to) - start);
+}
+
+function integrate(profile: FlightProfile, intent: RouteProfileIntent, stations: readonly Station[], winds: Samples,
+  departure: number, validTime?: FlightWindBatch['validTime']) {
+  const from = validTime ? (validTime.from - departure) / 60_000 : -Infinity;
+  const until = validTime ? (validTime.until - departure) / 60_000 : Infinity;
+  const spans = new Map<number, WindSpan>();
   // Estimated connections and one displayed hold circuit advance the planning ETA too.
   let elapsed = 0;
   // A zero-length procedure boundary can have no stations and still break ETA.
@@ -83,20 +100,40 @@ function integrate(profile: FlightProfile, intent: RouteProfileIntent, stations:
       if (nm > station.start) breaks.push(nm);
     }
     breaks.push(station.end);
-    const wind = Number.isFinite(elapsed) ? winds[i] : null;
+    const entered = elapsed;
+    let first = station.start, last = station.end, projected = station.start;
     for (let j = 1; j < breaks.length; j++) {
       const start = breaks[j - 1]!, end = breaks[j]!;
       const startFt = altitudeAt(leg, start), endFt = altitudeAt(leg, end), change = endFt - startFt;
       const phase = profilePhasePerformance(leg, intent.aircraft!, change, (startFt + endFt) / 2);
       if (!phase) { elapsed = NaN; total.minutes = NaN; continue; }
+      const inWindow = elapsed >= from && elapsed < until;
+      const wind = inWindow ? winds[i] : null;
       const triangle = windTriangle(station.track, phase.tas, wind ?? calm);
       if (!triangle) { total.blocked = true; elapsed = NaN; continue; }
-      const minutes = phase.rate ? Math.abs(change) / phase.rate : (end - start) * 60 / triangle.groundspeedKt;
-      if (midpoint >= start && midpoint <= end) {
-        const partial = phase.rate ? Math.abs(altitudeAt(leg, midpoint) - startFt) / phase.rate : (midpoint - start) * 60 / triangle.groundspeedKt;
+      let minutes = phase.rate ? Math.abs(change) / phase.rate : (end - start) * 60 / triangle.groundspeedKt;
+      // Split only the phase crossing an actual forecast edge. A missing
+      // value inside the window remains missing, even next to valid wind.
+      const edge = elapsed < from ? from : inWindow ? until : Infinity;
+      const split = elapsed + minutes > edge;
+      let stop = end;
+      if (split) {
+        const fraction = phaseFraction(startFt, endFt, (edge - elapsed) / minutes, phase.constantTas);
+        stop = start + (end - start) * fraction;
+        if (stop < end) breaks.splice(j, 0, stop);
+        minutes = edge - elapsed;
+      }
+      // The current vertical path used the previous pass's wind gradient.
+      // Project the next edge with this pass's groundspeed to avoid feeding
+      // the old slope back into a climb or descent across the cutoff.
+      projected += minutes * triangle.groundspeedKt / 60;
+      if (elapsed < from) first = Math.min(projected, station.end);
+      if (inWindow && (split || elapsed + minutes === until)) last = Math.min(projected, station.end);
+      if (midpoint >= start && midpoint <= stop) {
+        const partial = phase.rate ? Math.abs(point.altitudeFt - startFt) / phase.rate : (midpoint - start) * 60 / triangle.groundspeedKt;
         point.time = departure + (elapsed + partial) * 60_000;
       }
-      elapsed += minutes; total.minutes += minutes;
+      elapsed = split ? edge : elapsed + minutes; total.minutes += minutes;
       total.gallons = total.gallons === null || phase.fuel === undefined ? null : total.gallons + minutes * phase.fuel / 60;
       let heading = total.headings.at(-1);
       if (heading?.coordinate !== station.spanCenter) {
@@ -106,6 +143,14 @@ function integrate(profile: FlightProfile, intent: RouteProfileIntent, stations:
       heading.eastMinutes += Math.sin(triangle.heading * Math.PI / 180) * minutes;
       heading.northMinutes += Math.cos(triangle.heading * Math.PI / 180) * minutes;
       if (wind) { total.covered += minutes; total.tail += triangle.tailwindKt * minutes; }
+    }
+    // Keep the spatial grid fixed. Only a straddling station needs a new
+    // query time, altitude and a split gradient for the next profile pass.
+    if (validTime && Number.isFinite(elapsed) && Math.max(entered, from) < Math.min(elapsed, until) &&
+        (entered < from || elapsed > until)) {
+      spans.set(i, { start: first, end: last });
+      point.time = departure + (Math.max(entered, from) + Math.min(elapsed, until)) * 30_000;
+      point.altitudeFt = altitudeAt(leg, (first + last) / 2);
     }
   }
   const legs: FlightLegPerformance[] = totals.map((total, i) => {
@@ -119,7 +164,7 @@ function integrate(profile: FlightProfile, intent: RouteProfileIntent, stations:
       tailwindKt: valid && total.covered > 0 ? total.tail / total.covered : null,
       windCoverage: valid && total.minutes > 0 ? total.covered / total.minutes : 0, blocked: total.blocked };
   });
-  return { profile, legs, windPoints };
+  return { profile, legs, windPoints, spans };
 }
 
 /** Great-circle tracks change along the leg even in calm air. Use the same
@@ -137,24 +182,32 @@ export function stillAirLegs(profile: FlightProfile, intent: RouteProfileIntent)
 }
 
 function windRates(profile: FlightProfile, intent: RouteProfileIntent, stations: readonly Station[],
-  points: readonly FlightWindPoint[], winds: readonly (WindVector | null)[]) {
+  { windPoints, spans }: ReturnType<typeof integrate>, winds: Samples) {
   const rates: ProfileRate[][] = profile.legs.map(() => []);
   stations.forEach((station, i) => {
-    const leg = profile.legs[station.leg]!, altitude = points[i]!.altitudeFt;
+    const leg = profile.legs[station.leg]!, altitude = windPoints[i]!.altitudeFt;
     const localAltitude = Number.isFinite(altitude) ? altitude : intent.cruiseAltitudeFt;
     const climb = profilePhasePerformance(leg, intent.aircraft!, 1, localAltitude), descent = profilePhasePerformance(leg, intent.aircraft!, -1, localAltitude)!;
-    const up = climb && windTriangle(station.track, climb.tas, winds[i] ?? calm), down = windTriangle(station.track, descent.tas, winds[i] ?? calm);
-    const ratio = planningTas(1, localAltitude);
-    rates[station.leg]!.push({ distanceNm: station.start, climbPerNm: up ? climb!.rate * 60 * ratio / up.groundspeedKt : 0,
-      descentPerNm: down ? descent.rate * 60 * ratio / down.groundspeedKt : 0 });
+    const ratio = climb?.constantTas && descent.constantTas ? 1 : planningTas(1, localAltitude);
+    const add = (distanceNm: number, vector: WindVector) => {
+      const wind = trackWind(station.track, vector);
+      const up = climb && windVelocity(climb.tas, wind), down = windVelocity(descent.tas, wind);
+      rates[station.leg]!.push({ distanceNm,
+        climbPerNm: up ? climb!.rate * 60 * (climb!.constantTas ? 1 : ratio) / up.groundspeedKt : 0,
+        descentPerNm: down ? descent.rate * 60 * (descent.constantTas ? 1 : ratio) / down.groundspeedKt : 0 });
+    };
+    const span = spans.get(i) ?? station;
+    if (span.start > station.start) add(station.start, calm);
+    if (span.end > span.start) add(span.start, winds[i] ?? calm);
+    if (span.end < station.end) add(span.end, calm);
   });
   return rates;
 }
 
-function windPass(initial: FlightProfile, intent: RouteProfileIntent, stations: readonly Station[], winds: readonly (WindVector | null)[],
-  departureTime: number, solve: ReturnType<typeof createProfileSolver>, previous: ReturnType<typeof integrate>) {
-  const rates = windRates(initial, intent, stations, previous.windPoints, winds);
-  let next = integrate(solve(rates), intent, stations, winds, departureTime);
+function windPass(initial: FlightProfile, intent: RouteProfileIntent, stations: readonly Station[], winds: Samples,
+  departureTime: number, validTime: FlightWindBatch['validTime'], solve: ReturnType<typeof createProfileSolver>, previous: ReturnType<typeof integrate>) {
+  const rates = windRates(initial, intent, stations, previous, winds);
+  let next = integrate(solve(rates), intent, stations, winds, departureTime, validTime);
   const failed = next.legs.findIndex(leg => leg.minutes === null);
   if (failed < 0) return { next, after: initial.legs.length };
 
@@ -165,7 +218,7 @@ function windPass(initial: FlightProfile, intent: RouteProfileIntent, stations: 
   while (gap && next.profile.legs[after]?.performanceGap === gap) after++;
   const until = stations.findIndex(station => station.leg >= after);
   if (until >= 0 && winds.slice(until).some(Boolean))
-    next = integrate(solve(rates.slice(0, after)), intent, stations, winds.slice(0, until), departureTime);
+    next = integrate(solve(rates.slice(0, after)), intent, stations, winds.slice(0, until), departureTime, validTime);
 
   // Keep integrated ETAs even inside a blocked leg. Shift only the unsolved
   // tail by the last known correction, without giving later legs an ETA.
@@ -182,11 +235,19 @@ function windPass(initial: FlightProfile, intent: RouteProfileIntent, stations: 
   return { next, after };
 }
 
+function hasWindPosition(point: FlightWindPoint) {
+  return Number.isFinite(point.altitudeFt) && Number.isFinite(point.time);
+}
+
+function close(a: number, b: number, tolerance: number) {
+  return Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) < tolerance : Number.isNaN(a) && Number.isNaN(b);
+}
+
 /** Iterate the same altitude constraints with wind-dependent climb/descent reach.
  * Midpoint quadrature uses <=1 NM cells; phase boundaries are integrated exactly.
  * Forecast interpolation follows both altitude and ETA, with a bounded convergence check. */
 export async function calculateWindFlight(plan: RoutePlan, departureTime: number,
-  sample: (points: readonly FlightWindPoint[], signal: AbortSignal) => Promise<readonly (WindVector | null)[]>, signal: AbortSignal,
+  sample: (points: readonly FlightWindPoint[], signal: AbortSignal) => Promise<Samples | FlightWindBatch>, signal: AbortSignal,
   baseline?: FlightProfile): Promise<RouteFlight> {
   const intent = plan.profile ?? DEFAULT_ROUTE_PROFILE;
   const solve = createProfileSolver(plan, intent, baseline);
@@ -197,17 +258,25 @@ export async function calculateWindFlight(plan: RoutePlan, departureTime: number
   let previous = integrate(samplingProfile(initial), intent, stations, [], departureTime);
   for (let iteration = 0; iteration < 12; iteration++) {
     signal.throwIfAborted();
-    const usable = previous.windPoints.flatMap((point, index) => Number.isFinite(point.altitudeFt) && Number.isFinite(point.time) ? [{ point, index }] : []);
-    const samples = usable.length ? await sample(usable.map(item => item.point), signal) : [];
+    // With continuous coverage, the sampler and solver have identical indices.
+    // Only a gap needs a compact request and a mapping back to the stations.
+    const points = previous.windPoints;
+    const usable = points.every(hasWindPosition) ? points : points.filter(hasWindPosition);
+    const response = usable.length ? await sample(usable, signal) : [];
+    const { samples, validTime } = 'samples' in response ? response : { samples: response, validTime: undefined };
     signal.throwIfAborted();
     if (samples.length !== usable.length) throw new Error('Incomplete route wind response');
-    const winds: (WindVector | null)[] = stations.map(() => null);
-    usable.forEach(({ index }, i) => { winds[index] = samples[i] ?? null; });
-    const { next, after } = windPass(initial, intent, stations, winds, departureTime, solve, previous);
+    let cursor = 0;
+    const winds = validTime && validTime.from >= validTime.until ? [] : usable === points ? samples
+      : points.map(point => hasWindPosition(point) ? samples[cursor++] ?? null : null);
+    const { next, after } = windPass(initial, intent, stations, winds, departureTime, validTime, solve, previous);
     const converged = next.windPoints.every((point, i) => {
       if (stations[i]!.leg >= after) return true;
       const before = previous.windPoints[i]!;
-      const close = (a: number, b: number, tolerance: number) => Number.isFinite(a) && Number.isFinite(b) ? Math.abs(a - b) < tolerance : Number.isNaN(a) && Number.isNaN(b);
+      const span = next.spans.get(i), prior = previous.spans.get(i);
+      if (span || prior) {
+        if (!span || !prior || !close(span.start, prior.start, .0001) || !close(span.end, prior.end, .0001)) return false;
+      }
       return close(point.altitudeFt, before.altitudeFt, 3) && close(point.time, before.time, 600);
     });
     if (converged) return { profile: next.profile, legs: next.legs };

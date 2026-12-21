@@ -11,6 +11,20 @@ function record(overrides: Partial<NotamRecord> = {}) {
   return recordWithRevision(facts);
 }
 
+test('unchanged bulk members skip duplicate work without losing same-ID conflicts or unknown lifecycles', () => {
+  const old = record(), alternate = record({ text: 'Different content' });
+  const previous = { records: [old] };
+  assert.equal(collectNotamRecords(previous, [{ ...old }, { ...old }]), previous);
+  const expected = collectNotamRecords(previous, [alternate]);
+  assert.equal(expected.issues?.length, 1);
+  for (const updates of [[old, alternate], [alternate, old, old]]) {
+    assert.deepEqual(collectNotamRecords(previous, updates), expected);
+    assert.deepEqual(rebaseNotamRecords(previous, updates, NOTAM_NOW), expected);
+  }
+  const unknown = record({ lifecycle: 'unknown', changeType: 'FUTURE_TYPE' });
+  assert.equal(collectNotamRecords({ records: [unknown] }, [unknown]).issues?.length, 1);
+});
+
 test('unrecognized bodies, lifecycle disagreements and unknown lifecycle do not block independent source IDs', () => {
   const old = record(), independent = record({ id: '1757600000000002', sourceId: '1757600000000002' });
   for (const changed of [record({ text: 'A new rendering not anticipated by the adapter' }),

@@ -12,11 +12,11 @@
   --safe-height: calc(var(--viewport-height) - var(--safe-top) - var(--safe-bottom));
   --panel-gap: 8px;
   --touch-target: 0px;
-  --input-font-size: 14px;
+  --input-font-size: var(--ui-text-body);
 }
 
-/* any-pointer also covers tablets with a trackpad attached. Components own their
- * dimensions, but share the same minimum rather than competing touch overrides. */
+/* Map handles and sliders opt into larger targets. Shared control heights stay
+ * fixed by size. Keep entry text readable on tablets with a trackpad, too. */
 @media (any-pointer: coarse) {
-  :root { --touch-target: 44px; --input-font-size: 16px; }
+  :root { --touch-target: var(--ui-control-height); --input-font-size: var(--ui-text-large); }
 }

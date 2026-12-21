@@ -53,6 +53,16 @@ function setup(t: test.TestContext, trackUp = false, assistance: Partial<Heading
     listenerCount: () => [...listeners.values()].reduce((sum, set) => sum + set.size, 0) };
 }
 
+test('track up follows simulated track without requesting device heading assistance', t => {
+  let requests = 0;
+  const s = setup(t, true, { acquireHeading() { requests++; return () => {}; } });
+  s.store.publish({ ...s.store.getSnapshot(), state: 'tracking', fix: {
+    coordinates: [-122, 37], time: 1, speed: 45, accuracy: 0, track: 90, simulatedMslMeters: 0,
+  } });
+  assert.equal(requests, 0);
+  assert.equal(s.calls.at(-1)?.options.bearing, 90);
+});
+
 test('first and explicit GPS centers defer to user motion and select the latest usable fix', async t => {
   const s = setup(t);
   s.userMove(); s.fix(-122, 1500, 1);

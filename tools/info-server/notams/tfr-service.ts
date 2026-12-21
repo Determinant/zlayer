@@ -2,18 +2,26 @@ import { createHash } from 'node:crypto';
 import { mkdir, open, stat } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import { isRecord, isTfrSnapshot, TFR_MAX_BYTES, TFR_REFRESH_MS, type TfrSnapshot, type TfrNotice, type TfrSourceIssue } from '@zlayer/contracts';
+import { isRecord, TFR_MAX_BYTES, TFR_REFRESH_MS, type TfrSnapshot, type TfrNotice, type TfrSourceIssue } from '@zlayer/contracts';
 import { atomicStateFile } from '../state-file';
 import { acquireNotamLock } from './lock';
 import { parseTfrDetail, parseTfrIndex, TfrValidityError } from './tfr-normalize';
+import { parseTfrState, serializeTfrState } from './tfr-state';
 import { retryAfterAt } from '../retry-after';
 import { tfrDetailFresh, tfrSourceConflictsOnly } from '../../../src/layers/notams/tfr-time';
-import { nextTfrDetail, nextTfrDetailAt, TFR_REQUEST_TIMEOUT_MS, TFR_REQUEST_SPACING_MS } from './tfr-scheduling';
+import { nextTfrDetail, nextTfrDetailAt, tfrRevision, TFR_REQUEST_TIMEOUT_MS, TFR_REQUEST_SPACING_MS } from './tfr-scheduling';
 
 const INDEX = 'https://tfr.faa.gov/tfrapi/getTfrList';
+class UnconfirmedEmptyIndex extends Error {}
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
 type Budget = { schemaVersion: 1; source: 'FAA-TFR'; nextAt: number; backoffAt: number; failed: boolean };
 const instant = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value < 8.64e15;
+
+function newerDetail(detail: TfrNotice, published: TfrNotice | undefined) {
+  return !published || detail.modifiedAt > published.modifiedAt || detail.modifiedAt === published.modifiedAt &&
+    (detail.detailCheckedAt ?? 0) > (published.detailCheckedAt ?? 0);
+}
+
 /** One durable background owner. HTTP readers never cause upstream work. */
 export function createTfrService(options: { directory: string; signal: AbortSignal; fetch?: typeof fetch;
   now?: () => number; wait?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
@@ -46,17 +54,12 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       if ((await handle.stat()).size > TFR_MAX_BYTES * 2 + 1024) throw new Error('TFR cache size');
       const saved: unknown = JSON.parse(await handle.readFile('utf8'));
       if (!isRecord(saved) || typeof saved.data !== 'string' || Buffer.byteLength(saved.data) > TFR_MAX_BYTES || digest(saved.data) !== saved.sha256) throw new Error('TFR cache checksum');
-      const value: unknown = JSON.parse(saved.data);
-      if (!isTfrSnapshot(value) || value.checkedAt > now() + 30_000 ||
-        value.notices.some(n => n.detailCheckedAt !== undefined && n.detailCheckedAt > now() + 30_000) ||
-        value.issues?.some(issue => issue.validityConflict && issue.validityConflict.checkedAt > now() + 30_000) ||
-        [...value.notices, ...(value.issues ?? [])].some(n => n.modifiedAt > value.checkedAt + 60_000)) throw new Error('TFR cache invalid');
-      return value;
+      return parseTfrState(saved.data, now());
     } finally { await handle.close(); }
   }
   async function saveSnapshot(path: string, value: TfrSnapshot) {
-    held(); const data = JSON.stringify(value);
-    if (!isTfrSnapshot(value) || Buffer.byteLength(data) > TFR_MAX_BYTES) throw new Error('TFR snapshot too large');
+    held();
+    const data = serializeTfrState(value);
     await atomicStateFile(path, JSON.stringify({ sha256: digest(data), data })); held();
   }
   async function publish(checkedAt: number, members: typeof index, failures: ReadonlyMap<string, TfrSourceIssue>) {
@@ -64,8 +67,8 @@ export function createTfrService(options: { directory: string; signal: AbortSign
     const notices: TfrNotice[] = [], issues: TfrSourceIssue[] = [];
     for (const entry of members) {
       const detail = details.get(entry.id), previousFailure = failures.get(entry.id);
-      const failure = previousFailure?.modifiedAt === entry.modifiedAt ? previousFailure : undefined;
-      if (!failure && detail?.modifiedAt === entry.modifiedAt) notices.push({ ...detail, ...entry });
+      const failure = previousFailure && tfrRevision(previousFailure) === tfrRevision(entry) ? previousFailure : undefined;
+      if (!failure && detail && tfrRevision(detail) === tfrRevision(entry)) notices.push({ ...detail, ...entry });
       else {
         const retained = previous.get(entry.id);
         if (retained) notices.push(retained);
@@ -117,10 +120,11 @@ export function createTfrService(options: { directory: string; signal: AbortSign
         if (budget?.failed) error = 'refresh-failed';
         try {
           const partial = await savedSnapshot(join(directory, 'details.json'));
+          // A later published index may already have withdrawn a saved member.
+          const members = snapshot && new Set([...snapshot.notices, ...(snapshot.issues ?? [])].map(n => n.id));
           for (const notice of partial.notices) {
-            const published = details.get(notice.id);
-            if (!published || notice.modifiedAt > published.modifiedAt || notice.modifiedAt === published.modifiedAt &&
-              (notice.detailCheckedAt ?? 0) > (published.detailCheckedAt ?? 0)) details.set(notice.id, notice);
+            if (members && !members.has(notice.id)) continue;
+            if (newerDetail(notice, details.get(notice.id))) details.set(notice.id, notice);
           }
         } catch { /* Optional progress cache cannot reset admission or discredit published data. */ }
         held(); restored = true; retryAt = 0; recoveryFailure = undefined;
@@ -171,6 +175,11 @@ export function createTfrService(options: { directory: string; signal: AbortSign
   async function checkIndex(failures: Map<string, TfrSourceIssue>) {
     const input = await download(INDEX, 1024 * 1024), checkedAt = input.checkedAt;
     const members = parseTfrIndex(JSON.parse(input.text));
+    // A single empty list cannot establish a nationwide withdrawal. A failed
+    // poll or restart interrupts confirmation. Never accelerate the next poll.
+    if (!members.length && (snapshot?.notices.length || snapshot?.issues?.length) && error !== 'index-empty-unconfirmed') {
+      throw new UnconfirmedEmptyIndex();
+    }
     if (members.some(n => n.modifiedAt > checkedAt + 60_000)) throw new Error('TFR index from future');
     // A regressed index cannot establish either current detail or withdrawals.
     // Include unresolved revisions and private progress in the high-water mark.
@@ -203,7 +212,7 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       if (quiescing) break;
       const entry = nextTfrDetail({ index, details, issues: snapshot?.issues ?? [], attempted, now: now() });
       if (!entry) break;
-      attempted.add(`${entry.id}:${entry.modifiedAt}`);
+      attempted.add(tfrRevision(entry));
       let record: TfrNotice, reason: TfrSourceIssue['reason'] = 'detail-unavailable';
       let checkedAt: number | undefined;
       try {
@@ -220,10 +229,13 @@ export function createTfrService(options: { directory: string; signal: AbortSign
         await publish(snapshot!.checkedAt, index, failures);
         continue;
       }
-      // The private cache preserves completed work after another detail fails;
-      // only the completed index membership becomes a national HTTP result.
+      // The committed snapshot already holds the rest. Preserve any outstanding
+      // work from an interrupted publication alongside this newly verified XML.
+      const published = new Map(snapshot!.notices.map(n => [n.id, n]));
+      const progress = [...details.values()].filter(n => n.id !== entry.id && newerDetail(n, published.get(n.id)));
+      progress.push(record);
       await saveSnapshot(join(directory, 'details.json'),
-        { schemaVersion: 1, source: 'FAA-TFR', checkedAt: snapshot!.checkedAt, notices: [...details.values()].filter(n => n.id !== entry.id).concat(record) });
+        { schemaVersion: 1, source: 'FAA-TFR', checkedAt: snapshot!.checkedAt, notices: progress });
       details.set(entry.id, record);
       failures.delete(entry.id);
       await publish(snapshot!.checkedAt, index, failures);
@@ -247,7 +259,8 @@ export function createTfrService(options: { directory: string; signal: AbortSign
       nextIndexAt = Math.max(nextIndexAt, budget?.nextAt ?? now() + TFR_REFRESH_MS);
       admissionAt = nextIndexAt;
       nextDetailAt = Infinity;
-      error = 'refresh-failed'; options.log?.('TFR refresh failed; retaining published snapshot');
+      error = cause instanceof UnconfirmedEmptyIndex ? 'index-empty-unconfirmed' : 'refresh-failed';
+      options.log?.(`TFR ${error}, retaining published snapshot`);
       let owned = true;
       try { held(); } catch (cause) { owned = false; recoveryFailure = cause; }
       if (!owned || !budget) {

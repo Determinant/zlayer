@@ -19,9 +19,9 @@ export function ProfileAirspaceStatus({ loading, error, data, onRetry }: {
     {loading ? <p className="ui-note" role="status">Loading airspace…</p> : error ? <>
       <div className="profile-status-row">
         <span className="profile-status-warning" role="status">Airspace unavailable</span>
-        <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={onRetry}>Retry airspace</button>
+        <button type="button" className="ui-button ui-button--quiet ui-button--compact" onClick={onRetry}>Retry airspace</button>
       </div>
-      <details className="ui-disclosure ui-disclosure--slim"><summary>Failure details</summary><p className="ui-meta">{error}</p></details>
+      <details className="ui-disclosure ui-disclosure--compact"><summary>Failure details</summary><p className="ui-meta">{error}</p></details>
     </> : data && <>
       {!data.crossings.length && <p className="ui-note" role="status">No B/C/D or SUA along this route</p>}
       <p className="ui-meta">Tower hours and SUA activation not evaluated</p>
@@ -34,18 +34,20 @@ export function ProfileTfrStatus({ available, state, loading, error, crossings, 
     state?.checkedAt === undefined ? state?.loading ? 'Loading TFRs…' : 'TFRs unavailable' : loading ? 'Preparing TFR profile…' :
     state.stale ? 'TFR source may be out of date' : state.reviewCount ? 'TFR source needs review' :
     crossings.length ? '' : 'No mapped TFRs along this route';
-  if (!label && !state?.reviewCount) return null;
+  if (!label && !state?.reviewCount && !state?.unmappedCount) return null;
   return <div className="profile-airspace-status ui-panel-content" role="group" aria-label="TFR status">
-    <div className="profile-status-row"><span className="ui-note" role="status">{label}</span>
-      {error && <button type="button" className="ui-button ui-button--quiet ui-button--slim" onClick={retry}>Retry TFR profile</button>}
-    </div>
+    {label && <div className="profile-status-row"><span className="ui-note" role="status">{label}</span>
+      {error && <button type="button" className="ui-button ui-button--quiet ui-button--compact" onClick={retry}>Retry TFR profile</button>}
+    </div>}
     {error && <p className="ui-meta">{error}</p>}
-    {!!state?.reviewCount && <p className="ui-meta">{state.reviewCount} national TFR {state.reviewCount === 1 ? 'notice needs' : 'notices need'} source review; some boundaries, altitudes or schedules may be unavailable. <a href="https://tfr.faa.gov/tfr3/" target="_blank" rel="noopener noreferrer">FAA TFR index</a></p>}
+    {!!state?.reviewCount && <p className="ui-meta">{state.reviewCount} national TFR {state.reviewCount === 1 ? 'notice needs' : 'notices need'} source review. Some boundaries, altitudes or schedules may be unavailable.</p>}
+    {!!state?.unmappedCount && <p className="ui-meta">{state.unmappedCount} unmapped nationwide · No FAA graphic. Check NOTAM text in Layers.</p>}
+    {(!!state?.reviewCount || !!state?.unmappedCount) && <a className="ui-meta" href="https://tfr.faa.gov/tfr3/" target="_blank" rel="noopener noreferrer">FAA TFR index</a>}
   </div>;
 }
 
 export function ProfileAirspaceSource({ data, tfrs }: { data: AirspaceProfile | undefined; tfrs?: TfrDisplayState | undefined }) {
-  return <details className="ui-disclosure ui-disclosure--slim profile-airspace-source">
+  return <details className="ui-disclosure ui-disclosure--compact profile-airspace-source">
     <summary>Airspace source &amp; limits</summary>
     <p className="ui-note">FAA published airspace</p>
     <dl className="navlog-source-fields ui-meta">
@@ -82,6 +84,8 @@ export function ProfileAirspaceShapes({ slices, startNm, endNm, low, high, x, y,
       polygons: clipping.union(group.polygons[0]!, ...group.polygons.slice(1)) }));
   }, [slices, low, high]);
   const labels: { left: number; right: number; top: number; bottom: number }[] = [];
+  // The 11px bold SVG labels occupy 14px including the font's ascenders and descenders.
+  const labelHeight = 14;
   return <g className="profile-airspaces">{groups.map(({ volume, runs, polygons }) => {
     let widest: { left: number; right: number; top: number; bottom: number } | undefined;
     for (const run of runs) {
@@ -97,8 +101,8 @@ export function ProfileAirspaceShapes({ slices, startNm, endNm, low, high, x, y,
     const label = volume.kind === 'SUA' ? volume.type : volume.kind === 'TFR' ? 'T' : volume.kind;
     const center = (widest.left + widest.right) / 2, halfWidth = label.length * 3.5 + 2;
     let labelY: number | undefined;
-    if (widest.right - widest.left > halfWidth * 2) for (let top = widest.top + 1; top + 12 < widest.bottom; top += 13) {
-      const box = { left: center - halfWidth, right: center + halfWidth, top, bottom: top + 12 };
+    if (widest.right - widest.left > halfWidth * 2) for (let top = widest.top + 1; top + labelHeight < widest.bottom; top += labelHeight + 1) {
+      const box = { left: center - halfWidth, right: center + halfWidth, top, bottom: top + labelHeight };
       if (labels.some(other => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top)) continue;
       labels.push(box); labelY = top + 10; break;
     }
@@ -134,7 +138,7 @@ export function ProfileAirspaceDetails({ ids, crossings, onClose }: { ids: strin
     <div className="profile-airspace-details ui-panel-content" aria-label="Selected airspace" role="region">
       <div className="profile-airspace-heading">
         <h3 className="ui-section-title">Selected airspace</h3>
-        <button type="button" className="ui-button ui-button--quiet ui-button--slim" aria-label="Close airspace details" onClick={onClose}>×</button>
+        <button type="button" className="ui-button ui-button--quiet ui-button--compact" aria-label="Close airspace details" onClick={onClose}>×</button>
       </div>
       {volumes.map(v => <section className="profile-airspace-item" key={v.id}>
         <div className="ui-item-copy"><strong>{v.name}</strong><small>{v.type}{v.sector && ` · ${v.sector}`}{v.exclusion && ' · Published exclusion sector'}</small></div>
@@ -142,13 +146,14 @@ export function ProfileAirspaceDetails({ ids, crossings, onClose }: { ids: strin
         {v.schedule && <dl className="profile-airspace-fields"><div><dt>Schedule</dt><dd>{v.schedule}</dd></div></dl>}
         {v.remarks && <p className="ui-note">{v.remarks}</p>}
         {v.tfr && <>
+          {v.tfr.fromText && <p className="ui-note">Boundary and altitude from NOTAM text. No FAA graphic.</p>}
           <p className="ui-note">{tfrStatus(v.tfr)}{v.tfr.warning && ` · ${v.tfr.warning}`}</p>
           <dl className="profile-airspace-fields">
             <div><dt>From</dt><dd>{formatTimestampPair(v.tfr.timing.startsAt, { primary: 'local' })}</dd></div>
             <div><dt>Until</dt><dd>{v.tfr.timing.endsAt === null ? 'Further notice' : formatTimestampPair(v.tfr.timing.endsAt, { primary: 'local' })}</dd></div>
             <div><dt>Detail checked</dt><dd>{v.tfr.detailCheckedAt === undefined ? 'Unconfirmed' : formatTimestamp(v.tfr.detailCheckedAt)}</dd></div>
           </dl>
-          <details className="ui-disclosure ui-disclosure--slim"><summary>Show raw NOTAM</summary><pre className="profile-airspace-raw">{v.tfr.text}</pre></details>
+          <details className="ui-disclosure ui-disclosure--compact"><summary>Show raw NOTAM</summary><pre className="profile-airspace-raw">{v.tfr.text}</pre></details>
           <a href={`https://tfr.faa.gov/tfr3/?page=detail_${v.tfr.noticeId.replace('/', '_')}`} target="_blank" rel="noopener noreferrer">FAA notice</a>
         </>}
         {(v.floor?.reference === 'AGL' || v.ceiling?.reference === 'AGL') && <p className="ui-meta">Surface/AGL uses sampled centerline terrain; surface extends to the plot base when terrain is unavailable.</p>}

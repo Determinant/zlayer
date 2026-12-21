@@ -20,6 +20,7 @@ type NavigationInput = ReturnType<Layers['navigation']['input']['require']>;
 type WorkspaceInputs = {
   workspaceLayers: Layers;
   context: WorkspaceReadContext | undefined;
+  weatherReady: boolean;
   mapPreferences: Preferences;
   setMapPreferences: PreferenceState[1];
   loaded: Readonly<Record<string, boolean>>;
@@ -33,9 +34,9 @@ type WorkspaceInputs = {
 
 /** Explicit product bindings publish committed state before map contributions attach. */
 export function useWorkspaceInputs({ workspaceLayers, context, mapPreferences, setMapPreferences,
-  loaded, clear, visibleBundles, charts, navigation, routes, selection }: WorkspaceInputs): void {
+  weatherReady, loaded, clear, visibleBundles, charts, navigation, routes, selection }: WorkspaceInputs): void {
   const { terrainAltitude, terrainCoverage, fixDisplay } = mapPreferences;
-  const pirepsEnabled = !!loaded['weather-awc'] && mapPreferences.awcEnabled && mapPreferences.awcPireps;
+  const pirepsEnabled = weatherReady && !!loaded['weather-awc'] && mapPreferences.awcEnabled && mapPreferences.awcPireps;
   const pirepMagneticModel = useMagneticModel(context?.browsing.revision, pirepsEnabled, fetchMagneticModel);
   const savedEditions = useMemo(() => [...new Set(visibleBundles.map(bundle => bundle.catalog.revision))]
     .map(revision => ({ revision, title: visibleBundles.filter(bundle => bundle.catalog.revision === revision)
@@ -78,12 +79,16 @@ export function useWorkspaceInputs({ workspaceLayers, context, mapPreferences, s
       routingRevision: context.routing.revision, savedEditions, ...pluginActions.charts });
     workspaceLayers.navigation.input.set({ ...navigation, catalog: context, fixDisplay, ...pluginActions.navigation });
     workspaceLayers.notams.input.set(navigation.navigationData);
+    workspaceLayers.routes.input.set(routes);
+    workspaceLayers.selectionInput.set(selection);
+
+    // Defer live overlays until the workspace opens. Route wind queries use the
+    // independent planning API and can run while a saved route is resolving.
+    if (!weatherReady) return;
     workspaceLayers.metar.input.set({ catalog: context, enabled: !!loaded.metar && mapPreferences.metarEnabled,
       ...pluginActions.metar });
     workspaceLayers.weatherAwc.input.set({ ...workspaceLayers.weatherAwc.preferences.select(mapPreferences), revision: context.browsing.revision,
       navigation: navigation.navigationData, magneticModel: pirepMagneticModel ?? undefined,
       awcEnabled: !!loaded['weather-awc'] && mapPreferences.awcEnabled, ...pluginActions.weather });
-    workspaceLayers.routes.input.set(routes);
-    workspaceLayers.selectionInput.set(selection);
   });
 }

@@ -47,8 +47,7 @@ import { ErrorBoundary } from './core/layers/error-boundary';
 import { MapEdgeTools } from './shell/map-edge-tools';
 import { NearbyFeaturePicker } from './workspace/nearby-feature-picker';
 import { StartupScreen } from './shell/startup-screen';
-import { weatherStartupWork, workspaceStartupSteps } from './workspace/startup';
-import { selectLayerStore } from './core/layers/store';
+import { workspaceStartupSteps } from './workspace/startup';
 import { useWorkspaceSelection } from './workspace/use-selection';
 import { useStartup } from './shell/use-startup';
 import { useWorkspaceInputs } from './workspace/use-workspace-inputs';
@@ -85,10 +84,6 @@ export function App() {
   const obstructionStatus = useLayerSnapshot(workspaceLayers.obstructions.status);
   const { metar: metarLayer, plates, ownship: ownshipLayer } = workspaceLayers;
   const metarSnapshot = useLayerSnapshot(metarLayer);
-  const reportStatus = useLayerSnapshot(metarLayer.reportStatus);
-  const awcStartupStore = useMemo(() => selectLayerStore(workspaceLayers.weatherAwc.controller,
-    state => weatherStartupWork(state, online)), [workspaceLayers, online]);
-  const awcStartup = useLayerSnapshot(awcStartupStore);
   const plateSnapshot = useLayerSnapshot(plates);
   const [viewport, setViewport] = useState<Bounds>();
   const visibleBundles = useMemo(() => visibleSavedBundles(bundles, viewport), [bundles, viewport]);
@@ -166,7 +161,17 @@ export function App() {
   const visibleNavigationIssues = navigationIssues.filter(issue => issue.regionId ?
     visibleBundles.some(bundle => bundle.plan.regionId === issue.regionId && bundle.catalog.revision === issue.revision) : browsingVisible);
   const resolveMapFeature = useCallback((feature: GeoPointFeature) => resolveNavigationFeature(feature, mapNavigationData), [mapNavigationData]);
+  const startupSteps = workspaceStartupSteps({ context, mapIdle, plugins: plugins.controlsList,
+    navigation: { enabled: !!loaded.navigation, visibility, loadState, loading: navigationPending, issues: navigationIssues, airways },
+    routes: { enabled: !!loaded.routes, hasEntries: route.hasEntries, status: route.status },
+    plates: { enabled: !!loaded.plates, snapshot: plateSnapshot },
+    charts: { count: activeChartCount, state: chartCacheState },
+    terrain: { enabled: terrainEnabled, state: terrainStatus.state },
+    obstructions: { enabled: obstructionsEnabled, state: obstructionStatus.state },
+  });
+  const startup = useStartup(startupSteps, mapFailed);
   useWorkspaceInputs({ workspaceLayers, context, mapPreferences, setMapPreferences, loaded, clear, visibleBundles,
+    weatherReady: startup.complete,
     charts: { selection: renderedCharts, chartSelection, chartCacheState, activeChartTitle, activeChartCount },
     navigation: { data: mapNavigationData, navigationData, globalAirports, visibility, fixContext,
       identification: featureSelection.identificationMap, loadState,
@@ -177,17 +182,6 @@ export function App() {
       onChooseNearby: featureSelection.chooseNearby, onCloseNearby: featureSelection.closeNearby },
   });
 
-  const startupSteps = workspaceStartupSteps({ context, mapIdle, plugins: plugins.controlsList,
-    navigation: { enabled: !!loaded.navigation, visibility, loadState, loading: navigationPending, issues: navigationIssues, airways },
-    routes: { enabled: !!loaded.routes, hasEntries: route.hasEntries, status: route.status },
-    plates: { enabled: !!loaded.plates, snapshot: plateSnapshot },
-    charts: { count: activeChartCount, state: chartCacheState },
-    terrain: { enabled: terrainEnabled, state: terrainStatus.state },
-    obstructions: { enabled: obstructionsEnabled, state: obstructionStatus.state },
-    metar: { snapshot: metarSnapshot, reports: Object.values(reportStatus) },
-    awc: awcStartup,
-  });
-  const startup = useStartup(startupSteps, mapFailed);
   const connectionFailures = useLayerSnapshot(workspaceLayers.registry.scopedConnections.failures);
   const notices = workspaceNotifications({ connectionFailures,
     pluginTitle: id => workspaceLayers.plugins.find(plugin => plugin.definition.id === id)?.definition.title ?? id,
@@ -221,7 +215,7 @@ export function App() {
         />}
 
         <div className="topbar-meta">
-          <SettingsLauncher catalog={context.browsing} cycles={cycles} selection={selection}
+          <SettingsLauncher gps={workspaceLayers.gps} catalog={context.browsing} cycles={cycles} selection={selection}
             onCycleChange={selectCycle} cycleNotice={workspaceCycleNotice}
             plugins={plugins.controlsList} onPluginChange={plugins.setLoaded} pluginError={plugins.error}
             notifications={notifications.notices} />
@@ -284,8 +278,7 @@ export function App() {
                 metarClient={metarLayer.client}
                 airportStations={globalAirports}
                 notamsApi={notamsApi}
-                onWeatherStatus={metarLayer.setReportStatus}
-                features={{ routes: !!loaded.routes, weather: !!loaded.metar, terrain: !!loaded.terrain, plates: !!loaded.plates }}
+                features={{ routes: !!loaded.routes, weather: startup.complete && !!loaded.metar, terrain: !!loaded.terrain, plates: !!loaded.plates }}
                 procedureResource={featureSelection.catalog?.procedures}
                 editionUnavailable={!featureSelection.catalog}
                 identification={featureSelection.identification}

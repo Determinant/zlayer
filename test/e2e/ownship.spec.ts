@@ -135,7 +135,7 @@ test('GPS starts enabled and its toolbox toggle persists through denial, offline
   await expect(toggle).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => countWatches(page)).toBe(1);
   await toggle.scrollIntoViewIfNeeded();
-  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(toggle).toHaveCSS('height', '32px');
   await page.screenshot({ path: testInfo.outputPath('gps-toolbox-phone.png') });
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('test-gps-error', { detail: 1 })));
   await expect(page.getByLabel('GPS aircraft status')).toContainText('Location denied');
@@ -145,7 +145,7 @@ test('GPS starts enabled and its toolbox toggle persists through denial, offline
   await sendFix(page, { longitude: -119.84, latitude: 34.42 });
   await expect(page.getByLabel('GPS aircraft status')).toContainText('120 kt');
   const center = page.getByRole('button', { name: 'Center aircraft' });
-  expect((await center.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await expect(center).toHaveCSS('height', '32px');
   // MapLibre's initial 500 ms camera animation is independent of CSS animations.
   await page.waitForTimeout(600);
   await page.screenshot({ path: testInfo.outputPath('gps-phone.png') });

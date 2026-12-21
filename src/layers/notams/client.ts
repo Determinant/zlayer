@@ -20,7 +20,7 @@ export function createNotamsClient(dependencies: {
   let refresh: OnDemandRefresh | undefined, timer: ReturnType<typeof setInterval> | undefined;
   let epoch = 0;
   const load = dependencies.load ?? ((query, signal) => requestJson(
-    `/api/notams/${isNotamRegionQuery(query) ? 'regions' : 'navaidId' in query ? 'navaids' : 'airports'}?${new URLSearchParams(query)}`,
+    `/info-server/api/notams/${isNotamRegionQuery(query) ? 'regions' : 'navaidId' in query ? 'navaids' : 'airports'}?${new URLSearchParams(query)}`,
     isNotamSnapshot, 'NOTAMs', { signal, maxBytes: NOTAM_AIRPORT_MAX_BYTES }));
   const validTime = (snapshot: NotamSnapshot) => notamSnapshotTimeValid(snapshot, now());
   function update(key: string, value: NotamQueryState) {

@@ -273,6 +273,6 @@ function abortableDelay(milliseconds: number, signal: AbortSignal): Promise<void
 }
 
 export function createMetarClient(): MetarClient {
-  const metarUrl = import.meta.env?.VITE_ZLAYERS_METAR_URL?.trim() || '/api/weather/metars.geojson';
+  const metarUrl = import.meta.env?.VITE_ZLAYERS_METAR_URL?.trim() || '/info-server/api/weather/metars.geojson';
   return new MetarClient(new URL(metarUrl, window.location.origin));
 }

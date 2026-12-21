@@ -57,7 +57,7 @@ test('terminal radar follows the visible world copy without reloading the scans'
 });
 
 for (const size of [{ width: 393, height: 852 }, { width: 320, height: 568 }, { width: 852, height: 393 }]) {
-  test(`seven slim tabs and radar controls fit ${size.width}×${size.height}`, async ({ page }, testInfo) => {
+  test(`seven compact tabs and radar controls fit ${size.width}×${size.height}`, async ({ page }, testInfo) => {
     await page.setViewportSize(size); await page.goto('/');
     await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
     await page.getByRole('button', { name: 'Show AWC Weather toolbox', exact: true }).click();

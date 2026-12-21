@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { isRecord } from '@zlayer/contracts';
+import { MAX_MAP_ZOOM, MIN_MAP_ZOOM } from '../core/map/zoom';
 import type { MapView } from '../workspace/map/style';
 
 const STORAGE_KEY = 'zlayers-map-view-v1';
@@ -24,7 +25,7 @@ export function readMapView(): MapView | undefined {
       !value.center.every(item => typeof item === 'number' && Number.isFinite(item)) ||
       typeof value.zoom !== 'number' || !Number.isFinite(value.zoom)) return undefined;
     const [longitude, latitude] = value.center;
-    if (latitude < -90 || latitude > 90 || value.zoom < 3 || value.zoom > 13) {
+    if (latitude < -90 || latitude > 90 || value.zoom < MIN_MAP_ZOOM || value.zoom > MAX_MAP_ZOOM) {
       return undefined;
     }
     return { center: [longitude, latitude], zoom: value.zoom,

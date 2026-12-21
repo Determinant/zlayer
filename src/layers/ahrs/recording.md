@@ -16,6 +16,9 @@ start nor end a recording prepared for calibration. Automatic heading observatio
 are not inserted into calibrated instrument replay. Sensor capture belongs to the
 instrument session; replay begins from its confirmed alignment. Explicit instrument Stop or plugin
 disposal ends the recording even if the map continues using automatic heading.
+Selecting [simulator instruments](README.md#simulator-instruments) stops an
+active device recording. SIM offers access to saved recordings only. Simulator
+fixes and attitude never enter a device session or GPX track.
 
 ## Contents
 

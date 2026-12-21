@@ -1,7 +1,7 @@
 import { distanceNm } from '@zlayer/domain';
 import { project } from '../../core/geo/route-corridor';
 import type { TerrainProfile, TerrainProfilePath } from '../terrain/public';
-import type { AirspaceBounds, AirspacePoint, AirspaceVolume } from '@zlayer/contracts';
+import type { AirspaceBounds, AirspaceLimit, AirspacePoint, AirspaceVolume } from '@zlayer/contracts';
 import type { TfrDisplayArea } from '../notams/public';
 
 export type ProfileAirspace = Omit<AirspaceVolume, 'kind'> & { kind: AirspaceVolume['kind'] | 'TFR' };
@@ -123,26 +123,40 @@ function unwrapRings(rings: AirspacePoint[][], reference: number): AirspacePoint
     return ring.map(p => { previous = wrap(p[0], previous); return [previous, -360 * project(p)[1]]; });
   });
 }
-function inside(p: AirspacePoint, rings: AirspacePoint[][]): boolean {
-  let contained = false;
-  // Esri polygon rings include islands and holes. Even/odd membership handles both.
-  for (const ring of rings) for (let i = 1; i < ring.length; i++) {
-    const a = ring[i - 1]!, b = ring[i]!;
-    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < (b[0] - a[0]) * (p[1] - a[1]) / (b[1] - a[1]) + a[0]) contained = !contained;
+
+/** Pair crossings of the infinite line before clipping to the route segment.
+ * Even/odd parity across all rings preserves holes and disconnected islands. */
+function coveredSpans({ a, b }: Segment, rings: AirspacePoint[][]) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], length2 = dx * dx + dy * dy;
+  const hits: number[] = [], spans: [number, number][] = [];
+  if (!length2) return spans;
+  const tolerance = 1e-11 * Math.sqrt(length2); // Perpendicular tolerance in projected degrees.
+  const side = (p: AirspacePoint) => {
+    const cross = dx * (p[1] - a[1]) - dy * (p[0] - a[0]);
+    return Math.abs(cross) <= tolerance ? 0 : cross;
+  };
+  const fraction = (p: AirspacePoint) => ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2;
+  for (const ring of rings) {
+    let before = side(ring[0]!);
+    for (let i = 1; i < ring.length; i++) {
+      const p = ring[i - 1]!, q = ring[i]!, after = side(q);
+      if (before === 0 && after === 0) {
+        // Show travel along either boundary, including the rim of a hole.
+        const u = fraction(p), v = fraction(q);
+        spans.push([Math.min(u, v), Math.max(u, v)]);
+      } else if ((before > 0) !== (after > 0)) {
+        // Count a shared vertex once for a crossing, twice or never for a tangent.
+        const u = fraction(p), v = fraction(q);
+        hits.push(after === 0 ? v : u + (v - u) * (before / (before - after)));
+      }
+      before = after;
+    }
   }
-  return contained;
-}
-function intersections(segment: Segment, rings: AirspacePoint[][]): number[] {
-  const values = [0, 1], [a, b] = [segment.a, segment.b], dx = b[0] - a[0], dy = b[1] - a[1];
-  for (const ring of rings) for (let i = 1; i < ring.length; i++) {
-    const c = ring[i - 1]!, d = ring[i]!, ex = d[0] - c[0], ey = d[1] - c[1];
-    const cross = dx * ey - dy * ex;
-    if (Math.abs(cross) < 1e-14) continue;
-    const t = ((c[0] - a[0]) * ey - (c[1] - a[1]) * ex) / cross;
-    const u = ((c[0] - a[0]) * dy - (c[1] - a[1]) * dx) / cross;
-    if (t > 0 && t < 1 && u >= 0 && u <= 1) values.push(t);
-  }
-  return values.sort((a, b) => a - b).filter((v, i, all) => !i || v - all[i - 1]! > epsilon);
+  hits.sort((x, y) => x - y);
+  const hasBoundary = spans.length > 0;
+  for (let i = 1; i < hits.length; i += 2) spans.push([hits[i - 1]!, hits[i]!]);
+  if (hasBoundary) spans.sort((x, y) => x[0] - y[0]);
+  return spans;
 }
 
 export function profileAirspaceCrossings(paths: TerrainProfilePath[], volumes: ProfileAirspace[]): AirspaceCrossing[] {
@@ -162,13 +176,12 @@ export function profileAirspaceCrossings(paths: TerrainProfilePath[], volumes: P
       const segment: Segment = { ...original, a: [original.a[0] + shift, original.a[1]], b: [original.b[0] + shift, original.b[1]] };
       if (Math.max(segment.a[0], segment.b[0]) < west || Math.min(segment.a[0], segment.b[0]) > east ||
           Math.max(segment.a[1], segment.b[1]) < south || Math.min(segment.a[1], segment.b[1]) > north) continue;
-      const cuts = intersections(segment, rings);
-      for (let i = 1; i < cuts.length; i++) {
-        const from = cuts[i - 1]!, to = cuts[i]!, mid = (from + to) / 2;
-        if (!inside([segment.a[0] + (segment.b[0] - segment.a[0]) * mid, segment.a[1] + (segment.b[1] - segment.a[1]) * mid], rings)) continue;
+      for (const [left, right] of coveredSpans(segment, rings)) {
+        const from = Math.max(0, left), to = Math.min(1, right);
+        if (to - from <= epsilon) continue;
         const startNm = segment.startNm + (segment.endNm - segment.startNm) * from;
         const endNm = segment.startNm + (segment.endNm - segment.startNm) * to;
-        if (last && Math.abs(last.endNm - startNm) < 1e-7) last.endNm = endNm;
+        if (last && startNm <= last.endNm + 1e-7) last.endNm = Math.max(last.endNm, endNm);
         else { last = { volume: details, startNm, endNm }; result.push(last); }
       }
     }
@@ -176,42 +189,57 @@ export function profileAirspaceCrossings(paths: TerrainProfilePath[], volumes: P
   return result.sort((a, b) => a.startNm - b.startNm || b.endNm - a.endNm);
 }
 
+function altitudeFt(limit: AirspaceLimit, ground: number | null, surface?: number): number | null {
+  switch (limit.reference) {
+    case 'UNL': return Infinity;
+    case 'FL': return limit.value * 100;
+    case 'MSL': return limit.value;
+    case 'AGL': return ground !== null ? ground + limit.value : limit.value === 0 ? surface ?? null : null;
+  }
+}
+
 /** AGL uses only complete centerline terrain, never the outer corridor maximum. */
 export function profileAirspaceSlices(crossings: AirspaceCrossing[], terrain: TerrainProfile | undefined, low: number) {
   const slices: AirspaceSlice[] = [], unresolved = new Set<string>();
   const bins = terrain?.bins ?? [];
-  const groundAt = (nm: number) => {
-    let left = 0, right = bins.length;
-    while (left < right) { const mid = (left + right) >>> 1; if (bins[mid]!.endNm < nm) left = mid + 1; else right = mid; }
-    const bin = bins[left];
-    return bin && bin.startNm <= nm && bin.endNm >= nm && bin.centerline.complete ? bin.centerline.elevationFt : null;
-  };
   for (const crossing of crossings) {
-    const { floor, ceiling } = crossing.volume;
-    if (!floor || !ceiling) { unresolved.add(crossing.volume.id); continue; }
-    const needsGround = floor.reference === 'AGL' || ceiling.reference === 'AGL';
-    const cuts = [crossing.startNm, crossing.endNm];
-    if (needsGround) for (const bin of terrain?.bins ?? []) {
-      if (bin.startNm > crossing.startNm && bin.startNm < crossing.endNm) cuts.push(bin.startNm);
-      if (bin.endNm > crossing.startNm && bin.endNm < crossing.endNm) cuts.push(bin.endNm);
+    const { id, floor, ceiling } = crossing.volume;
+    if (!floor || !ceiling || floor.reference === 'UNL' ||
+        (floor.reference === ceiling.reference && ceiling.value <= floor.value)) {
+      unresolved.add(id);
+      continue;
     }
-    cuts.sort((a, b) => a - b);
-    for (let i = 1; i < cuts.length; i++) {
-      const startNm = cuts[i - 1]!, endNm = cuts[i]!;
-      if (endNm - startNm < epsilon) continue;
-      const ground = needsGround ? groundAt((startNm + endNm) / 2) : null;
-      const altitude = (limit: NonNullable<typeof floor>, upper: boolean) => limit.reference === 'UNL' ? Infinity
-        : limit.reference === 'FL' ? limit.value * 100
-        : limit.reference === 'MSL' ? limit.value
-        : ground != null ? ground + limit.value : !upper && limit.value === 0 ? low : null;
-      const floorFt = altitude(floor, false), ceilingFt = altitude(ceiling, true);
-      if (floorFt === null || ceilingFt === null) { unresolved.add(crossing.volume.id); continue; }
-      if (ceilingFt <= floorFt) { if (!needsGround) unresolved.add(crossing.volume.id); continue; }
+    const needsGround = floor.reference === 'AGL' || ceiling.reference === 'AGL';
+    const append = (startNm: number, endNm: number, ground: number | null) => {
+      if (endNm - startNm < epsilon) return;
+      const floorFt = altitudeFt(floor, ground, low), ceilingFt = altitudeFt(ceiling, ground);
+      if (floorFt === null || ceilingFt === null) { unresolved.add(id); return; }
+      // A valid AGL floor can rise above a fixed ceiling over high terrain.
+      if (ceilingFt <= floorFt) { if (!needsGround) unresolved.add(id); return; }
       const last = slices.at(-1);
-      if (last && last.volume.id === crossing.volume.id && last.endNm === startNm && last.floorFt === floorFt && last.ceilingFt === ceilingFt) last.endNm = endNm;
+      if (last && last.volume.id === id && last.endNm === startNm && last.floorFt === floorFt && last.ceilingFt === ceilingFt) last.endNm = endNm;
       else slices.push({ ...crossing, startNm, endNm, floorFt, ceilingFt,
         approximate: needsGround || floor.reference === 'FL' || ceiling.reference === 'FL' });
+    };
+    let cursor = crossing.startNm;
+    if (needsGround) {
+      // Bins are ordered and disjoint. Seek once, then visit only overlaps.
+      let left = 0, right = bins.length;
+      while (left < right) {
+        const mid = (left + right) >>> 1;
+        if (bins[mid]!.endNm <= cursor) left = mid + 1;
+        else right = mid;
+      }
+      for (let i = left; i < bins.length && cursor < crossing.endNm; i++) {
+        const bin = bins[i]!;
+        if (bin.startNm >= crossing.endNm) break;
+        if (cursor < bin.startNm) append(cursor, bin.startNm, null);
+        const endNm = Math.min(bin.endNm, crossing.endNm);
+        append(Math.max(cursor, bin.startNm), endNm, bin.centerline.complete ? bin.centerline.elevationFt : null);
+        cursor = endNm;
+      }
     }
+    append(cursor, crossing.endNm, null);
   }
   return { slices, unresolved: unresolved.size };
 }

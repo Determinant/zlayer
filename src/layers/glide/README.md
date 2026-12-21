@@ -16,7 +16,7 @@ off keeps ownship and selected-point ranges visible and stops airport acquisitio
 and preparation. Its saved setting survives toggling the main planner switch.
 
 The panel follows [shared UI typography and controls](../../../docs/features/shared-ui.md#typography):
-inherited B612, core switches/buttons/inputs and touch sizing. Its compact hierarchy
+inherited B612 and compact switches, buttons and inputs. Its compact hierarchy
 follows Terrain and AWC Weather: a shared 13 px bold toolbox title with labels,
 section headings, legends and explanatory paragraphs at the core 12 px base and
 1.5 line height. Planning assumptions and landing-area
@@ -30,8 +30,9 @@ ownship, airport and landing-area status, preparation date and retry actions sit
 directly below the planning-altitude hint in the inputs section.
 Actions use core's compact controls, and the selected-point
 card uses shared theme colors.
-Text inputs retain core's 14 px desktop / 16 px touch sizing. The native slider,
-switches, actions and disclosure retain shared touch sizing and keyboard-focus treatment.
+Switches, actions, inputs and the disclosure keep a 32 px minimum height on
+all devices. Text inputs use 14 px on desktop and 16 px on touch screens.
+The native slider retains its larger touch target. All controls keep keyboard focus cues.
 
 8:1 is a deliberately reduced planning starting point for light singles such as
 C172/DA40/SR22-class aircraft, not a model-specific POH performance claim. Actual
@@ -104,7 +105,8 @@ Routes publishes its completed `flightProfile` through core's optional plugin
 bridge. Glide consumes the same wind-adjusted solution used by the table and
 graph; it does not solve another flight profile or request weather. Geometry is
 split at vertices and altitude breakpoints, then indexed in a bounding-box tree.
-Height interpolation uses the domain's shared ISA performance-height function.
+Height interpolation follows [NavLog's phase model](../routes/profile.md#altitude-calculation),
+using integrated ISA height for KIAS and linear feet for KTAS.
 Profile gaps are retained in the index so nearby solved sections cannot fill them.
 
 For reverse airport coverage, each cached polar terrain sector supplies the
@@ -135,6 +137,10 @@ If the conversion chunk cannot load, route/manual planning remains available.
 Browsers can retain a failed module import for the page's lifetime; reload after
 reconnecting to retry GPS height conversion. GPS heights are estimates, not
 barometric altimeter readings.
+
+[X-Plane fixes](../ownship/README.md#x-plane-position) supply MSL meters directly.
+Glide converts these to feet without applying a geoid correction or requiring
+device accuracy metadata. The same freshness and −2,000–60,000 ft limits apply.
 
 Manual altitude edits invalidate only the selected point; flight altitude edits
 invalidate only airport and ownship footprints. Both reuse resident terrain

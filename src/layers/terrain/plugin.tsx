@@ -3,7 +3,7 @@ import type { RoutesApi } from '../routes/public';
 import type { PluginExports } from '../../core/layers/bridge';
 import { pluginStorage } from './storage';
 import { terrainPreferences } from './preferences';
-import { DEFAULT_ROUTE_PROFILE, type RoutePlan } from '@zlayer/domain';
+import { DEFAULT_ROUTE_PROFILE, routeFlightSequence, type FlightProfile, type RoutePlan } from '@zlayer/domain';
 import type { CatalogReadSource } from '../../workspace/read-context';
 import { createLayerInput, selectLayerStore, combineLayerStores, createLayerStore } from '../../core/layers/store';
 import type { LayerPlugin } from '../../core/layers/plugin';
@@ -21,24 +21,33 @@ export type TerrainPluginInput = {
   onToggle(): void; onAltitudeChange(value: number | null): void; onCoverageChange(value: TerrainCoverage): void;
 };
 
+function displayedProfile(plan: RoutePlan, routes: readonly RoutePlan[], profile: FlightProfile | undefined) {
+  // Recommendation and procedure previews don't own the active flight. A route
+  // edit and its new NavLog solution can also reach the bridge in either order.
+  if (routes.length !== 1 || routes[0] !== plan || !plan.profile?.aircraft || !profile?.legs.length) return;
+  const points = routeFlightSequence(plan);
+  return points.length === profile.points.length && points.every((point, i) => profile.points[i]!.point === point)
+    ? profile : undefined;
+}
+
 export function createTerrainPlugin() {
   const input = createLayerInput<TerrainPluginInput>();
   const noRoutes: readonly RoutePlan[] = [];
-  const routes = createLayerStore(noRoutes);
-  const routeCruise = createLayerStore<number | undefined>(undefined);
+  const routeState = createLayerStore<{ routes: readonly RoutePlan[]; cruise?: number; profile?: FlightProfile | undefined }>({ routes: noRoutes });
   let setRouteCruise: RoutesApi['setCruiseAltitude'] | undefined;
   const changeAltitude = (value: number | null) => {
     const state = input.require();
     if (state.coverage === 'route' && state.altitude !== null && value !== null && setRouteCruise) setRouteCruise(value);
     else state.onAltitudeChange(value);
   };
-  const effectiveInput = combineLayerStores(input, routeCruise, (state, cruise) => state && ({ ...state,
+  const effectiveInput = combineLayerStores(input, routeState, (state, { routes, cruise, profile }) => state && ({ ...state, routes,
     routeCruise: state.coverage === 'route' && cruise !== undefined,
+    profile: state.coverage === 'route' && state.altitude !== null ? profile : undefined,
     altitude: state.coverage === 'route' && state.altitude !== null && cruise !== undefined ? cruise : state.altitude,
     onAltitudeChange: changeAltitude,
   }));
-  const mapInput = combineLayerStores(effectiveInput, routes, (state, routes) => ({
-    enabled: state!.enabled, routes, catalog: state!.catalog, altitude: state!.altitude, coverage: state!.coverage,
+  const mapInput = selectLayerStore(effectiveInput, state => ({
+    enabled: state!.enabled, routes: state!.routes, catalog: state!.catalog, altitude: state!.altitude, coverage: state!.coverage, profile: state!.profile,
   }));
   const status = createLayerStore<TerrainStatus>({ state: 'idle', interval: 1000 });
   const base = globalThis.location?.href ?? 'http://localhost/';
@@ -46,6 +55,7 @@ export function createTerrainPlugin() {
   const controlsInput = selectLayerStore(input, state => state && ({ enabled: state.enabled, coverage: state.coverage,
     onToggle: state.onToggle, onCoverageChange: state.onCoverageChange }));
   const panelInput = selectLayerStore(effectiveInput, state => state && ({ enabled: state.enabled, altitude: state.altitude, routeCruise: state.routeCruise,
+    profiled: !!state.profile, profileGaps: state.profile?.legs.some(leg => leg.endNm > leg.startNm && !leg.path.length) ?? false,
     coverage: state.coverage, onToggle: state.onToggle, onAltitudeChange: state.onAltitudeChange, onCoverageChange: state.onCoverageChange }));
   function Controls() {
     const state = useLayerSnapshot(controlsInput), current = useLayerSnapshot(status);
@@ -75,14 +85,16 @@ export function createTerrainPlugin() {
         }),
       };
     },
-    connect(bridge, scope) {
-      scope.add(() => routes.publish(noRoutes));
+    connect(bridge) {
       bridge.watch('routes', (api, connection) => {
         setRouteCruise = api?.setCruiseAltitude;
-        connection.add(() => { setRouteCruise = undefined; routeCruise.publish(undefined); routes.publish(noRoutes); });
+        connection.add(() => { setRouteCruise = undefined; routeState.publish({ routes: noRoutes }); });
         if (api) {
-          connection.observe(api.displayedRoutes, routes.publish);
-          connection.observe(api.plan, plan => routeCruise.publish((plan.profile ?? DEFAULT_ROUTE_PROFILE).cruiseAltitudeFt));
+          const displayed = combineLayerStores(api.plan, api.displayedRoutes, (plan, routes) => ({ plan, routes }));
+          connection.observe(combineLayerStores(displayed, api.flightProfile, ({ plan, routes }, profile) => ({
+            routes, cruise: (plan.profile ?? DEFAULT_ROUTE_PROFILE).cruiseAltitudeFt,
+            profile: displayedProfile(plan, routes, profile),
+          })), routeState.publish);
         }
       });
     },

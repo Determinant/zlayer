@@ -1,0 +1,111 @@
+{
+  "capturedAt": "2026-12-16T05:44:55.032077+00:00",
+  "source": "https://zlayer.tedyin.com/api/notams/airports?icaoId=KHRV",
+  "responseSha256": "407ef1c0ccbd0d85e647a15252146265a94c31768d750c6a1912d89cbdb451c9",
+  "checkedAt": 1797399749859,
+  "issues": [
+    {
+      "id": "2353898164541146",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1797365139061,
+        "lastSeenAt": 1797398332973,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "HRV"
+      ],
+      "icaoLocations": [
+        "KHRV",
+        "KZHU"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "2353898164541146",
+          "sourceId": "NMS_ID_2353898164541146",
+          "classification": "DOMESTIC",
+          "number": "013",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "HRV"
+          ],
+          "icaoLocations": [
+            "KZHU"
+          ],
+          "accountability": "NEW",
+          "issuedAt": 1797364860000,
+          "updatedAt": 1797364860000,
+          "sourceUpdatedAt": "2026-12-15T20:01:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1797595200000,
+          "endsAt": 1797634800000,
+          "effectiveStart": "202612181200",
+          "effectiveEnd": "202612182300",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "AIRSPACE UAS WI AN AREA DEFINED AS 2NM RADIUS OF 293333N0901227W (7.2NM NNE GAO) SFC-400FT AGL",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!NEW 12/013 HRV AIRSPACE UAS WI AN AREA DEFINED AS 2NM RADIUS OF 293333N0901227W (7.2NM NNE GAO) SFC-400FT AGL 2612181200-2612182300"
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A4059/26 NOTAMN Q) KZHU/QWULW/IV/BO/W/000/999/2951N09000W005 A) KZHU B) 2612181200 C) 2612182300 E) AIRSPACE UAS WI AN AREA DEFINED AS 2NM RADIUS OF 293333N0901227W (7.2NM NNE GAO) SFC-400FT AGL F) SFC G) 400FT AGL"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "92fac2465433f031a853fbd679e98ae2fcc7f94e2d52810f181ab89306fb68a1"
+        },
+        {
+          "id": "2353898164541146",
+          "sourceId": "NMS_ID_2353898164541146",
+          "classification": "DOMESTIC",
+          "number": "13",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "HRV"
+          ],
+          "icaoLocations": [
+            "KHRV"
+          ],
+          "accountability": "NEW",
+          "issuedAt": 1797364680000,
+          "updatedAt": 1797364860000,
+          "sourceUpdatedAt": "2026-12-15T20:01:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1797595200000,
+          "endsAt": 1797634800000,
+          "effectiveStart": "202612181200",
+          "effectiveEnd": "202612182300",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "AIRSPACE UAS WI AN AREA DEFINED AS 2NM RADIUS OF 293333N0901227W (7.2NM NNE GAO) SFC-400FT AGL",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!NEW 12/013 HRV AIRSPACE UAS WI AN AREA DEFINED AS 2NM RADIUS OF 293333N0901227W (7.2NM NNE GAO) SFC-400FT AGL 2612181200-2612182300"
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "b9b85c37e7641eeb7bc18a4e1eee41ff42cad022fe566b3341b5bfd93ec002d5"
+        }
+      ]
+    }
+  ]
+}

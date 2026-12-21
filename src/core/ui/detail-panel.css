@@ -36,11 +36,10 @@
   color: var(--text-primary);
   font-size: var(--ui-text-compact);
   line-height: var(--ui-line-height);
-  border: 1px solid var(--border-97c7e4-a190);
+  border: 1px solid var(--border-subtle);
   border-radius: 9px 0 0 9px;
-  background: var(--surface-081423-a950);
+  background: var(--surface-panel);
   box-shadow: 0 24px 60px var(--shadow-000000-a480);
-  backdrop-filter: blur(18px);
   transform: translateX(calc(100% + var(--detail-edge-gap)));
 }
 
@@ -69,8 +68,8 @@
   flex-shrink: 0;
   align-items: center;
   gap: var(--ui-panel-gap);
-  padding-right: max(36px, var(--touch-target));
-  min-height: max(36px, var(--touch-target));
+  padding-right: calc(var(--ui-control-height-compact) + var(--ui-space-related));
+  min-height: var(--ui-control-height-compact);
   margin-bottom: 8px;
 }
 
@@ -89,7 +88,7 @@
   min-height: 0;
 }
 
-.close-card { position: absolute; top: 12px; right: 12px; height: max(36px, var(--touch-target)); }
+.close-card { position: absolute; top: 12px; right: 12px; }
 
 .feature-card dl {
   display: grid;
@@ -97,16 +96,16 @@
   gap: 1px;
   overflow: hidden;
   margin: 0 0 14px;
-  border: 1px solid var(--border-97c7e4-a100);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  background: var(--overlay-97c7e4-a80);
+  background: var(--border-subtle);
 }
 
 .feature-card dl div {
   display: grid;
   gap: 2px;
   padding: 8px 10px;
-  background: var(--surface-panel);
+  background: var(--surface-raised);
 }
 
 .feature-card dl div.is-wide {
@@ -120,7 +119,7 @@
 
 .feature-card dd {
   margin: 0;
-  color: var(--text-d6e7f1);
+  color: var(--text-primary);
   font-size: var(--ui-text-compact);
   overflow-wrap: anywhere;
 }

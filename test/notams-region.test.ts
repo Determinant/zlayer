@@ -84,7 +84,7 @@ test('airports in one ARTCC share requests, memory and saved snapshots, retainin
   let wrong = false, writes = 0; const calls: string[] = [];
   let saved: NotamSnapshot[] = [airport, regional];
   t.mock.method(globalThis, 'fetch', async (input: string) => {
-    calls.push(input); assert.equal(input, '/api/notams/regions?artccId=ZOA');
+    calls.push(input); assert.equal(input, '/info-server/api/notams/regions?artccId=ZOA');
     return Response.json(wrong ? airport : regional);
   });
   const client = createNotamsClient({ debounceMs: 0, storage: { read: () => saved,

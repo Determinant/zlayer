@@ -1,6 +1,9 @@
 import { expect, test, type Page, type Locator } from './route-test';
 import type { RulerLayer } from '../../src/layers/ruler/layer';
 import { entryIds } from './route-editor-helpers';
+import { openPluginSettings } from './settings';
+import { gridFixture } from '../fixtures/awc-grids';
+import { WEATHER_NOW } from '../fixtures/awc-advisories';
 
 declare global { interface Window { rulerAudit: { layer: RulerLayer } } }
 test.use({ hasTouch: true });
@@ -237,6 +240,206 @@ test('missing magnetic data keeps true bearing available and leaves magnetic bea
   await expect(page.locator('.ruler-reference')).toHaveText('Magnetic bearing unavailable');
 });
 
+const cruiser = { id: 'ruler', name: 'Cruiser', cruiseTasKt: 120,
+  climb: { cruise: { iasKt: 90, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } };
+
+test('the ruler uses NavLog settings without waypoints and survives Weather and Routes reloads', async ({ page, request }, info) => {
+  await request.post('/__test/reset');
+  await request.post('/__test/awc-grids', { data: { products: [gridFixture('winds')] } });
+  await page.clock.setFixedTime(WEATHER_NOW);
+  await page.addInitScript(aircraft => {
+    localStorage.setItem('zlayers-map-view-v1', JSON.stringify({ version: 1, center: [-122, 37], zoom: 9 }));
+    localStorage.setItem('zlayer-plugin:routes:aircraft', JSON.stringify({ version: 1, aircraft: [aircraft] }));
+  }, { ...cruiser, cruiseFuelGph: 8 });
+  const errors: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto('/');
+  await expect(toggle(page)).toBeEnabled();
+  await toggle(page).click();
+  await page.mouse.click(415, 460); await page.mouse.click(865, 460);
+  const card = page.getByRole('region', { name: 'Ruler measurement' });
+  const estimate = card.getByRole('group', { name: 'Cruise estimate' }), values = estimate.locator('dd');
+  const wind = card.getByRole('switch', { name: 'Winds' });
+  await expect(card).toContainText('Set aircraft in NavLog');
+  await expect(estimate).toHaveCount(0);
+  await expect(page.locator('.ruler-true-bearing')).toHaveText('090°T');
+  await expect(card.locator('.ruler-bearing')).toHaveText(/\d{3}°M/);
+  const original = await card.locator('.ruler-values').innerText();
+  await page.getByRole('button', { name: 'Show NavLog', exact: true }).click();
+  await page.getByRole('button', { name: 'Aircraft Performance' }).click();
+  await page.getByLabel('Saved aircraft').selectOption({ label: cruiser.name });
+  await page.getByRole('button', { name: 'Save & use' }).click();
+  await expect(estimate).toContainText('Cruise 5,500 ft');
+  await expect(wind).toBeChecked();
+  await expect(card.locator('.ruler-bearings')).toContainText('BRG');
+  await expect(values).toHaveText([/\d{3}°M/, '145 kt', '0:12', '1.6']);
+  await expect(estimate.locator('dt')).toHaveText(['HDG', 'GS', 'ETE', 'Fuel US gal']);
+  expect(await values.first().innerText()).not.toBe(await card.locator('.ruler-bearing').innerText());
+  expect(await card.locator('.ruler-values').innerText()).toBe(original);
+  const cruise = page.getByLabel('Default cruise altitude ft MSL');
+  await cruise.fill('11500'); await cruise.press('Enter');
+  await expect(estimate).toContainText('Still air · No coverage');
+  await expect(values).toHaveText(['—', '120 kt', '0:15', '2.0']);
+  const setUnit = async (unit: 'KIAS' | 'KTAS') => {
+    await page.getByRole('button', { name: 'Aircraft Performance' }).click();
+    await page.getByLabel('Cruise speed unit', { exact: true }).selectOption(unit);
+    await page.getByRole('button', { name: 'Save & use' }).click();
+  };
+  await setUnit('KIAS');
+  await expect(values).toHaveText(['—', '143 kt', '0:12', '1.7']);
+  await expect(estimate).toHaveAttribute('title', /120 KIAS .*143\.0 KTAS/);
+  await setUnit('KTAS');
+  await cruise.fill('6500'); await cruise.press('Enter');
+  const setDeparture = async (time: string) => {
+    await page.getByRole('button', { name: /^Estimated departure time UTC/ }).click();
+    const dialog = page.getByRole('dialog', { name: 'Departure', exact: true });
+    await dialog.getByRole('button', { name: 'UTC', exact: true }).click();
+    await dialog.getByLabel('Date', { exact: true }).fill('2026-09-22');
+    await dialog.getByLabel('Time', { exact: true }).fill(time);
+    await dialog.getByRole('button', { name: 'Apply' }).click();
+  };
+  // For 29.6 NM at 120 KTAS the midpoint is 7.4 minutes after ETD.
+  await setDeparture('23:52');
+  await expect(values.nth(1)).toHaveText('160 kt');
+  await expect(estimate).toHaveAttribute('title', /Midpoint .*23:59Z/);
+  await setDeparture('23:55');
+  await expect(estimate).toContainText('Still air · No coverage');
+  await expect(values).toHaveText(['—', '120 kt', '0:15', '2.0']);
+  await setDeparture('22:00');
+  await expect(values.nth(1)).toHaveText('150 kt');
+  await page.getByRole('button', { name: 'Hide NavLog', exact: true }).click();
+  await card.getByRole('button', { name: 'Reverse ruler direction' }).click();
+  await expect(values).toHaveText([/\d{3}°M/, '89 kt', '0:20', '2.7']);
+  const reversed = await card.locator('.ruler-values').innerText();
+  const changePlugin = async (id: string, enabled: boolean) => {
+    await openPluginSettings(page);
+    await page.locator(`.plugin-row[data-plugin="${id}"]`).getByRole('switch', { checked: !enabled }).click();
+    await page.getByLabel('Close settings').click();
+    await expect(card.locator('.ruler-values')).toHaveText(reversed, { useInnerText: true });
+  };
+  await changePlugin('weather-awc', false);
+  await expect(wind).toHaveCount(0);
+  await expect(values).toHaveText(['—', '120 kt', '0:15', '2.0']);
+  await changePlugin('routes', false);
+  await expect(estimate).toHaveCount(0);
+  await expect(card).not.toContainText('NavLog');
+  await changePlugin('weather-awc', true);
+  await expect(estimate).toHaveCount(0);
+  await changePlugin('routes', true);
+  await expect(estimate).toContainText('Cruise 6,500 ft');
+  await expect(values.nth(1)).toHaveText('89 kt');
+  const adjusted = await values.allTextContents();
+  for (const size of [{ width: 320, height: 568 }, { width: 568, height: 320 }]) {
+    await page.setViewportSize(size);
+    await expect(card.getByRole('button', { name: 'Close ruler' })).toBeInViewport({ ratio: 1 });
+    expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+    await page.screenshot({ path: info.outputPath(`ruler-cruise-${size.width}.png`), animations: 'disabled' });
+    await wind.tap();
+    await expect(wind).not.toBeChecked();
+    await expect(estimate).toContainText('Still air');
+    await expect(estimate.locator('dt').nth(1)).toHaveText('GS');
+    await expect(values).toHaveText(['—', '120 kt', '0:15', '2.0']);
+    await expect(card.locator('.ruler-values')).toHaveText(reversed, { useInnerText: true });
+    await page.screenshot({ path: info.outputPath(`ruler-still-${size.width}.png`), animations: 'disabled' });
+    await wind.press('Space');
+    await expect(wind).toBeChecked();
+    await expect(values).toHaveText(adjusted);
+  }
+  await card.getByRole('button', { name: 'New measurement' }).click();
+  await expect(estimate).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a delayed or failed wind refresh cannot replace a blocked ruler track with still-air numbers', async ({ page, request }) => {
+  await request.post('/__test/reset');
+  await request.post('/__test/awc-grids', { data: { products: [gridFixture('winds')] } });
+  await page.clock.install({ time: WEATHER_NOW });
+  await page.addInitScript(aircraft => localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({
+    version: 2, entries: [], profile: { cruiseAltitudeFt: 6500, crossings: [], legs: [], aircraft },
+  })), { ...cruiser, cruiseTasKt: 20 });
+  await page.goto('/');
+  await toggle(page).click();
+  await page.mouse.click(750, 460); await page.mouse.click(400, 460);
+  const estimate = page.getByRole('group', { name: 'Cruise estimate' });
+  await expect(estimate).toContainText('Wind prevents holding track');
+  await expect(estimate).not.toContainText('Outdated forecast');
+  const provenance = await estimate.getAttribute('title');
+  await request.post('/__test/awc-grids', { data: { products: [gridFixture('winds', 2)] } });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const frame = '**/runs/winds-synthetic-2/f1-850.zwg.gz';
+  await page.route(frame, async route => { await held; await route.fulfill({ status: 503 }); });
+  try {
+    const pending = page.waitForRequest(frame);
+    await page.clock.fastForward(600_001);
+    await pending;
+    await expect(estimate).toContainText('Wind prevents holding track');
+    await expect(estimate).toContainText('Outdated forecast');
+    await expect(estimate).toContainText('Refreshing');
+    await expect(estimate).toHaveAttribute('title', provenance!);
+  } finally { release(); }
+  await expect(estimate).toContainText('Refresh failed');
+  await expect(estimate).toContainText('Outdated forecast');
+  await expect(estimate).toContainText('Wind prevents holding track');
+  await expect(estimate.locator('dd')).toHaveCount(0);
+  await expect(estimate).toHaveAttribute('title', provenance!);
+  await page.unroute(frame);
+  await page.clock.fastForward(300_001);
+  await expect(estimate).not.toHaveAttribute('title', provenance!);
+  await expect(estimate).toContainText('Wind prevents holding track');
+  await expect(estimate).not.toContainText('Refresh failed');
+  await expect(estimate).not.toContainText('Outdated forecast');
+});
+
+test('turning wind off or restarting cancels pending ruler samples, and only opting back in resumes them', async ({ page, context, request }) => {
+  await request.post('/__test/reset');
+  const held = 'runs/winds-synthetic-1/f2-850.zwg.gz';
+  await request.post('/__test/awc-grids', { data: { products: [gridFixture('winds')], holdFrame: held } });
+  await page.clock.install({ time: WEATHER_NOW + 2 * 3600_000 });
+  await context.route('**/nav/magnetic-model.json*', route => route.abort());
+  await page.addInitScript(aircraft => localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({
+    version: 2, entries: [], profile: { cruiseAltitudeFt: 4500, crossings: [], legs: [], aircraft },
+  })), cruiser);
+  const estimate = page.getByRole('group', { name: 'Cruise estimate' });
+  const wind = estimate.getByRole('switch', { name: 'Winds' });
+  let samples = 0;
+  page.on('request', req => { if (req.url().endsWith(held)) samples++; });
+  try {
+    await page.goto('/');
+    await toggle(page).click();
+    const pending = page.waitForRequest(req => req.url().endsWith(held));
+    await page.mouse.click(400, 460); await page.mouse.click(750, 460);
+    const sample = await pending;
+    await expect(estimate).toContainText('Still air · Loading');
+    const cancelled = page.waitForEvent('requestfailed', req => req === sample);
+    await wind.click();
+    await cancelled;
+    await expect(estimate).not.toContainText('Loading');
+    await page.getByRole('button', { name: 'New measurement' }).click();
+    await page.mouse.click(400, 460); await page.mouse.click(750, 460);
+    await expect(wind).not.toBeChecked();
+    await page.getByRole('button', { name: 'Close ruler' }).click();
+    await toggle(page).click();
+    await page.mouse.click(400, 460); await page.mouse.click(750, 460);
+    await expect(wind).not.toBeChecked();
+    await page.clock.fastForward(1000);
+    await expect(estimate.locator('dd').nth(1)).toHaveText('120 kt');
+    expect(samples).toBe(1);
+    const resumed = page.waitForRequest(req => req.url().endsWith(held));
+    await wind.click();
+    const next = await resumed;
+    const restarted = page.waitForEvent('requestfailed', req => req === next);
+    await page.getByRole('button', { name: 'New measurement' }).click();
+    await restarted;
+    await expect(estimate).toHaveCount(0);
+  } finally { await request.post('/__test/awc-grids', { data: { releaseFrame: true } }); }
+  await page.mouse.click(750, 460); await page.mouse.click(400, 460);
+  await expect(estimate).toContainText('Outdated forecast');
+  await expect(estimate.locator('dd')).toHaveText([/\d{3}°T/, '84 kt', /0:\d\d/, '—']);
+  await expect(page.locator('.ruler-bearing')).toHaveText('—');
+  await expect(page.locator('.ruler-true-bearing')).toHaveText('270°T');
+});
+
 async function workspaceRulerWithRoute(page: Page) {
   await page.addInitScript(() => localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({ version: 2,
     entries: ['350000N1200000W', '350000N1190000W', '360000N1190000W']
@@ -317,7 +520,7 @@ for (const size of [{ width: 320, height: 568 }, { width: 744, height: 1133 }, {
     for (const control of await page.locator('.ruler-actions button').all()) {
       const box = (await control.boundingBox())!;
       expect(box.width).toBeGreaterThanOrEqual(44);
-      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeCloseTo(32);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: info.outputPath('ruler-workspace.png') });

@@ -20,7 +20,7 @@ export function PluginSettings({ plugins, onChange, error }: {
           {(plugin.status === 'failed' || plugin.status === 'blocked' || plugin.status === 'degraded') && <button type="button" className="ui-button"
             onClick={() => onChange(plugin.id, true)}>Retry {plugin.title}</button>}
         </div>
-        <button type="button" className="ui-button ui-button--quiet plugin-toggle" role="switch" aria-label={plugin.title} aria-checked={plugin.enabled}
+        <button type="button" className="ui-switch" role="switch" aria-label={plugin.title} aria-checked={plugin.enabled}
           onClick={() => onChange(plugin.id, !plugin.enabled)}>
           <span className="switch" aria-hidden="true"><i /></span>
         </button>

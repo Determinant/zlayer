@@ -13,7 +13,7 @@ CONUS-only product and empty space does not establish an absence of weather.
 The info server checks AWC's minute-updated
 [`aircraftreports.cache.xml.gz`](https://aviationweather.gov/data/cache/aircraftreports.cache.xml.gz)
 in the background, using the existing upstream queue and disk cache. It publishes
-schema-2 `PirepSourceSnapshot` at `/api/weather/pireps.json`: source-check time,
+schema-2 `PirepSourceSnapshot` at `/info-server/api/weather/pireps.json`: source-check time,
 source identity and an ordered `records` array containing every original
 `AircraftReport` XML member. Entries with missing or invalid fields, source quality
 flags, oversized report text and duplicate deliveries are all retained verbatim.
@@ -452,7 +452,7 @@ condition fields, including negative reports. No forecast altitude control chang
 these filters.
 The three native selects use core `ui-input ui-input--compact` alongside `ui-field`
 labels, matching the other weather controls' typography, colors and touch sizing.
-The full-row toggle uses core's slim button, matching Radar and Progs.
+The full-row toggle uses core's compact button, matching Radar and Progs.
 
 Fixed screen-size saturated cyan-blue rings mark routine reports; violet rings
 emphasize urgent PIREPs, distinct from active TFR red and upcoming TFR yellow.

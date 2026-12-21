@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isNotamRecord, isNotamSourceIssue, type NotamRecord, type NotamSourceIssue } from '@zlayer/contracts';
 import current from './fixtures/notams-representations-2026-10-09.json';
+import odp from './fixtures/notams-odp-2026-12-19.json';
 import transport from './fixtures/notams-fdc-continuations-2026-10-09.json';
 import { collectNotamRecords, rebaseNotamRecords } from '../tools/info-server/notams/collection';
 import { compareNotamContent } from '../tools/info-server/notams/revision';
@@ -13,8 +14,13 @@ import { parseNotam } from '../src/layers/notams/parser';
 const raw: unknown = current.issues.find(issue => issue.locations[0] === 'N81');
 assert.ok(isNotamSourceIssue(raw));
 const issue: NotamSourceIssue = raw;
-const collapsed = issue.variants.find(record => record.translations.length === 1)!;
-const complete = issue.variants.find(record => record.translations.length === 2)!;
+const dbn: unknown = odp.issues[0];
+assert.ok(isNotamSourceIssue(dbn));
+const renderings = (example: NotamSourceIssue) => ({
+  collapsed: example.variants.find(record => record.translations.length === 1)!,
+  complete: example.variants.find(record => record.translations.length === 2)!,
+});
+const { collapsed, complete } = renderings(issue);
 const records = transport.records.map((value): NotamRecord => { assert.ok(isNotamRecord(value)); return value; });
 const normalized = (text: string) => text.replace(/\s+/g, ' ').trim();
 const changed = (record: NotamRecord, fields: Partial<NotamRecord>) => {
@@ -22,6 +28,9 @@ const changed = (record: NotamRecord, fields: Partial<NotamRecord>) => {
 };
 const replace = (record: NotamRecord, from: string, to: string) => changed(record, {
   text: record.text.replaceAll(from, to), translations: record.translations.map(t => ({ ...t, text: t.text.replaceAll(from, to) })),
+});
+const changeIcao = (record: NotamRecord, from: string, to: string) => changed(record, {
+  translations: record.translations.map(t => t.type === 'OTHER:ICAO' ? { ...t, text: t.text.replace(from, to) } : t),
 });
 const repeated = 'ALL OTHER DATA REMAINS AS PUBLISHED. HAMMONTON MUNI, HAMMONTON, NJ. ';
 
@@ -35,8 +44,10 @@ test('cancelled N81 predecessor identifies the exact transport boundaries withou
   assert.equal(collectNotamRecords({ records: [] }, [old, complete]).records.length, 2);
 });
 
-test('current N81 evidence resolves in either order, retains every raw rendering and constrains sparse replays', () => {
-  const original = JSON.stringify(issue);
+for (const [example, height] of [[issue, '134 FT MSL'], [dbn, '421 FT MSL']] as const) test(
+  `${example.locations[0]} resolves in either order, retains every raw rendering and constrains sparse replays`, () => {
+  const { complete, collapsed } = renderings(example);
+  const original = JSON.stringify(example);
   for (const order of [[collapsed, complete], [complete, collapsed]]) {
     const result = collectNotamRecords({ records: [] }, order);
     assert.equal(result.issues?.length ?? 0, 0); assert.equal(result.records.length, 1);
@@ -51,12 +62,47 @@ test('current N81 evidence resolves in either order, retains every raw rendering
     const bodyOnly = changed(record, { text: complete.text.replace(/^ODP /, '') });
     assert.equal(qualifiedFdcLocalText(bodyOnly), complete.translations[0]!.text);
     assert.equal(parseNotam(bodyOnly).subject, 'ODP');
-    for (const updates of [[collapsed, replace(complete, '134 FT MSL', '135 FT MSL')],
-      [replace(complete, '134 FT MSL', '135 FT MSL'), changed(record, { translations: [] })]]) {
+    for (const updates of [[collapsed, replace(complete, height, '135 FT MSL')],
+      [replace(complete, height, '135 FT MSL'), changed(record, { translations: [] })]]) {
       assert.equal(collectNotamRecords(result, updates).issues?.length, 1);
     }
   }
-  assert.equal(JSON.stringify(issue), original);
+  assert.equal(JSON.stringify(example), original);
+});
+
+test('heading-only ODP continuations require exact boundaries and agreement on every supplied field', () => {
+  const { complete: full, collapsed: repeatedBody } = renderings(dbn);
+  const heading = "W H 'BUD' BARRON, DUBLIN, GA.";
+  const boundary = `599 FT MSL. ${heading} NOTE:`;
+  const conversion = full.translations.find(t => t.type === 'OTHER:ICAO')!;
+  assert.equal(parseFdcIcaoFields(conversion.text).ok, false, 'the placeholder is not a complete Q field');
+  const valid = replace(full, 'undefined', 'QPDAO/IV');
+  for (const reference of [full, valid]) {
+    // Two interruptions immediately precede "TREES BEGINNING ...".
+    const alternate = [reference, repeatedBody].map(r => replace(r, heading, 'TREES FIELD, SOME CITY, FL.'));
+    assert.equal(collectNotamRecords({ records: [] }, alternate).records[0]?.text, alternate[0]!.text);
+  }
+  const invalid = [
+    [full, repeatedBody].map(r => replace(r, heading, 'SAMPLE FIELD, FL.')),
+    [full, repeatedBody].map(r => replace(r, 'TAKEOFF MINIMUMS AND (OBSTACLE)', 'OTHER PROCEDURE')),
+    ...[`599 FT MSL. ${heading} ${heading} NOTE:`, `599 ${heading} FT MSL. NOTE:`,
+      `599 FT MSL. ${heading} EXC HEL NOTE:`, boundary.replace('GA.', 'FL.'), boundary.replace('599', '598')]
+      .map(text => [full, replace(repeatedBody, boundary, text)]),
+    [full, replace(repeatedBody, '421 FT MSL.', `421 FT MSL. ${heading}`)],
+    [full, replace(repeatedBody, '2612240901EST', '2612240902EST')],
+    [full, replace(repeatedBody, 'DBN ODP', 'DBN (U) ODP')],
+    [changed(full, { translations: full.translations.filter(t => t !== conversion) }), repeatedBody],
+    [changeIcao(full, 'undefined', 'UNKNOWN'), repeatedBody],
+    [changeIcao(full, 'NBO/A', 'NBO/W'), repeatedBody],
+    [changeIcao(full, 'A) KDBN', 'A) KABC'), repeatedBody],
+    [changeIcao(full, 'C) 2612240901EST', 'C) 2612240901'), repeatedBody],
+    [changeIcao(full, '421 FT MSL.', '420 FT MSL.'), repeatedBody],
+    [full, changed(repeatedBody, { translations: [...repeatedBody.translations,
+      { ...conversion, text: conversion.text.replace('KZTL', 'KZMP') }] })],
+  ];
+  for (const pair of invalid) for (const order of [pair, [...pair].reverse()]) {
+    assert.equal(collectNotamRecords({ records: [] }, order).issues?.length, 1);
+  }
 });
 
 test('field-only FDC conversion is complete evidence, never an invented ICAO notice identity', () => {
@@ -74,8 +120,7 @@ test('field-only FDC conversion is complete evidence, never an invented ICAO not
 
 test('missing witnesses, altered content and malformed continuation envelopes remain unresolved', () => {
   const withoutIcao = changed(complete, { translations: complete.translations.filter(t => t.type !== 'OTHER:ICAO') });
-  const alteredIcao = (from: string, to: string) => changed(complete, { translations: complete.translations.map(t =>
-    t.type === 'OTHER:ICAO' ? { ...t, text: t.text.replace(from, to) } : t) });
+  const alteredIcao = (from: string, to: string) => changeIcao(complete, from, to);
   const pairs: [NotamRecord, NotamRecord][] = [
     [collapsed, withoutIcao], [changed(collapsed, { translations: [] }), complete],
     [collapsed, changed(complete, { translations: complete.translations.filter(t => t.type !== 'LOCAL_FORMAT') })],
@@ -90,6 +135,7 @@ test('missing witnesses, altered content and malformed continuation envelopes re
     [collapsed, alteredIcao('A) N81', 'A) N82')],
     [collapsed, alteredIcao('QPDAO', '')],
     [collapsed, alteredIcao('QPDAO', 'UNKNOWN')],
+    [collapsed, alteredIcao('QPDAO/I', 'undefined')],
     [collapsed, alteredIcao('2610091505', '2610091605')],
     [collapsed, alteredIcao('2810101505EST', '2810101505')],
     [collapsed, changed(complete, { schedule: 'DLY 0800-1700' })],

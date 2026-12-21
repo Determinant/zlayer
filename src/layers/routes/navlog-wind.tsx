@@ -18,7 +18,7 @@ export function NavLogWind({ performance }: { performance: FlightLegPerformance 
 
 export function NavLogWindDetails({ flight }: { flight: RouteFlightState }) {
   if (!flight.windError && flight.departureTime === undefined && !flight.forecast) return null;
-  return <details className="ui-disclosure ui-disclosure--slim navlog-wind-details">
+  return <details className="ui-disclosure ui-disclosure--compact navlog-wind-details">
     <summary>{flight.windError ? 'Wind failure details' : 'Wind source & timing'}</summary>
     {flight.windError && <p className="ui-note navlog-warning">{flight.windError}</p>}
     <dl className="navlog-source-fields ui-meta">

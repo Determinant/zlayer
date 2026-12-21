@@ -89,7 +89,8 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
   }
   source('pireps', input.pireps, INFO_FRESHNESS.advisory,
     { coverage: input.pireps.ready ? 'complete' : 'unknown' });
-  source('tfrs', input.tfrs, INFO_FRESHNESS.tfrs, { coverage: input.tfrs.unresolvedRecords ? 'partial' : 'complete',
+  const indexUnknown = !input.tfrs.ready || input.tfrs.error === 'index-empty-unconfirmed' || input.tfrs.error === 'refresh-failed';
+  source('tfrs', input.tfrs, INFO_FRESHNESS.tfrs, { coverage: indexUnknown ? 'unknown' : input.tfrs.unresolvedRecords ? 'partial' : 'complete',
     errorIsWarning: input.tfrs.error === 'incomplete-details' && input.tfrs.sourceConflictOnly === true });
   const feed = input.notams;
   if (feed.enabled) {

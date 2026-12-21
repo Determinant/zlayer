@@ -63,8 +63,6 @@
     grid-template-columns: auto minmax(0, 1fr) auto;
     column-gap: 6px;
   }
-  .route-fit span { display: none; }
-  .route-fit { width: max(34px, var(--touch-target)); padding: 0; justify-content: center; }
   .flight-category-legend { bottom: 9px; left: 9px; gap: 6px; max-width: calc(100% - 72px); }
   .flight-category-legend small { display: none; }
 }
@@ -72,22 +70,24 @@
 /* Phone editing gets the full width. Short landscape windows keep one row so
  * map panels still have usable height. */
 @media (max-width: 600px) and (min-height: 400px) {
-  :root { --routebar-height: calc(var(--route-editor-height) + max(36px, var(--touch-target)) + 20px); }
+  :root { --routebar-height: calc(var(--route-editor-height) + var(--ui-control-height-compact) + 20px); }
   .route-input {
-    grid-template-rows: var(--route-editor-height) max(36px, var(--touch-target));
+    grid-template-rows: var(--route-editor-height) var(--ui-control-height-compact);
     gap: 6px 8px;
   }
   .route-editor { grid-column: 1 / -1; }
   .route-menu { grid-column: 1; grid-row: 2; }
   .route-heading > span { display: inline; }
   .route-tools, .app-shell > .route-bar .route-tools { grid-column: 2 / -1; grid-row: 2; gap: 8px; }
-  .route-fit { width: auto; padding: 0 10px; }
-  .route-fit span { display: inline; }
+}
+
+@media (max-width: 370px), (max-width: 600px) and (height < 400px) {
+  .route-fit span { display: none; }
+  .route-fit { min-width: 0; width: var(--ui-control-height-compact); padding: 0; }
 }
 
 @media (max-width: 370px) and (min-height: 400px) {
-  .route-heading > span, .route-fit span { display: none; }
-  .route-fit { width: max(34px, var(--touch-target)); padding: 0; }
+  .route-heading > span { display: none; }
   .route-tools, .app-shell > .route-bar .route-tools { gap: 4px; }
   .route-recommend { padding-inline: 6px; }
 }

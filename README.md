@@ -5,11 +5,11 @@ phones, tablets and desktops. Use it to plan routes on FAA charts, read approach
 plates, and check aviation weather and NOTAMs. It runs in a browser and can be
 installed as a progressive web app (PWA), with regional downloads for offline use.
 
-You can use it at [zlayer.tedyin.com](https://zlayer.tedyin.com/). You don't need an
-account or subscription, and ZLayer will stay free. The [About page](https://zlayer.tedyin.com/about/)
-has answers to common questions about installation, offline use and data sources.
+**[Open ZLayer at zlayer.fly](https://zlayer.fly/)** without an account or
+subscription. ZLayer will stay free. The [About page](https://zlayer.fly/about/)
+covers installation, offline use and data sources.
 
-[![ZLayer with FAA charts, a planned route, terrain contours, and airport information](public/about/workspace.webp)](https://zlayer.tedyin.com/)
+[![ZLayer with FAA charts, a planned route, terrain contours, and airport information](public/about/workspace.webp)](https://zlayer.fly/)
 
 *Check chart editions and weather times in the app; the screenshot is an example.*
 
@@ -34,7 +34,7 @@ including feature pins and approach attachments, for later use.
 
 ## Using ZLayer
 
-1. Open [zlayer.tedyin.com](https://zlayer.tedyin.com/) in a browser with WebGL2.
+1. Open [zlayer.fly](https://zlayer.fly/) in a browser with WebGL2.
 2. To install on iPhone or iPad, use Safari → Share → **Add to Home Screen**.
    On Android, use Chrome's install or **Add to Home Screen** option.
    You can also use a desktop browser tab.
@@ -43,9 +43,11 @@ including feature pins and approach attachments, for later use.
    Disconnect from the network and check the charts and plates you need before
    relying on them offline.
 
-Routes, settings and downloads belong to the browser or installed app where you
-saved them. They do not sync between devices; you can copy or share route text to
-move a route to another device.
+Routes, settings and downloads stay in the browser or installed app where you
+saved them. They don't sync between devices or transfer to a new domain.
+If you used the previous address, install ZLayer from [zlayer.fly](https://zlayer.fly/)
+and download your regions again. You can copy or share route text to move a route
+between installations or devices.
 
 A regional download includes VFR and IFR low/high charts, navigation data,
 applicable procedure and Chart Supplement books, and plates available only as
@@ -82,7 +84,7 @@ npm ci
 npm run dev
 ```
 
-The development server proxies weather and NOTAM requests to `https://zlayer.tedyin.com`
+The development server proxies weather and NOTAM requests to `https://zlayer.fly`
 and FAA chart assets to `charts.tedyin.com`. This uses the same data feeds as
 production. To run your own weather and NOTAM backend, see the
 [info server guide](tools/info-server/README.md).

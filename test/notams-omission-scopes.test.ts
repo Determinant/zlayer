@@ -10,6 +10,7 @@ import intl from './fixtures/notams-rkti-2026-10-11.json';
 import johCapture from './fixtures/notams-evidence-2026-10-08.json';
 import fimCapture from './fixtures/notams-fim-association-2026-10-22.json';
 import fraCapture from './fixtures/notams-fra-association-2026-10-28.json';
+import hrvCapture from './fixtures/notams-hrv-limits-2026-12-16.json';
 import { recordWithRevision } from '../tools/info-server/notams/normalize';
 import { compareNotamContent, resolveNotamRevision, resolveNotamFilingScope } from '../tools/info-server/notams/revision';
 import { collectNotamRecords, rebaseNotamRecords } from '../tools/info-server/notams/collection';
@@ -20,6 +21,7 @@ import { permutations, batchPartitions } from './helpers/permutations';
 const issues = capture.issues.map(value => { assert.ok(isNotamSourceIssue(value)); return value; });
 const fim: NotamSourceIssue = (() => { const value: unknown = fimCapture.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 const fra: NotamSourceIssue = (() => { const value: unknown = fraCapture.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
+const hrv: NotamSourceIssue = (() => { const value: unknown = hrvCapture.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 type NotamCollection = ReturnType<typeof collectNotamRecords>;
 const changed = (record: NotamRecord, patch: Partial<NotamRecord>) => {
   const { revision: _revision, ...facts } = record; return recordWithRevision({ ...facts, ...patch });
@@ -277,6 +279,55 @@ test('only a recognized leading keyword may be omitted, with the entire native b
   assert.equal(resolveNotamRevision(unbound).kind, 'unresolved', 'an international native header is not a domestic month/number');
 });
 
+test('domestic AIRSPACE scopes preserve F/G limits repeated exactly in the complete native body', () => {
+  const resolved = assertResolved(hrv.variants);
+  assert.deepEqual(resolved.icaoLocations, ['KHRV', 'KZHU']);
+  assert.deepEqual(resolved.sourceIcaoLocations, [['KHRV'], ['KZHU']]);
+  assert.equal(resolved.text, hrv.variants[0]!.text);
+  assert.equal(compareNotamContent(...hrv.variants as [NotamRecord, NotamRecord]).association?.outcome, 'proved');
+  // Invented combinations of the captured native and conversion envelopes.
+  for (const header of ['12/013', 'A4059/26']) for (const location of ['HRV', 'KHRV', 'KZHU'])
+    for (const [lower, upper] of [['SFC', '400FT AGL'], ['SFC', '400FT MSL'], ['SFC', 'FL180'], ['SFC', 'UNL'],
+      ['100FT AGL', '400FT AGL'], ['100FT MSL', '400FT MSL'], ['FL100', 'FL180']] as const) for (const compact of [false, true]) {
+      const pair = hrv.variants.map(r => changed(r, { text: r.text.replace('SFC-400FT AGL', `${lower}-${upper}`),
+        translations: r.translations.map(t => {
+          let text = t.text.replaceAll('400FT AGL', upper).replaceAll('SFC', lower)
+            .replace('A4059/26', header).replace('A) KZHU', `A) ${location}`);
+          if (compact) text = `<pre>\n${text.replace(/([QA-G]\)) /g, '$1').replaceAll(' ', '\n')}\n</pre>`;
+          return { ...t, text };
+        }),
+      }));
+      assert.deepEqual(assertResolved(pair).icaoLocations, ['KHRV', 'KZHU']);
+    }
+});
+
+test('domestic scope proof rejects unbound, partial or contradictory converted altitude limits', () => {
+  const [a, b] = hrv.variants as [NotamRecord, NotamRecord];
+  const conversion = (from: string, to: string) => changed(a, { translations: a.translations.map(t =>
+    t.type === 'OTHER:ICAO' ? { ...t, text: t.text.replace(from, to) } : t) });
+  const contrary = [
+    conversion('F) SFC', 'F) 100FT AGL'), conversion('G) 400FT AGL', 'G) 500FT AGL'),
+    conversion('G) 400FT AGL', 'G) 400FT MSL'), conversion('G) 400FT AGL', 'G) 400M AGL'),
+    conversion('F) SFC ', ''), conversion(' G) 400FT AGL', ''),
+    conversion('SFC-400FT AGL F)', 'SFC-500FT AGL F)'),
+    conversion('G) 400FT AGL', 'G) 400FT AGL EXC EMERGENCY'),
+    conversion('A4059/26', 'A4059/25'), conversion('B) 2612181200', 'B) 2612181201'),
+  ];
+  for (const mutation of contrary) for (const order of permutations([a, b, mutation])) for (const batches of batchPartitions(order)) {
+    let state: NotamCollection = { records: [] };
+    for (const batch of batches) state = collectNotamRecords(state, batch);
+    assert.equal(state.issues?.length, 1, JSON.stringify(mutation));
+    assert.equal(collectNotamRecords(state, [a, b]).issues?.length, 1);
+  }
+  for (const [from, to] of [['AIRSPACE', 'NAV'], ['SFC-400FT AGL', 'ACTIVITY'], ['SFC-400FT AGL', 'SFC-400FT AGL EXC EMERGENCY']] as const) {
+    const pair = hrv.variants.map(r => changed(r, { text: r.text.replace(from, to),
+      translations: r.translations.map(t => ({ ...t, text: t.text.replace(from, to) })),
+    }));
+    assert.equal(resolveNotamRevision(pair).kind, 'unresolved', 'F/G needs a complete matching terminal AIRSPACE range');
+  }
+  assert.equal(collectNotamRecords({ records: [], issues: [{ ...hrv, variantsTruncated: true }] }, hrv.variants).issues?.length, 1);
+});
+
 test('complementary scopes reject changed identity, body, validity, FIR and unsupported third evidence', () => {
   const [a, b] = scopePair() as [NotamRecord, NotamRecord];
   const conversion = (from: string, to: string) => changed(b, { translations: b.translations.map(t =>
@@ -354,6 +405,7 @@ for (const fixture of [
   { name: 'FIM', at: fimCapture.checkedAt, scopes: [fim], years: [] },
   { name: 'FIM native padding', at: fimCapture.checkedAt, scopes: [{ ...fim, variants: [...fim.variants, paddedNative(fim.variants[1]!)] }], years: [] },
   { name: 'FRA ICAO station and FIR roles', at: Date.parse(fraCapture.capturedAt), scopes: [fra], years: [] },
+  { name: 'HRV repeated AIRSPACE limits', at: hrvCapture.checkedAt, scopes: [hrv], years: [] },
 ]) test(`authenticated restore clears ${fixture.name}, serves every retained scope, and preserves clocks and admission`, async () => {
   const directory = await mkdtemp(join(tmpdir(), 'notam-omission-scopes-')), state = join(directory, 'production');
   const at = fixture.at;

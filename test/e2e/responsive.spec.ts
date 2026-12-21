@@ -9,6 +9,11 @@ async function openAirport(page: Page) {
   await expect(page.locator('.feature-card')).toBeVisible();
 }
 
+async function compactIcon(control: Locator) {
+  await expect(control).toHaveCSS('width', '32px');
+  await expect(control).toHaveCSS('height', '32px');
+}
+
 async function touchTarget(control: Locator) {
   const box = (await control.boundingBox())!;
   // Translated panels can report 43.9999847 for a 44px control. Allow only
@@ -16,6 +21,60 @@ async function touchTarget(control: Locator) {
   expect(box.width).toBeGreaterThanOrEqual(44 - 0.001);
   expect(box.height).toBeGreaterThanOrEqual(44 - 0.001);
 }
+
+for (const hasTouch of [false, true]) test.describe(hasTouch ? 'touch' : 'mouse', () => {
+  test.use({ hasTouch, viewport: hasTouch ? { width: 320, height: 568 } : { width: 1280, height: 900 } });
+
+  test('Settings uses regular controls and AWC and NavLog share compact controls', async ({ page }) => {
+    const style = (control: Locator) => control.evaluate(element => {
+      const { height, fontSize, fontWeight, lineHeight, padding } = getComputedStyle(element);
+      return { height, fontSize, fontWeight, lineHeight, padding };
+    });
+    const regular = { height: '44px', fontSize: '15px', fontWeight: '400', lineHeight: '21px', padding: '8px 12px' };
+    const compact = { height: '32px', fontSize: '12px', fontWeight: '400', lineHeight: '18px', padding: '5px 8px' };
+    const field = { ...compact, padding: '3px 6px', fontSize: hasTouch ? '16px' : '14px', lineHeight: hasTouch ? '24px' : '21px' };
+
+    await page.goto('/');
+    await page.getByLabel('Settings and offline downloads').click();
+    expect(await style(page.getByRole('button', { name: 'About ZLayer' }))).toEqual(regular);
+    expect(await style(page.getByRole('tab', { name: 'General' })))
+      .toEqual({ ...regular, fontSize: '14px', fontWeight: '700', lineHeight: '19.6px' });
+    // Browsers can report "normal" for the line height of a native select.
+    expect(await style(page.getByRole('combobox', { name: 'FAA data cycle' })))
+      .toMatchObject({ height: '44px', fontSize: '16px', fontWeight: '400', padding: '9px 10px' });
+    expect(await style(page.locator('.reset-settings summary')))
+      .toEqual({ ...regular, fontSize: '16px', fontWeight: '700', lineHeight: '22.4px', padding: '6px 0px' });
+    await page.getByRole('tab', { name: 'Plugins' }).click();
+    const plugin = page.locator('.plugin-list').getByRole('switch').first();
+    expect(await style(plugin)).toEqual({ ...regular, padding: '8px 4px' });
+    await expect(plugin.locator('.switch')).toHaveCSS('width', '44px');
+    await expect(plugin.locator('.switch')).toHaveCSS('height', '26px');
+    await page.getByLabel('Close settings').click();
+
+    await page.getByRole('button', { name: 'Show NavLog' }).click();
+    const departure = page.getByRole('button', { name: /^Estimated departure time UTC/ });
+    expect(await style(departure)).toEqual(compact);
+    expect(await style(page.getByRole('spinbutton', { name: 'Default cruise altitude ft MSL' }))).toEqual(field);
+    await page.getByRole('button', { name: 'Hide NavLog' }).click();
+
+    await page.getByRole('button', { name: 'Show AWC Weather toolbox' }).click();
+    const weather = page.getByRole('switch', { name: 'Show AWC weather', exact: true });
+    expect(await style(weather)).toEqual({ ...compact, padding: '4px' });
+    await expect(weather.locator('.switch')).toHaveCSS('width', '27px');
+    await expect(weather.locator('.switch')).toHaveCSS('height', '16px');
+    await weather.click();
+    expect(await style(page.getByRole('button', { name: 'Now', exact: true }))).toEqual(compact);
+    const summary = page.locator('.awc-source-status > summary');
+    await expect(summary).toHaveCSS('min-height', '32px');
+    expect(await style(summary)).toMatchObject({ padding: '4px 0px', fontSize: '12px', fontWeight: '400', lineHeight: '18px' });
+    const winds = page.getByRole('tab', { name: 'Winds' });
+    expect(await style(winds)).toEqual({ ...compact, fontWeight: '700', padding: '5px 4px' });
+    await winds.click();
+    expect(await style(page.getByRole('combobox', { name: 'Forecast downloads' })))
+      .toMatchObject({ height: '32px', fontSize: field.fontSize, fontWeight: '400', padding: '3px 6px' });
+    expect(await style(page.getByRole('switch', { name: 'Show winds', exact: true }))).toEqual(compact);
+  });
+});
 
 async function inside(control: Locator, bounds: { left: number; top: number; right: number; bottom: number }) {
   await expect.poll(async () => {
@@ -72,7 +131,7 @@ for (const [width, height] of [
     await page.locator('.maplibregl-ctrl-zoom-in').click({ trial: true });
     await openAirport(page);
     await touchTarget(page.getByLabel('Add KSBA to end of route'));
-    await touchTarget(page.getByLabel('Close detail'));
+    await compactIcon(page.getByLabel('Close detail'));
     const body = page.locator('.feature-card-content');
     expect((await body.boundingBox())!.height).toBeGreaterThanOrEqual(60);
     await page.getByRole('tab', { name: 'Plates', exact: true }).click();
@@ -106,10 +165,11 @@ test('recommendations and settings respect safe areas in portrait and landscape'
   await page.getByRole('textbox', { name: 'Add route waypoint', exact: true }).fill('KSBA KSMO');
   await page.getByRole('button', { name: 'Advise', exact: true }).click();
   await inside(page.locator('.route-recommendations'), { left: 0, top: 59, right: 393, bottom: 818 });
-  await touchTarget(page.getByLabel('Close recommendations'));
+  await compactIcon(page.getByLabel('Close recommendations'));
   const use = page.getByRole('button', { name: /^Use / }).first();
   await expect(use).toBeVisible();
-  await touchTarget(use);
+  await expect(use).toHaveCSS('height', '32px');
+  expect((await use.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   await use.scrollIntoViewIfNeeded();
   await inside(use, { left: 0, top: 59, right: 393, bottom: 818 });
   await page.getByLabel('Close recommendations').click();

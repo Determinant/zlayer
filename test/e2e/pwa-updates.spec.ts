@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import app from '../../package.json' with { type: 'json' };
 
 test.beforeEach(async ({ request }) => { await request.post('/__test/reset'); });
 test.afterEach(async ({ request }) => { await request.post('/__test/reset'); });
@@ -9,7 +10,7 @@ const versionSelector = 'meta[name="zlayer-version"]';
 
 async function nextVersion(page: Page): Promise<string> {
   const current = await page.locator(versionSelector).getAttribute('content');
-  expect(current).toMatch(/^v0\.1\.0\+g[a-f0-9]{7}\.b[a-f0-9]{8}$/);
+  expect(current?.split('+')).toEqual([`v${app.version}`, expect.stringMatching(/^g[a-f0-9]{7}\.b[a-f0-9]{8}$/)]);
   return current!.replace(/\.b[a-f0-9]{8}$/, `.b${release.slice(0, 8)}`);
 }
 

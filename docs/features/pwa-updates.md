@@ -10,11 +10,11 @@ pin the app to that release. Settings → **App updates** always shows the runni
 version, offers **Check for updates**, and
 keeps **Update now** available after dismissal.
 
-Versions use `v0.1.0+g1234567.b89abcdef`: the version from `package.json`
-(currently `0.1.0`), the first seven characters of the Git commit, and the first
-eight characters of the build hash. Bump `package.json` and its lockfile for a
-new semantic version. Builds read the full commit from `git rev-parse HEAD`;
-when building a source archive without Git metadata, supply the full commit in
+In `v0.2.0+g1234567.b89abcdef`, `0.2.0` comes from the root `package.json`,
+`1234567` identifies the Git commit and `89abcdef` starts the build hash.
+Update the root package and lockfile together for a new PWA version.
+Builds read the full commit from `git rev-parse HEAD`.
+When building a source archive without Git metadata, supply the full commit in
 `ZLAYER_GIT_COMMIT`.
 
 Update comparisons and cache keys retain a longer, 16-character internal ID.

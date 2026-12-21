@@ -2,13 +2,15 @@ import { useId } from 'react';
 import type { AhrsSnapshot } from './layer';
 
 /** GPS and uncertainty warnings preserve live attitude; calibration faults hide the indication. */
-export function Horizon({ attitude, crossed, warning }: Pick<AhrsSnapshot, 'attitude' | 'crossed' | 'warning'>) {
+export function Horizon({ attitude, simulator, crossed, warning }: Pick<AhrsSnapshot, 'attitude' | 'simulator' | 'crossed' | 'warning'>) {
   const id = useId();
-  const roll = Number.isFinite(attitude?.roll) ? attitude!.roll : 0;
-  const pitch = Number.isFinite(attitude?.pitch) ? Math.max(-85, Math.min(85, attitude!.pitch)) : 0;
-  const indicated = warning !== 'Calibration' && attitude !== null;
+  const tilt = simulator?.tilt ?? attitude;
+  const roll = Number.isFinite(tilt?.roll) ? tilt!.roll : 0;
+  const pitch = Number.isFinite(tilt?.pitch) ? Math.max(-85, Math.min(85, tilt!.pitch)) : 0;
+  const indicated = warning !== 'Calibration' && tilt !== null;
+  const pending = warning === 'No attitude' ? 'Waiting for simulator attitude.' : 'Awaiting calibration.';
   return <svg className="ahrs-horizon" viewBox="0 0 320 248" role="img"
-    aria-label={`Attitude indicator${crossed ? ` — ${warning}` : ''}. ${indicated ? `Roll ${roll.toFixed(1)}°, pitch ${pitch.toFixed(1)}°.` : 'Awaiting calibration.'}`}>
+    aria-label={`Attitude indicator${crossed ? ` — ${warning}` : ''}. ${indicated ? `Roll ${roll.toFixed(1)}°, pitch ${pitch.toFixed(1)}°.` : pending}`}>
     <defs>
       <clipPath id={`${id}-clip`}><rect x="1" y="1" width="318" height="246" rx="10" /></clipPath>
       <linearGradient id={`${id}-sky`} x2="0" y2="1"><stop stopColor="#183d59" /><stop offset="1" stopColor="#397c9e" /></linearGradient>

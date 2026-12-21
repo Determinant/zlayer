@@ -1,8 +1,9 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /info-server/
 Disallow: /chart-data/
 Disallow: /faa-procedures/
 Disallow: /source/
 
-Sitemap: https://zlayer.tedyin.com/sitemap.xml
+Sitemap: https://zlayer.fly/sitemap.xml

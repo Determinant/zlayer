@@ -1,36 +1,46 @@
 import { memo, useMemo, useState } from 'react';
 import type { RoutePlan } from '@zlayer/domain';
 import type { AhrsSnapshot } from './layer';
-import { HSI_FULL_SCALE_NM, legGuidance, nearestLeg, type HsiLeg } from './navigation';
+import { HSI_FULL_SCALE_NM, hsiLegs, legGuidance, nearestLeg, type HsiLeg } from './navigation';
 import { magneticBearing, magneticField, type MagneticModel } from '../../core/geo/magnetic-model';
 
 const degrees = (value: number | null) => value === null ? '—' : `${String(Math.round(value) % 360).padStart(3, '0')}°`;
 const nm = (value: number | undefined) => value === undefined ? '—' : value < 100 ? value.toFixed(1) : Math.round(value).toString();
+const legLabel = (leg: HsiLeg) => `${leg.approach ? `${leg.approach} · ` : ''}${leg.from} → ${leg.to}`;
 
 /** Freeze stowed route calculations without losing the selected leg. */
 export const Hsi = memo(function Hsi({ state, route, magneticModel }: {
   state: AhrsSnapshot; route?: Pick<RoutePlan, 'legs'> | undefined; active?: boolean;
   magneticModel?: MagneticModel | null | undefined;
 }) {
-  // The CDI has no procedure sequencing or curved-path model. Never replace an
-  // approach/hold/arc with endpoint guidance that cuts across its depicted path.
-  const legs = useMemo<HsiLeg[]>(() => (route?.legs ?? []).flatMap((leg, index) =>
-    leg.approachPhase || leg.owners.some(owner => owner.kind === 'approach') || (leg.geometry && leg.geometry.length > 2)
-      ? [] : [{
-        key: JSON.stringify([index, leg.from.ident, leg.to.ident, leg.from.feature.geometry.coordinates, leg.to.feature.geometry.coordinates]),
-        from: leg.from.ident, to: leg.to.ident,
-        start: leg.from.feature.geometry.coordinates, end: leg.to.feature.geometry.coordinates,
-      }]), [route?.legs]);
+  const legs = useMemo(() => hsiLegs(route?.legs ?? []), [route?.legs]);
   const omittedLegs = (route?.legs.length ?? 0) - legs.length;
   const [selection, setSelection] = useState('auto');
   const selected = legs.find(leg => leg.key === selection);
   const inertialLive = state.phase === 'ready' && state.attitude !== null && Number.isFinite(state.attitude.yaw) &&
     ['tracking', 'coasting', 'degraded'].includes(state.attitude.status);
-  const heading = state.hsiHeading?.degrees ?? null;
-  const headingValid = heading !== null && state.hsiHeading?.source === 'ahrs' && inertialLive &&
+  // Variation changes slowly: evaluate once per fix/height/day, not at IMU cadence.
+  const longitude = state.position?.[0], latitude = state.position?.[1];
+  const simulated = state.phase === 'simulator';
+  // Simulator MSL height is not the ellipsoid height expected by WMM.
+  const ellipsoidHeight = simulated ? null : state.altitude;
+  const day = Math.floor(Date.now() / 86_400_000) * 86_400_000;
+  const field = useMemo(() => magneticModel && longitude !== undefined && latitude !== undefined
+    ? magneticField(magneticModel, [longitude, latitude], ellipsoidHeight, day) : null,
+  [magneticModel, longitude, latitude, ellipsoidHeight, day]);
+  const declination = field && field.horizontal >= 6000 && Math.abs(latitude!) < 90 ? field.declination : null;
+  const direct = state.simulator?.heading;
+  // Guidance geometry uses true north. A magnetic-only sample can still
+  // drive the rose without variation, but cannot orient a true course or track.
+  const heading = direct?.degrees ?? state.hsiHeading?.degrees ?? null;
+  const trueHeading = direct?.magnetic
+    ? declination === null ? null : (direct.degrees + declination + 360) % 360
+    : heading;
+  const magneticOnly = heading !== null && trueHeading === null;
+  const headingValid = !!direct || (heading !== null && state.hsiHeading?.source === 'ahrs' && inertialLive &&
     state.warning !== 'Motion' &&
     state.attitude!.headingStatus === 'tracking' && state.attitude!.attitudeStd[2] <= 20 &&
-    state.attitude!.status !== 'degraded' && Math.abs((heading - state.attitude!.yaw + 540) % 360 - 180) <= 5;
+    state.attitude!.status !== 'degraded' && Math.abs((heading - state.attitude!.yaw + 540) % 360 - 180) <= 5);
   // A healthy GPS/gyro display reference is usable but is still an estimate of
   // heading, not independent north alignment. Keep that limitation visible
   // without marking the entire working compass/CDI as failed.
@@ -47,45 +57,42 @@ export const Hsi = memo(function Hsi({ state, route, magneticModel }: {
   [state.gpsLive, state.position, selected, legs, track]);
   const relative = heading === null && inertialAvailable;
   const referenceName = relative ? 'REL' : 'HDG';
-  // Variation changes slowly: evaluate once per fix/height/day, not at IMU cadence.
-  const longitude = state.position?.[0], latitude = state.position?.[1];
-  const day = Math.floor(Date.now() / 86_400_000) * 86_400_000;
-  const field = useMemo(() => magneticModel && longitude !== undefined && latitude !== undefined
-    ? magneticField(magneticModel, [longitude, latitude], state.altitude, day) : null,
-  [magneticModel, longitude, latitude, state.altitude, day]);
   // Use TRUE in both NOAA caution/blackout zones and at the geographic poles.
-  const declination = field && field.horizontal >= 6000 && Math.abs(latitude!) < 90 ? field.declination : null;
   const magnetic = declination !== null;
   // The empty instrument defaults to magnetic heading; TRUE requires an actual reading.
   const trueReference = !magnetic && (heading !== null || state.position !== null || track !== null);
   const suffix = trueReference ? 'T' : 'M', referenceLabel = trueReference ? 'true' : 'magnetic';
+  const headingSuffix = magneticOnly ? 'M' : suffix;
   const bearing = (value: number | null) => value === null ? null : magneticBearing(value, magnetic ? declination! : 0);
   const variationNote = relative ? 'Relative direction · heading unverified'
     : magnetic ? `VAR ${Math.abs(declination!).toFixed(1)}° ${declination! >= 0 ? 'E' : 'W'}`
     : magneticModel && day >= Date.parse(magneticModel.validUntil) ? 'Magnetic model expired'
     : field && (field.horizontal < 6000 || Math.abs(latitude!) === 90) ? 'Magnetic reference weak'
     : 'Magnetic variation unavailable';
-  const warning = !state.gpsLive || !state.position ? 'No GPS' : !state.gpsUsable ? 'Low Speed'
-    : !inertialLive || state.warning === 'Motion' ? (state.phase === 'ready' || state.phase === 'error' ? 'Motion' : 'Calibration')
+  const warning = simulated && !headingUsable ? 'Heading'
+    : !state.gpsLive || !state.position ? 'No GPS' : !state.gpsUsable ? 'Low Speed'
+    : !simulated && (!inertialLive || state.warning === 'Motion') ? (state.phase === 'ready' || state.phase === 'error' ? 'Motion' : 'Calibration')
     : !headingUsable ? 'Heading'
+    : magneticOnly ? 'No variation'
     : !legs.length && !omittedLegs ? 'No route' : !guidance ? 'No usable leg' : '';
   // A geographic course cannot be oriented against unaligned relative yaw.
-  const available = guidance !== null && heading !== null;
-  const crossed = warning !== '' && (!headingUsable || warning === 'No GPS' || warning === 'Motion' || warning === 'Calibration');
-  const card = (relative ? reference : bearing(reference)) ?? 0;
-  const trueCard = reference ?? 0;
-  const courseRotation = guidance ? guidance.course - trueCard : 0;
+  const available = guidance !== null && trueHeading !== null;
+  const crossed = simulated ? !headingUsable
+    : warning !== '' && (!headingUsable || warning === 'No GPS' || warning === 'Motion' || warning === 'Calibration');
+  const displayedHeading = direct?.magnetic ? direct.degrees : relative ? reference : bearing(reference);
+  const card = displayedHeading ?? 0;
+  const courseRotation = available ? guidance.course - trueHeading : 0;
   const side = guidance && Math.abs(guidance.crossTrackNm) >= .005 ? guidance.crossTrackNm > 0 ? 'R' : 'L' : '';
   const direction = relative ? `Relative direction ${degrees(reference)}. Heading unverified.`
-    : reference !== null ? `${headingValid ? 'Heading' : 'Estimated heading'} ${degrees(bearing(reference))} ${referenceLabel}.` : '';
+    : reference !== null ? `${headingValid ? 'Heading' : 'Estimated heading'} ${degrees(displayedHeading)} ${headingSuffix === 'T' ? 'true' : 'magnetic'}.` : '';
   const description = guidance
-    ? `${warning ? `${warning}. ` : ''}${direction} Course ${degrees(bearing(guidance.course))} ${referenceLabel}, ${guidance.leg.from} to ${guidance.leg.to}. ${nm(guidance.distanceNm)} nautical miles to waypoint. ${side ? `${Math.abs(guidance.crossTrackNm).toFixed(2)} nautical miles ${side === 'R' ? 'right' : 'left'} of course.` : 'On course.'}${heading !== null ? ` ${headingValid ? 'True heading' : 'Estimated true heading'} ${degrees(heading)}.` : ''}${heading !== null && track !== null ? ` GPS track ${degrees(bearing(track))} ${referenceLabel}.` : ''}`
+    ? `${warning ? `${warning}. ` : ''}${direction} Course ${degrees(bearing(guidance.course))} ${referenceLabel}, ${guidance.leg.from} to ${guidance.leg.to}. ${nm(guidance.distanceNm)} nautical miles to waypoint. ${side ? `${Math.abs(guidance.crossTrackNm).toFixed(2)} nautical miles ${side === 'R' ? 'right' : 'left'} of course.` : 'On course.'}${trueHeading !== null ? ` ${headingValid ? 'True heading' : 'Estimated true heading'} ${degrees(trueHeading)}.` : ''}${heading !== null && track !== null ? ` GPS track ${degrees(bearing(track))} ${referenceLabel}.` : ''}`
     : `${warning}.${direction ? ` ${direction}` : ''}`;
   return <section className="ahrs-hsi" aria-label="Horizontal situation indicator">
     <div className="ahrs-hsi-heading"><strong>HSI</strong><span>{relative ? 'IMU · REL'
-      : `${state.hsiHeading?.source === 'gps' ? 'GPS/IMU' : 'IMU'} · ${trueReference ? 'TRUE' : 'MAG'}`}</span></div>
+      : `${simulated ? 'SIM' : state.hsiHeading?.source === 'gps' ? 'GPS/IMU' : 'IMU'} · ${headingSuffix === 'T' ? 'TRUE' : 'MAG'}`}</span></div>
     <div className={`ahrs-hsi-readout${heading !== null || relative ? ' ahrs-hsi-heading-value' : ''}`}>
-      {referenceName} {degrees(relative ? reference : bearing(reference))}{!relative && ` ${suffix}`}
+      {referenceName} {degrees(displayedHeading)}{!relative && ` ${headingSuffix}`}
     </div>
     <svg viewBox="90 18 140 146" className="ahrs-hsi-dial" role="img" aria-label={`HSI. ${description}`}>
       <circle cx="160" cy="94" r="67" fill="#0a1520" stroke="#39505f" />
@@ -101,11 +108,12 @@ export const Hsi = memo(function Hsi({ state, route, magneticModel }: {
       {(heading !== null || relative) && <g transform="translate(160 94) rotate(0)"
         data-testid={relative ? 'hsi-relative-heading' : 'hsi-heading'}>
         <title>{relative ? `Relative direction ${degrees(reference)} — heading unverified`
+          : direct?.magnetic ? `Magnetic heading ${degrees(direct.degrees)} M`
           : `${headingValid ? 'True' : 'Estimated true'} heading ${degrees(heading)} T`}</title>
         <path d="m-5 -73 5 8 5-8Z" fill="#ffdb80" stroke="#0a1520" strokeWidth=".8" />
       </g>}
-      {track !== null && heading !== null && <path d="m0 -68 4 5-4 5-4-5Z" fill="#dcecf2"
-        transform={`translate(160 94) rotate(${track - trueCard})`} data-testid="hsi-track" />}
+      {track !== null && trueHeading !== null && <path d="m0 -68 4 5-4 5-4-5Z" fill="#dcecf2"
+        transform={`translate(160 94) rotate(${track - trueHeading})`} data-testid="hsi-track" />}
       {available && <g className="ahrs-hsi-course" transform={`translate(160 94) rotate(${courseRotation})`} data-testid="hsi-course">
         <path d="M0 -56V-24M0 24V63" stroke="currentColor" strokeWidth="1.8" />
         <path d="m0 -64-4 8h8Z" fill="currentColor" />
@@ -129,9 +137,9 @@ export const Hsi = memo(function Hsi({ state, route, magneticModel }: {
     </div>}
     <div className={`ahrs-hsi-variation${magnetic ? '' : ' is-unavailable'}`}>
       {warning && !crossed && <span className="ahrs-hsi-caution" data-testid="hsi-caution">{warning}</span>}
-      {magnetic && heading !== null && <span className="ahrs-hsi-heading-value">TRUE HDG {degrees(heading)} T</span>}
+      {magnetic && trueHeading !== null && <span className="ahrs-hsi-heading-value">TRUE HDG {degrees(trueHeading)} T</span>}
       {heading !== null && !headingValid && <span className="ahrs-hsi-caution" data-testid="hsi-heading-estimate">Estimated heading</span>}
-      <span>{variationNote}{trueReference && ' · using TRUE'}</span>
+      <span>{variationNote}{magneticOnly ? ' · track and course TRUE' : trueReference && ' · using TRUE'}</span>
     </div>
     <dl className="ahrs-hsi-readings">
       <div><dt>{`DTK · ${suffix}`}</dt><dd className="ahrs-hsi-course">{guidance ? degrees(bearing(guidance.course)) : '—'}</dd></div>
@@ -142,13 +150,12 @@ export const Hsi = memo(function Hsi({ state, route, magneticModel }: {
     <div className="ahrs-hsi-target ahrs-hsi-course">
       {guidance ? `${guidance.from ? 'FROM' : 'TO'} ${guidance.leg.to}` : 'ROUTE GUIDANCE UNAVAILABLE'}
     </div>
-    {omittedLegs > 0 && <p className="ahrs-hsi-empty">Approach and curved legs are shown on the map. HSI guidance covers straight route legs only.</p>}
-    {legs.length > 0 ? <label className="ahrs-hsi-leg"><span>Route leg</span>
+    {legs.length > 0 ? <label className="ahrs-hsi-leg"><span>Route leg{omittedLegs > 0 && ' · Curved and missed legs omitted'}</span>
       <select className="ui-input ui-input--compact" aria-label="HSI route leg" value={selected?.key ?? 'auto'} onChange={event => setSelection(event.target.value)}>
-        <option value="auto">Auto · nearest{guidance ? ` · ${guidance.leg.from} → ${guidance.leg.to}` : ''}</option>
-        {legs.map((leg, i) => <option key={leg.key} value={leg.key}>{i + 1}. {leg.from} → {leg.to}</option>)}
+        <option value="auto">Auto · nearest{!selected && guidance ? ` · ${legLabel(guidance.leg)}` : ''}</option>
+        {legs.map((leg, i) => <option key={leg.key} value={leg.key}>{i + 1}. {legLabel(leg)}</option>)}
       </select>
-    </label> : <div className="ahrs-hsi-empty">{omittedLegs ? 'No supported route legs.' : 'Add a route to show its magenta course.'}</div>}
+    </label> : <div className="ahrs-hsi-empty">{omittedLegs ? 'No supported route legs. Curved and missed legs are omitted.' : 'Add a route to show its magenta course.'}</div>}
   </section>;
 }, (previous, next) => next.active === false ||
   (previous.active === next.active && previous.state === next.state && previous.route === next.route &&

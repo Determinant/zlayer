@@ -147,7 +147,7 @@ function newestFirst(a: TafReport, b: TafReport, now: number): number {
 let sharedClient: TafClient | undefined;
 export function getTafClient(): TafClient {
   if (sharedClient) return sharedClient;
-  const endpoint = import.meta.env?.VITE_ZLAYERS_TAF_URL?.trim() || '/api/weather/tafs.json';
+  const endpoint = import.meta.env?.VITE_ZLAYERS_TAF_URL?.trim() || '/info-server/api/weather/tafs.json';
   sharedClient = new TafClient(new URL(endpoint, window.location.origin));
   return sharedClient;
 }

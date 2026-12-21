@@ -12,18 +12,9 @@ import { FlightCategoryLegend } from './metar/legend';
 import type { LayerPlugin } from '../../core/layers/plugin';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import { bindMapLayer } from '../../core/map/contribution';
-import type { ReportStatus, ReportStatusListener } from './station-weather';
 
 export function createMetarPlugin() {
   const layer = createMetarLayer();
-  const reportStatus = createLayerStore<Partial<Record<'METAR' | 'TAF', ReportStatus>>>({});
-  const setReportStatus: ReportStatusListener = (name, status) => {
-    const previous = reportStatus.getSnapshot();
-    if (previous[name] === status) return;
-    const next = { ...previous };
-    if (status) next[name] = status; else delete next[name];
-    reportStatus.publish(next);
-  };
   const input = createLayerInput<{ enabled: boolean; catalog: CatalogReadSource; onToggle(): void }>();
   const empty = { data: undefined as FeatureCollectionResponse | undefined, visible: false };
   const airports = createLayerStore(empty);
@@ -52,12 +43,12 @@ export function createMetarPlugin() {
       });
     },
     storage: pluginStorage, preferences: metarPreferences,
-    ...layer, input, reportStatus, setReportStatus,
+    ...layer, input,
     controls: [{ id: 'metar', section: { id: 'awc-weather', title: 'AWC Weather' }, Component: Controls }], overlays: [{ id: 'flight-categories', Component: Legend }],
     mapContribution: { id: 'metar', async load() {
       return [bindMapLayer(layer.map, mapInput)];
     } },
   } satisfies LayerPlugin & PluginExports<MetarApi, { navigation: NavigationApi }> & {
-    input: typeof input; reportStatus: typeof reportStatus; setReportStatus: ReportStatusListener;
+    input: typeof input;
   };
 }

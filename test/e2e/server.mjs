@@ -133,7 +133,10 @@ const types = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'a
   '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.xml': 'application/xml',
   '.txt': 'text/plain', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 const server = createServer(async (request, response) => {
-  const path = decodeURIComponent(new URL(request.url, 'http://127.0.0.1').pathname);
+  // The app uses the public Info prefix. Fixtures and request counters
+  // use the upstream weather paths. Pass the original URL to the Info server.
+  const path = decodeURIComponent(new URL(request.url, 'http://127.0.0.1').pathname)
+    .replace(/^\/info-server(?=\/api\/weather\/)/, '');
   if (benchmark && path === '/__test/rendering-benchmark') {
     response.setHeader('Content-Type', 'application/json');
     response.end(JSON.stringify({ fixture: benchmarkFixture, archives: Object.fromEntries(benchmarkRequests) })); return;

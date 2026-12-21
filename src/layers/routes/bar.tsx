@@ -2,133 +2,59 @@ import { pluginStorage } from './storage';
 import { useId, useLayoutEffect, useState } from 'react';
 import { PersistentDetails } from '../../core/ui/persistent-details';
 
-import { routeEntryPins, type FlightProfile, type RouteApproach, type RouteTerminal, type RouteEntry, type RoutePlan } from '@zlayer/domain';
-import type { CatalogResponse, GeoPointFeature, NavigationData } from '@zlayer/contracts';
+import { routeEntryPins, type FlightProfile } from '@zlayer/domain';
 
-import { RouteEditor } from './editor';
+import { RouteEditor, type RouteEditorProps } from './editor';
 import { RouteNavLog } from './navlog';
-import type { RouteLoadStatus } from './use-plan';
-import type { RouteAirportStations } from './use-references';
 import { RouteRecommendations } from './recommendations';
-import type { RouteDraft } from './draft';
+import type { DraftConflict } from './use-draft';
 import type { RouteMapPreview } from './map-preview';
 import { routeConditions } from './conditions';
-import type { DirectToAction } from './direct-to';
-import type { ProcedureSelection } from '../plates/data';
 import type { LayerStore } from '../../core/layers/store';
 import type { TerrainApi } from '../terrain/public';
 import type { WeatherAwcApi } from '../weather-awc/public';
 import type { NotamsApi } from '../notams/public';
 import { useRouteFlight, type RouteFlightState } from './use-route-flight';
-import { elapsedTime } from './navlog-rows';
+import { elapsedTime } from '../../core/format/time';
 import { useMagneticModel } from '../../core/geo/use-magnetic-model';
 import { fetchMagneticModel } from '../../workspace/catalog/catalog';
 import type { ProfileFocus } from './profile-inspection';
 
-type RouteBarProps = {
+type RouteBarProps = Omit<RouteEditorProps, 'navlogOpen' | 'navlogId' | 'onToggleNavlog' | 'tools'> & {
+  conflict?: DraftConflict | undefined;
+  pending: boolean;
+  onRecommendationPreview?: (preview: RouteMapPreview | undefined) => void;
   onFlightProfile?: ((profile: FlightProfile | undefined) => void) | undefined;
   onProfileFocus?: ProfileFocus | undefined;
   terrain?: LayerStore<TerrainApi | undefined> | undefined;
   weather?: LayerStore<WeatherAwcApi | undefined> | undefined;
   notams?: LayerStore<NotamsApi | undefined> | undefined;
-  plan: RoutePlan;
-  status: RouteLoadStatus;
-  pending: boolean;
-  catalog: CatalogResponse;
-  navigationData?: NavigationData | undefined;
-  airportStations?: RouteAirportStations | undefined;
-  onUseRoute: (draft: RouteDraft) => void;
-  onEditDraft: (edit: (draft: RouteDraft) => RouteDraft) => void;
-  onRecommendationPreview?: (preview: RouteMapPreview | undefined) => void;
-  onApproachPreview?: ((preview: RouteMapPreview | undefined) => void) | undefined;
-  onAppendInput: (input: string) => void;
-  onInsertInput: (beforeEntryId: string, input: string) => void;
-  onReplaceInput: (entryId: string, input: string) => void;
-  onRemoveEntry: (entryId: string) => void;
-  onMoveEntry: (fromEntryId: string, toEntryId: string) => void;
-  onClear: () => void;
-  onFit: () => void;
-  onIdentify?: ((feature: GeoPointFeature, pointId?: string) => void) | undefined;
-  onDirectTo?: DirectToAction | undefined;
-  onApproachChange?: ((entry: RouteEntry, approach: RouteApproach | undefined) => void) | undefined;
-  onArrivalChange?: ((entry: RouteEntry, arrival: RouteTerminal | undefined) => void) | undefined;
-  onDepartureChange?: ((entry: RouteEntry, departure: RouteTerminal | undefined) => void) | undefined;
-  onOpenPlate?: ((selection: ProcedureSelection) => void) | undefined;
 };
 
-export function RouteBar({
-  plan,
-  status,
-  pending,
-  catalog,
-  navigationData,
-  airportStations,
-  onUseRoute,
-  onEditDraft,
-  onRecommendationPreview,
-  onApproachPreview,
-  onAppendInput,
-  onInsertInput,
-  onReplaceInput,
-  onRemoveEntry,
-  onMoveEntry,
-  onClear,
-  onFit,
-  onIdentify,
-  onDirectTo,
-  onApproachChange,
-  onDepartureChange,
-  onArrivalChange,
-  onOpenPlate,
-  terrain,
-  weather,
-  notams,
-  onProfileFocus,
-  onFlightProfile,
-}: RouteBarProps) {
+export function RouteBar({ pending, conflict, onRecommendationPreview, terrain, weather, notams,
+  onProfileFocus, onFlightProfile, ...editor }: RouteBarProps) {
+  const { plan, status, catalog, airportStations, update, onFit } = editor;
   const [navlogOpen, setNavlogOpen] = useState(false);
   const model = useMagneticModel(catalog.revision, navlogOpen, fetchMagneticModel);
-  const flight = useRouteFlight(plan, weather, { model: navlogOpen ? model : null, partial: status !== 'ready' });
+  const flight = useRouteFlight(plan, weather, status !== 'ready');
   useLayoutEffect(() => { onFlightProfile?.(flight.profile); }, [flight.profile, onFlightProfile]);
   useLayoutEffect(() => () => onFlightProfile?.(undefined), [onFlightProfile]);
   const navlogId = useId();
   const toggleNavlog = () => setNavlogOpen(open => !open);
   return (
     <section className="route-bar" aria-label="Flight route planner">
-      <RouteEditor
-        plan={plan}
-        catalog={catalog}
-        navigationData={navigationData}
-        airportStations={airportStations}
-        status={status}
-        navlogOpen={navlogOpen === true}
-        navlogId={navlogId}
-        onToggleNavlog={toggleNavlog}
-        onUseRoute={onUseRoute}
-        onEditDraft={onEditDraft}
-        onAppendInput={onAppendInput}
-        onInsertInput={onInsertInput}
-        onReplaceInput={onReplaceInput}
-        onRemoveEntry={onRemoveEntry}
-        onMoveEntry={onMoveEntry}
-        onClear={onClear}
-        onFit={onFit}
-        onIdentify={onIdentify}
-        onDirectTo={onDirectTo}
-        approachResource={catalog.procedures}
-        approachRouteResource={catalog.terminalProcedures}
-        revision={catalog.revision}
-        onApproachChange={onApproachChange}
-        onDepartureChange={onDepartureChange}
-        onArrivalChange={onArrivalChange}
-        onApproachPreview={onApproachPreview}
-        onOpenPlate={onOpenPlate}
+      {conflict && <div role="alert" className="route-draft-conflict ui-meta">
+        <span>Another window changed the route. This draft is only in this window.</span>
+        <button type="button" className="ui-button ui-button--compact" onClick={conflict.loadOther}>Load other draft</button>
+        <button type="button" className="ui-button ui-button--compact" onClick={conflict.keepLocal}>Keep this draft</button>
+      </div>}
+      <RouteEditor {...editor} navlogOpen={navlogOpen} navlogId={navlogId} onToggleNavlog={toggleNavlog}
         tools={<>
-          <RouteRecommendations catalog={catalog} airportStations={airportStations} tokens={plan.tokens} pins={routeEntryPins(plan.entries)} onUseRoute={onUseRoute}
+          <RouteRecommendations catalog={catalog} airportStations={airportStations} tokens={plan.tokens} pins={routeEntryPins(plan.entries)} onUseRoute={update}
             {...(onRecommendationPreview ? { onPreviewChange: onRecommendationPreview } : {})} />
           <button
             type="button"
-            className="route-fit"
+            className="ui-button ui-button--compact route-fit"
             onClick={onFit}
             disabled={plan.waypoints.length === 0}
             aria-label="Fit route on map"
@@ -145,7 +71,7 @@ export function RouteBar({
         </>}
       />
       <RouteNavLog id={navlogId} open={navlogOpen} onToggle={toggleNavlog}
-        plan={plan} status={status} pending={pending} onEditDraft={onEditDraft} terrain={terrain} notams={notams} flight={flight} weather={weather} onProfileFocus={onProfileFocus} />
+        plan={plan} status={status} pending={pending} onEditDraft={update} terrain={terrain} notams={notams} flight={flight} model={navlogOpen ? model : null} onProfileFocus={onProfileFocus} />
     </section>
   );
 }
@@ -186,10 +112,10 @@ function RouteSummary({ plan, status }: Pick<RouteBarProps, 'plan' | 'status'>) 
 }
 
 function RouteTotals({ flight }: { flight: RouteFlightState }) {
-  const { rows, destination, arrival, incomplete } = flight.log;
-  if (rows.length < 2 || !destination) return null;
+  const { steps, destination, arrival, incomplete, landingIndex } = flight.trip;
+  if (steps.length < 2 || !destination) return null;
   const total = destination.totalConsumption;
-  const endpoint = [destination !== rows.at(-1) && `To ${destination.waypoint.ident}`,
+  const endpoint = [landingIndex >= 0 && `To ${destination.waypoint.ident}`,
     arrival === 'overhead' ? 'Overhead' : arrival && 'Check arrival'].filter(Boolean).join(' · ');
   return <div id="route-totals" className="route-totals" role="status" aria-label="Route totals" title={`${flight.windStatus}${incomplete ? ' · known legs only' : ''}`}>
     <span>{endpoint && <span className={arrival ? 'navlog-warning' : ''} style={{ display: 'block' }}>{endpoint}</span>}

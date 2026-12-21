@@ -1,5 +1,5 @@
 :root {
-  --topbar-control-size: 44px;
+  --topbar-control-size: var(--ui-control-height);
   --topbar-height: calc(var(--topbar-control-size) + 20px);
   --route-editor-height: max(36px, calc(var(--touch-target) + 4px));
   --routebar-height: calc(var(--route-editor-height) + 14px);
@@ -40,18 +40,18 @@ body,
   grid-template-columns: subgrid;
   align-items: center;
   padding: 0 18px;
-  border-bottom: 1px solid var(--border-97c7e4-a140);
-  background: var(--surface-07101d-a960);
-  box-shadow: 0 8px 30px var(--shadow-000000-a240);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-toolbar);
 }
-
-/* The adjoining light toolbar rows are separated by rules, not cast gradients. */
-:root[data-theme='light'] .topbar { box-shadow: none; }
 
 /* Align search with the route input and its Advise/Fit actions. */
 .topbar > .search { grid-column: 2 / 5; }
 .topbar > .topbar-meta { grid-column: 5 / 6; }
 .app-shell.routes-unloaded { --routebar-height: 0px; }
+/* The draft conflict message can wrap. Keep it above the drawer and map. */
+.app-shell:has(> .route-bar > .route-draft-conflict) {
+  grid-template-rows: var(--topbar-height) auto minmax(0, 1fr);
+}
 .app-shell > .route-bar {
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
@@ -82,7 +82,6 @@ body,
   border: 1px solid var(--border-61d6c5-a550);
   border-radius: 11px;
   background: var(--brand-canvas);
-  box-shadow: 0 0 24px var(--shadow-44bcae-a180);
 }
 
 .brand-mark.is-loading {
@@ -123,11 +122,11 @@ body,
   width: 100%;
   height: var(--topbar-control-size);
   padding: 0 max(42px, var(--touch-target)) 0 14px;
-  border: 1px solid var(--border-97c7e4-a160);
+  border: 1px solid var(--border-control);
   border-radius: 12px;
   outline: none;
   color: var(--text-primary);
-  background: var(--surface-112132-a780);
+  background: var(--surface-raised);
   font-size: var(--input-font-size);
   transition: border-color 140ms ease, box-shadow 140ms ease;
 }
@@ -164,7 +163,7 @@ body,
   overscroll-behavior: contain;
   border: 1px solid var(--border-97c7e4-a170);
   border-radius: 14px;
-  background: var(--surface-091423-a980);
+  background: var(--surface-panel);
   box-shadow: 0 18px 60px var(--shadow-000000-a450);
 }
 
@@ -285,9 +284,7 @@ body,
   justify-items: center;
   padding: 24px;
   text-align: center;
-  background:
-    radial-gradient(circle at 50% 45%, var(--overlay-3d7285-a200), transparent 35%),
-    var(--surface-canvas);
+  background: var(--surface-canvas);
 }
 
 .launch-state .brand-mark {
@@ -304,14 +301,14 @@ body,
 .launch-state p {
   max-width: 480px;
   margin: 0 0 14px;
-  color: var(--text-7f98aa);
+  color: var(--text-muted);
 }
 
 .launch-state code {
   padding: 8px 11px;
   border-radius: 8px;
   color: var(--text-action);
-  background: var(--surface-101f31);
+  background: var(--surface-control);
 }
 
 .feed-status,
@@ -322,20 +319,21 @@ body,
   border: 1px solid var(--border-674f4a);
   border-radius: 10px;
   color: var(--text-ffd8d4);
-  background: var(--surface-101b27);
+  background: var(--surface-panel);
   font-size: 12px;
 }
 
 .feed-status p { margin: 0; }
 
 .workspace-notices {
-  position: absolute; z-index: 4; top: var(--map-panel-gap); left: 48px;
+  /* Clear both the NavLog handle and the map navigation row. */
+  --notice-top: calc(2 * var(--map-panel-gap) + var(--ui-control-height));
+  position: absolute; z-index: 4; top: var(--notice-top); left: 48px;
   display: grid; gap: 8px; width: min(400px, calc(100% - 110px));
-  max-height: calc(100% - 70px); overflow-y: auto;
+  max-height: calc(100% - var(--notice-top) - var(--map-panel-gap)); overflow-y: auto;
 }
 .workspace-notices:empty { display: none; }
 .workspace-notices > .map-runtime-error { position: static; max-width: none; }
-.workspace-notices button { justify-self: start; font-size: 11px; }
 .offline-banner {
   padding: 9px 12px; border: 1px solid var(--border-8e7541); border-radius: 9px;
   color: var(--text-f5d697); background: var(--surface-252515-a929); font-size: 12px;
@@ -354,16 +352,12 @@ body,
 
 .workspace-notices .notification-bubble { padding: 0; gap: 0; overflow-wrap: anywhere; }
 .workspace-notices .notification-dismiss {
-  display: grid; gap: 4px;
-  justify-self: stretch; width: 100%; padding: 12px;
+  display: grid; gap: var(--ui-space-related); width: 100%; padding: 12px;
   border: 0; border-radius: inherit; background: transparent; color: inherit;
-  text-align: left; font-size: 12px; line-height: 1.5; white-space: normal;
+  text-align: left; font-size: var(--ui-text-body); line-height: var(--ui-line-height-prose); white-space: normal;
 }
-.workspace-notices .notification-dismiss > span { color: inherit; font-size: inherit; }
-.notification-dismiss-hint { font-size: 11px; font-weight: 400; line-height: 1.4; color: var(--text-muted); }
+.notification-dismiss > strong { font-size: var(--ui-text-action); line-height: 1.4; }
+.notification-dismiss-hint { font-size: var(--ui-text-compact); font-weight: 400; line-height: 1.4; color: var(--text-muted); }
 .workspace-notices .notification-dismiss:hover { background: var(--overlay-ffffff-a39); color: inherit; }
 .workspace-notices .notification-dismiss:focus-visible { outline-offset: -3px; }
 .notification-actions { padding: 0 12px 12px; }
-
-/* Decorative dark gradients do not carry over to light surfaces. */
-:root[data-theme='light'] .launch-state { background: var(--surface-canvas); }

@@ -33,84 +33,83 @@ export function blendWind(samples: readonly (WindVector | null)[], stencil: Wind
   return total ? { eastKt: eastKt / total, northKt: northKt / total } : null;
 }
 
-function validWindColumn(point: ArrayLike<number>): boolean {
-  if (point.length < 3) return false;
-  for (let i = 0; i < 3; i++) if (!Number.isFinite(point[i]) || isGridSentinel(point[i]!)) return false;
+function validWindColumn(values: ArrayLike<number>, offset = 0): boolean {
+  for (let i = offset; i < offset + 3; i++) if (!Number.isFinite(values[i]) || isGridSentinel(values[i]!)) return false;
   return true;
 }
+
+function interpolate(low: WindVector, high: WindVector, fraction: number): WindVector {
+  return { eastKt: low.eastKt + fraction * (high.eastKt - low.eastKt),
+    northKt: low.northKt + fraction * (high.northKt - low.northKt) };
+}
+
 /** Heights, not ISA pressure altitudes, determine the MSL bracket. */
-export function windAtHeight(altitude: number, first: ArrayLike<number>, second?: ArrayLike<number>): WindVector | null {
-  if (validWindColumn(first) && Math.abs(altitude - first[0]!) < 1e-5) return { eastKt: first[1]!, northKt: first[2]! };
-  if (!second || !validWindColumn(first) || !validWindColumn(second) || second[0]! <= first[0]! || altitude < first[0]! || altitude > second[0]!) return null;
-  const fraction = (altitude - first[0]!) / (second[0]! - first[0]!);
-  return { eastKt: first[1]! + fraction * (second[1]! - first[1]!), northKt: first[2]! + fraction * (second[2]! - first[2]!) };
+export function windAtHeight(altitude: number, first: ArrayLike<number>, second?: ArrayLike<number>, offset = 0): WindVector | null {
+  if (!validWindColumn(first, offset)) return null;
+  const low = first[offset]!, eastKt = first[offset + 1]!, northKt = first[offset + 2]!;
+  if (Math.abs(altitude - low) < 1e-5) return { eastKt, northKt };
+  if (!second || !validWindColumn(second, offset) || second[offset]! <= low || altitude < low || altitude > second[offset]!) return null;
+  const fraction = (altitude - low) / (second[offset]! - low);
+  return { eastKt: eastKt + fraction * (second[offset + 1]! - eastKt),
+    northKt: northKt + fraction * (second[offset + 2]! - northKt) };
 }
 
 type ColumnPoint = Pick<FlightWindPoint, 'altitudeFt' | 'time'> & { column: number; tile?: number };
-
+type Hour = ReturnType<typeof windHours>[number];
+type Columns = (Float32Array | undefined)[];
+const COLUMN_BYTES = 4 * 1024 * 1024;
+const masked = (n: number) => n === GRID_BELOW_GROUND || n === GRID_OUTSIDE;
 // Only missing records may be bridged in time. A boundary ends the search.
 type ColumnWind = WindVector | 'missing' | 'boundary';
 
-async function sampleHeight(point: ColumnPoint, levels: readonly SourceFrame[], surface: SourceFrame | undefined,
-  readFrame: (frame: SourceFrame, tile: number) => Promise<Float32Array>, signal: AbortSignal): Promise<ColumnWind> {
-  let sampled: WindVector | null = null;
-  const seed = windSeed(levels, point.altitudeFt);
+/** A hit is entirely synchronous. Suspend only for an unloaded pressure level
+ * or surface anchor, keeping the current bracket even if an old frame is evicted. */
+function* sampleHeight({ column, altitudeFt }: ColumnPoint, { levels, surface }: Hour, columns: Columns):
+  Generator<number, ColumnWind, Float32Array> {
+  const offset = column * 4, seed = windSeed(levels, altitudeFt);
   let missing = false;
-  const read = async (index: number) => {
-    signal.throwIfAborted();
-    const values = await readFrame(index === levels.length ? surface! : levels[index]!, point.tile ?? 0);
-    signal.throwIfAborted();
-    const offset = point.column * 4;
-    const column = values.subarray(offset, offset + 4);
-    if (!validWindColumn(column) && !column.some(value => value === GRID_BELOW_GROUND || value === GRID_OUTSIDE)) missing = true;
-    return column;
+  const valid = (values: Float32Array) => {
+    if (validWindColumn(values, offset)) return true;
+    for (let i = offset; i < offset + 4; i++) if (masked(values[i]!)) return false;
+    missing = true;
+    return false;
   };
-  const nearSurface = async (high?: ArrayLike<number>) => {
-    if (!surface) return null;
-    const low = await read(levels.length);
-    if (!validWindColumn(low)) return null;
-    // The terrain mask already excluded ground. The packed 10 m anchor is
-    // rounded to 10 ft, so subtracting 10 m would create a second, false floor.
-    return windAtHeight(Math.max(point.altitudeFt, low[0]!), low, high);
-  };
-  let index = seed, current = await read(index);
-  // A seed may lie below model terrain. Find a valid starting height,
-  // without ever using a missing layer as an interpolation endpoint.
-  for (let radius = 1; !validWindColumn(current) && radius < levels.length; radius++) {
+  // Search above and below the seed for a usable starting height.
+  let index = seed, current = columns[index] ?? (yield index);
+  let found = valid(current);
+  for (let radius = 1; !found && radius < levels.length; radius++) {
     for (const candidate of [seed + radius, seed - radius]) {
       if (candidate < 0 || candidate >= levels.length) continue;
-      const next = await read(candidate);
-      if (validWindColumn(next)) { index = candidate; current = next; break; }
+      const next = columns[candidate] ?? (yield candidate);
+      if (valid(next)) { index = candidate; current = next; found = true; break; }
     }
   }
-  if (!validWindColumn(current)) sampled = await nearSurface();
-  for (let count = 0; count < levels.length && validWindColumn(current); count++) {
-    const exact = windAtHeight(point.altitudeFt, current);
-    if (exact) { sampled = exact; break; }
-    const step = current[0]! < point.altitudeFt ? 1 : -1;
-    let nextIndex = index + step;
-    if (nextIndex < 0 || nextIndex >= levels.length) {
-      if (step < 0) sampled = await nearSurface(current);
-      break;
+  if (found) {
+    const step = current[offset]! < altitudeFt ? 1 : -1;
+    if (Math.abs(current[offset]! - altitudeFt) < 1e-5) return windAtHeight(altitudeFt, current, undefined, offset)!;
+    for (index += step; index >= 0 && index < levels.length; index += step) {
+      const next = columns[index] ?? (yield index);
+      if (!valid(next)) {
+        if (step < 0 && next[offset] === GRID_BELOW_GROUND) break;
+        continue;
+      }
+      const low = step > 0 ? current : next, high = step > 0 ? next : current;
+      if (high[offset]! <= low[offset]!) return 'boundary';
+      if (altitudeFt >= low[offset]! && altitudeFt <= high[offset]!) return windAtHeight(altitudeFt, low, high, offset)!;
+      if (Math.abs(next[offset]! - altitudeFt) < 1e-5) return windAtHeight(altitudeFt, next, undefined, offset)!;
+      current = next;
     }
-    let next = await read(nextIndex);
-    // A level below model terrain ends the downward search. Do not download
-    // the remaining underground levels to reach the surface anchor.
-    while (!validWindColumn(next) && !(step < 0 && next[0] === GRID_BELOW_GROUND) && nextIndex + step >= 0 && nextIndex + step < levels.length) {
-      nextIndex += step; next = await read(nextIndex);
-    }
-    const low = nextIndex > index ? current : next, high = nextIndex > index ? next : current;
-    if (!validWindColumn(next)) {
-      if (step < 0) sampled = await nearSurface(current);
-      break;
-    }
-    if (high[0]! <= low[0]!) { missing = false; break; }
-    if (point.altitudeFt >= low[0]! && point.altitudeFt <= high[0]!) {
-      sampled = windAtHeight(point.altitudeFt, low, high); break;
-    }
-    index = nextIndex; current = next;
+    if (step > 0) return missing ? 'missing' : 'boundary';
   }
-  return sampled ?? (missing ? 'missing' : 'boundary');
+  // Terrain already excludes ground. The rounded 10 m anchor is not a second floor.
+  if (surface) {
+    const low = columns[levels.length] ?? (yield levels.length);
+    if (valid(low)) {
+      const wind = windAtHeight(Math.max(altitudeFt, low[offset]!), low, found ? current : undefined, offset);
+      if (wind) return wind;
+    }
+  }
+  return missing ? 'missing' : 'boundary';
 }
 
 /** Resolve altitude/time at each surrounding cell before interpolating position.
@@ -118,6 +117,7 @@ async function sampleHeight(point: ColumnPoint, levels: readonly SourceFrame[], 
 export async function sampleRouteWindGrid(manifest: ForecastManifest, points: readonly FlightWindPoint[], stencils: readonly WindStencil[],
   terrain: readonly Float32Array[] | undefined, load: LoadColumns, signal: AbortSignal): Promise<(WindVector | null)[]> {
   const queries: ColumnPoint[] = [];
+  signal.throwIfAborted();
   if (!terrain && windHours(manifest).some(hour => hour.surface)) return points.map(() => null);
   const locations = points.map(({ altitudeFt, time }, i) => {
     const weights = [];
@@ -135,78 +135,117 @@ export async function sampleRouteWindGrid(manifest: ForecastManifest, points: re
   return locations.map(stencil => blendWind(samples, stencil));
 }
 
+// The provider owns the cross-request cache. These references only keep the
+// current search fast when a missing record sends it back to an earlier hour.
+function columnLoader(load: LoadColumns, signal: AbortSignal) {
+  const retained = new Set<{ frames: Columns; level: number }>();
+  let bytes = 0;
+  return async (frames: Columns, hour: Hour, tile: number, level: number) => {
+    const values = await load(hour.levels[level] ?? hour.surface!, signal, tile);
+    signal.throwIfAborted();
+    if (values.byteLength > COLUMN_BYTES) return values;
+    while (bytes + values.byteLength > COLUMN_BYTES) {
+      const oldest = retained.values().next().value!;
+      bytes -= oldest.frames[oldest.level]!.byteLength;
+      oldest.frames[oldest.level] = undefined;
+      retained.delete(oldest);
+    }
+    frames[level] = values;
+    bytes += values.byteLength;
+    retained.add({ frames, level });
+    return values;
+  };
+}
+
+type Bracket = { point: ColumnPoint; start: number; end: number; low?: ColumnWind; high?: ColumnWind };
+
 /** Compact source columns are shared by stations that use the same grid cell. */
 export async function sampleRouteWindColumns(manifest: ForecastManifest, points: readonly ColumnPoint[],
   load: LoadColumns, signal: AbortSignal): Promise<(WindVector | null)[]> {
   const controller = new AbortController();
   signal = AbortSignal.any([signal, controller.signal]);
-  try {
-    const hours = windHours(manifest);
-    const pending = hours.map(() => [] as number[]);
-    const brackets = points.map((point, i) => {
-      const index = hours.findIndex(hour => hour.validTime >= point.time), high = hours[index]?.validTime;
-      const low = high === point.time ? index : index - 1;
-      if (low < 0 || high === undefined) return undefined;
-      pending[low]!.push(i);
-      if (low !== index) pending[index]!.push(i);
-      return [low, index] as const;
-    });
-    // Keep compact columns bounded even when missing records revisit an hour.
-    // The provider retains these same arrays across solver iterations.
-    const values = new Map<string, Float32Array>();
-    let bytes = 0;
-    const readFrame = async (frame: SourceFrame, tile: number) => {
-      const key = `${frame.validTime}/${frame.pressureHpa}/${tile}`;
-      const cached = values.get(key);
-      if (cached) { values.delete(key); values.set(key, cached); return cached; }
-      const value = await load(frame, signal, tile);
-      signal.throwIfAborted();
-      while (values.size && bytes + value.byteLength > 4 * 1024 * 1024) {
-        const oldest = values.keys().next().value!;
-        bytes -= values.get(oldest)!.byteLength; values.delete(oldest);
+  signal.throwIfAborted();
+  const hours = windHours(manifest), read = columnLoader(load, signal);
+  const pending = hours.map(() => [] as Bracket[]);
+  const brackets = points.map((point): Bracket | undefined => {
+    const end = hours.findIndex(hour => hour.validTime >= point.time);
+    const start = hours[end]?.validTime === point.time ? end : end - 1;
+    if (start < 0) return;
+    const bracket = { point, start, end };
+    pending[start]!.push(bracket);
+    if (start !== end) pending[end]!.push(bracket);
+    return bracket;
+  });
+
+  const columns = hours.map(() => new Map<number, Columns>());
+  let hasMissing = false;
+  async function sampleBatch(index: number, batch: Bracket[]) {
+    const hour = hours[index]!, tiles = columns[index]!;
+    // Only one result per cell is needed. Reuse requires exactly the same
+    // height, hour and tile. The station's own ETA is applied afterwards.
+    const previous = new Map<number, Map<number, { altitude: number; wind: ColumnWind }>>();
+    for (const bracket of batch) {
+      const { point } = bracket, tile = point.tile ?? 0;
+      let cells = previous.get(tile);
+      if (!cells) { cells = new Map(); previous.set(tile, cells); }
+      let cached = cells.get(point.column);
+      if (cached?.altitude !== point.altitudeFt) {
+        let frames = tiles.get(tile);
+        if (!frames) { frames = []; tiles.set(tile, frames); }
+        const search = sampleHeight(point, hour, frames);
+        let step = search.next();
+        while (!step.done) step = search.next(await read(frames, hour, tile, step.value));
+        cached = { altitude: point.altitudeFt, wind: step.value };
+        cells.set(point.column, cached);
+        if (step.value === 'missing') hasMissing = true;
       }
-      values.set(key, value); bytes += value.byteLength;
-      return value;
-    };
-    // Batch each hour's original bracket once. A missing record can search
-    // beyond that bracket without revisiting the other route stations.
-    const samples = hours.map(() => new Map<number, ColumnWind>());
-    const atTime = async (index: number, requested: number) => {
-      const { levels, surface } = hours[index]!;
-      const result = samples[index]!, batch = pending[index]!;
-      for (const i of batch) result.set(i, await sampleHeight(points[i]!, levels, surface, readFrame, signal));
-      batch.length = 0;
-      return result.get(requested) ?? sampleHeight(points[requested]!, levels, surface, readFrame, signal);
-    };
-    const result: (WindVector | null)[] = [];
-    for (const [i, point] of points.entries()) {
-      signal.throwIfAborted();
-      const pair = brackets[i];
-      if (!pair) { result.push(null); continue; }
-      const seek = async (index: number, step: number) => {
-        for (; index >= 0 && index < hours.length; index += step) {
-          const time = hours[index]!.validTime, wind = await atTime(index, i);
-          if (wind === 'boundary') return null;
-          if (wind !== 'missing') return { time, wind };
-        }
-        return null;
-      };
-      let low: Awaited<ReturnType<typeof seek>>, high: typeof low;
-      if (pair[0] === pair[1]) {
-        const index = pair[0], exact = await atTime(index, i);
-        // A missing endpoint has no enclosing pair, even if the next hour is valid.
-        if (exact !== 'missing' || index === 0 || index === hours.length - 1) {
-          result.push(typeof exact === 'string' ? null : exact);
-          continue;
-        }
-        low = await seek(index - 1, -1);
-        high = low && await seek(index + 1, 1);
-      } else [low, high] = await Promise.all([seek(pair[0], -1), seek(pair[1], 1)]);
-      if (!low || !high) { result.push(null); continue; }
-      const fraction = low.time === high.time ? 0 : (point.time - low.time) / (high.time - low.time);
-      result.push({ eastKt: low.wind.eastKt + fraction * (high.wind.eastKt - low.wind.eastKt),
-        northKt: low.wind.northKt + fraction * (high.wind.northKt - low.wind.northKt) });
+      if (index <= bracket.start) bracket.low = cached.wind;
+      if (index >= bracket.end) bracket.high = cached.wind;
     }
-    return result;
+  }
+
+  try {
+    // Each original hour runs once. The two enclosing hours can load in parallel.
+    for (let i = 0; i < hours.length; i++) {
+      signal.throwIfAborted();
+      const batch = pending[i]!;
+      if (!batch.length) continue;
+      if (batch.some(b => b.end === i + 1)) {
+        await Promise.all([sampleBatch(i, batch), sampleBatch(i + 1, pending[i + 1]!)]);
+        i++;
+      } else await sampleBatch(i, batch);
+    }
+    // Expand missing brackets by hour, so repeated cells still share one
+    // height search. A mask or exhausted endpoint cannot be interpolated.
+    if (hasMissing) for (const side of ['low', 'high'] as const) {
+      const earlier = side === 'low', edge = earlier ? 'start' : 'end', step = earlier ? -1 : 1;
+      const queue = hours.map(() => [] as Bracket[]);
+      const enqueue = (bracket: Bracket) => {
+        if (bracket[side] === 'missing') queue[bracket[edge] + step]?.push(bracket);
+      };
+      for (const bracket of brackets) {
+        if (!bracket || bracket.high === 'boundary' || bracket.low === 'boundary') continue;
+        if (earlier ? bracket.high === 'missing' && bracket.end === hours.length - 1 : bracket.low === 'missing') continue;
+        enqueue(bracket);
+      }
+      for (let i = earlier ? hours.length - 1 : 0; i >= 0 && i < hours.length; i += step) {
+        const batch = queue[i]!;
+        if (!batch.length) continue;
+        signal.throwIfAborted();
+        await sampleBatch(i, batch);
+        for (const bracket of batch) {
+          bracket[edge] = i;
+          enqueue(bracket);
+        }
+        batch.length = 0;
+      }
+    }
+    signal.throwIfAborted();
+    return brackets.map(bracket => {
+      if (!bracket || typeof bracket.low !== 'object' || typeof bracket.high !== 'object') return null;
+      const { start, end } = bracket, time = hours[start]!.validTime;
+      return start === end ? bracket.low : interpolate(bracket.low, bracket.high,
+        (bracket.point.time - time) / (hours[end]!.validTime - time));
+    });
   } finally { controller.abort(); }
 }

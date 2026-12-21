@@ -326,3 +326,20 @@ test('weather refresh enriches ranked airport matches without rescoring navigati
   assert.equal(next.find(result => result.layer === 'airports')?.feature.properties.flightCategory, 'IFR');
   assert.deepEqual(next.map(result => result.layer), first.map(result => result.layer));
 });
+
+test('coordinate search cancels pending feed work and resolves without network or station data', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const hooks = setup(t), current = catalog('https://charts.test/coordinate/airports');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(document('KSFO')));
+  const render = (query: string) => hooks.render(() => useNavigationSearch(current, query, undefined));
+  assert.equal(render('KSFO').loading, true);
+  const gps = render(' 37.75, -122.5 ');
+  assert.equal(gps.loading, false);
+  assert.equal(gps.results.length, 1);
+  assert.equal(gps.results[0]?.layer, 'coordinate');
+  assert.deepEqual(gps.results[0]?.feature.geometry.coordinates, [-122.5, 37.75]);
+  t.mock.timers.tick(500); await tick();
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.deepEqual(render('91.0, -122.5').results, []);
+  assert.deepEqual(render('KSFO').results, []);
+});

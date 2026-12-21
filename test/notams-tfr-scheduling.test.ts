@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { TFR_DETAIL_REFRESH_MS, TFR_STALE_MS } from '@zlayer/contracts';
+import { isTfrSnapshot, TFR_DETAIL_REFRESH_MS, TFR_STALE_MS, type TfrSnapshot } from '@zlayer/contracts';
 import { createTfrService } from '../tools/info-server/notams/tfr-service';
 import corpus from './fixtures/tfrs.json' with { type: 'json' };
 
@@ -88,6 +88,45 @@ test('validated index membership publishes before detail work, and each verified
     await service.close(); service = createTfrService(options); await service.restore();
     assert.deepEqual(service.read(), after);
   } finally { await service.close(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test('a detail-only TFR round isolates failed rechecks without losing the original detail clock', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'tfr-recheck-')), entries = fixtures(50);
+  let now = START, failing = false;
+  const options = { directory, signal: new AbortController().signal, now: () => now,
+    wait: async (ms: number) => { now += ms; }, fetch: async (input: string | URL | Request) => {
+      now += 200;
+      const url = String(input);
+      if (url.endsWith('getTfrList')) return Response.json(entries.map(entry => entry.index));
+      const entry = entries.find(e => url.includes(e.index.notam_id.replace('/', '_')))!;
+      return failing && entry === entries[0] ? new Response(null, { status: 502 }) : new Response(entry.xml);
+    } };
+  let service = createTfrService(options);
+  t.after(async () => { await service.close(); await rm(directory, { recursive: true, force: true }); });
+  await service.restore(); await service.refresh();
+  const first = service.read()!, retained = first.notices[0]!;
+  assert.ok(retained.detailCheckedAt! > first.checkedAt);
+  const progress = JSON.parse(JSON.parse(await readFile(join(directory, 'tfrs', 'details.json'), 'utf8')).data);
+  assert.deepEqual(progress.notices, [first.notices.at(-1)], 'previously committed XML needs no second full copy');
+  failing = true; now = service.status.nextAttemptAt + 30_000; await service.refresh();
+  const saved = service.read()!;
+  assert.ok(isTfrSnapshot(saved));
+  assert.equal(saved.checkedAt, first.checkedAt, 'detail-only failure must not advance the index');
+  assert.equal(saved.error, 'incomplete-details');
+  assert.equal(saved.issues!.length, 1);
+  assert.equal(saved.issues![0]!.id, retained.id);
+  assert.equal(saved.issues![0]!.retainedCheckedAt, retained.detailCheckedAt);
+  assert.ok(saved.notices[1]!.detailCheckedAt! > first.notices[1]!.detailCheckedAt!, 'independent details still advance');
+  const stored: TfrSnapshot = JSON.parse(JSON.parse(await readFile(join(directory, 'tfrs', 'snapshot.json'), 'utf8')).data);
+  assert.equal(stored.checkedAt, first.checkedAt);
+  const { detailCheckedAt: _clock, ...legacyRetained } = retained;
+  assert.deepEqual(stored.notices, [legacyRetained, ...saved.notices.slice(1)]);
+  assert.ok(stored.error, 'rollback readers must still show a degraded snapshot');
+  assert.deepEqual(stored.issues, [{ ...saved.issues![0], retainedCheckedAt: null }], 'rollback preserves the forced XML retry');
+  await service.close(); service = createTfrService(options); await service.restore();
+  assert.deepEqual(service.read(), saved);
+  failing = false; now = service.status.nextAttemptAt; await service.refresh();
+  assert.deepEqual(service.read()!.issues, []);
 });
 
 test('national-size successful TFR rounds keep index and detail freshness through repeated cycles and restart', async () => {

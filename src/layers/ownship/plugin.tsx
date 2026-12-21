@@ -16,7 +16,7 @@ import type { GpsService } from '../../core/gps/service';
 export function createOwnshipPlugin(gps: GpsService) {
   const layer = createOwnshipLayer(gps);
   const heading = createHeadingConnection();
-  const position = selectLayerStore(layer, ({ enabled, state, fix }) => ({ enabled, state, fix }));
+  const position = selectLayerStore(layer, ({ enabled, state, fix, source = 'device' }) => ({ enabled, state, fix, source }));
   const input = createLayerInput<{ enabled: boolean; onToggle(): void }>();
   function Panel() {
     const state = useLayerSnapshot(input);

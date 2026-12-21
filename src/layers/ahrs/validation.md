@@ -36,6 +36,13 @@ clipping or remove aliasing that occurred before delivery.
 
 ## Regression coverage
 
+- `test/xplane-bridge.test.ts`, `test/xplane.test.ts`, `test/ahrs-hsi.test.ts`
+  and `test/e2e/xplane.spec.ts` cover direct simulator attitude, separate GPS
+  expiry, magnetic and true heading, red-cross recovery and device isolation.
+- HSI tests resolve the KSFO ILS 28R with a published entry and VTF, check
+  cross-track error on the final and exclude missed legs and curved shortcuts.
+  The SIM browser test uses KSNS ILS 31 to verify automatic selection, manual
+  selection and removal of the attached approach.
 - `test/ahrs-px4.test.ts`: calibrated vibration at 20/30/60/120 Hz,
   covariance health, mounted vibration without north alignment, rotation at zero
   GPS speed, native instance disposal, calibrated bias startup,

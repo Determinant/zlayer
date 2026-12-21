@@ -3,6 +3,7 @@ import {
   setWorkerUrl,
 } from 'maplibre-gl';
 import { Map as MapLibreMap } from '../../core/map/map';
+import { MAX_MAP_ZOOM, MIN_MAP_ZOOM } from '../../core/map/zoom';
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 
 import type { Bounds, GeoPointFeature } from '@zlayer/contracts';
@@ -61,8 +62,8 @@ export class MapRuntime {
         container: options.container,
         style: baseStyle,
         ...(options.initialView ?? DEFAULT_MAP_VIEW),
-        minZoom: 3,
-        maxZoom: 13,
+        minZoom: MIN_MAP_ZOOM,
+        maxZoom: MAX_MAP_ZOOM,
         attributionControl: false,
         fadeDuration: 0,
       });

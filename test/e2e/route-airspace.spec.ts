@@ -29,7 +29,6 @@ async function open(page: Page, withWinds = false, withTfrs = false) {
   await page.getByRole('button', { name: 'Route actions', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Show NavLog', exact: true }).click();
   await expect(page.locator('.route-navlog-reveal')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)');
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
 }
 
 test('surface Class D has one continuous outline across changing terrain samples', async ({ page }, info) => {
@@ -102,8 +101,8 @@ test('class precedence controls shading and selection while SUA overlaps remain;
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await page.getByLabel('Default cruise altitude ft MSL').fill('6500'); await page.getByLabel('Default cruise altitude ft MSL').press('Enter');
   await page.getByRole('slider', { name: 'Terrain corridor nautical miles each side' }).fill('2');
-  await page.getByRole('button', { name: 'Collapse altitude profile' }).click();
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await page.locator('.profile-disclosure[open] > summary').click();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
   await expect(page.locator('.profile-airspace')).toHaveCount(4); expect(await state.queries()).toBe(3);
   await page.screenshot({ path: info.outputPath('airspace-profile.png') });
   await page.getByLabel('Airspace B/C/D + SUA').uncheck(); await expect(page.locator('.profile-airspace')).toHaveCount(0);
@@ -245,13 +244,26 @@ for (const layout of [
   await page.locator('.navlog-wind-details summary').scrollIntoViewIfNeeded();
   await page.locator('.route-navlog-panel').screenshot({ path: info.outputPath(`${layout.name}-source-footer.png`) });
   const queries = await state.queries();
-  await page.getByRole('button', { name: 'Collapse altitude profile' }).click();
+  await page.locator('.profile-disclosure[open] > summary').click();
   await expect(sourceDetails).toHaveCount(0);
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
   await expect(sourceDetails).toBeVisible();
   expect(await state.queries()).toBe(queries);
   await page.getByLabel('Airspace B/C/D + SUA').uncheck(); await expect(status).toHaveCount(0);
   await expect(sourceDetails).toHaveCount(0);
+});
+
+test('inverted AGL limits warn without hiding valid airspace', async ({ page }) => {
+  const state = await source(page);
+  const inverted = { ...feature('INVERTED', 'B', 0, 0, 1),
+    floor: { reference: 'AGL', value: 2000, label: '2,000 ft AGL' },
+    ceiling: { reference: 'AGL', value: 500, label: '500 ft AGL' } };
+  await state.set({ volumes: { Class_Airspace: [inverted, feature('VALID', 'C', 1000, 4000, 2)] } });
+  await open(page);
+  await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Airspace coverage' })).toContainText('inconsistent');
+  await expect(page.locator('.profile-airspace-b')).toHaveCount(0);
+  await expect(page.locator('.profile-airspace-c path')).toBeVisible();
 });
 
 test('unavailable bounds and long selected-airspace details fit narrow and enlarged layouts in both themes', async ({ browser }, info) => {
@@ -303,7 +315,11 @@ for (const width of [320, 1280]) test(`TFR profile shares the NOTAM source, timi
       { id: 'altitude', name: 'Unknown altitude', lower: 'SFC', upper: 'Check altitude', geometry, windows: null },
       { id: 'boundary', name: 'Missing boundary', lower: 'SFC', upper: '5000 ft MSL', geometry: null, windows: null },
     ] };
-  const snapshot: TfrSnapshot = { schemaVersion: 1, source: 'FAA-TFR', checkedAt: now, notices: [notice] };
+  const textArea = { ...notice.areas[0]!, geometry: null, textGeometry: geometry, name: 'Text boundary' };
+  const snapshot: TfrSnapshot = { schemaVersion: 1, source: 'FAA-TFR', checkedAt: now, notices: [notice,
+    { ...notice, id: '6/1235', noGraphic: true, areas: [textArea] },
+    { ...notice, id: '6/1236', noGraphic: true, areas: [{ ...notice.areas[0]!, geometry: null }] },
+  ] };
   let reads = 0;
   await page.route('**/api/notams/tfrs', route => { reads++; return route.fulfill({ json: snapshot }); });
   await page.addInitScript(() => {
@@ -320,13 +336,14 @@ for (const width of [320, 1280]) test(`TFR profile shares the NOTAM source, timi
   await open(page, false, true);
   await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, width === 320 ? 'light' : 'dark');
   const shapes = page.locator('.profile-airspace-tfr');
-  await expect(shapes).toHaveCount(3);
+  await expect(shapes).toHaveCount(4);
   await expect(page.getByRole('button', { name: 'Retry airspace', exact: true })).toBeVisible();
   await sourceState.set({ failure: false });
   await page.getByRole('button', { name: 'Retry airspace', exact: true }).click();
   await expect(page.locator('.profile-airspace-b')).toHaveCount(1);
   await expect(page.getByRole('status', { name: 'Airspace coverage' })).toContainText('1 airspace area');
   await expect(page.getByRole('group', { name: 'TFR status', exact: true })).toContainText('1 national TFR notice needs source review');
+  await expect(page.getByRole('group', { name: 'TFR status', exact: true })).toContainText('1 unmapped nationwide');
   const upcoming = page.getByRole('button', { name: /TFR 6\/1234.*Upcoming area/ });
   const colors = await page.evaluate(() => {
     const element = document.createElement('span'); document.body.append(element);
@@ -342,6 +359,8 @@ for (const width of [320, 1280]) test(`TFR profile shares the NOTAM source, timi
     expect(a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top, 'airspace labels must not overlap').toBe(false);
   }
   await page.locator('.route-profile-chart > svg').screenshot({ path: info.outputPath(`tfr-graph-${width}.png`) });
+  await page.getByRole('button', { name: /TFR 6\/1235.*Text boundary/ }).press('Enter');
+  await expect(page.getByRole('region', { name: 'Selected airspace' })).toContainText('Boundary and altitude from NOTAM text');
   await upcoming.focus(); await upcoming.press('Enter');
   const details = page.getByRole('region', { name: 'Selected airspace' });
   await expect(details).toContainText('1000 ft AGL – 5000 ft MSL');
@@ -356,14 +375,14 @@ for (const width of [320, 1280]) test(`TFR profile shares the NOTAM source, timi
   await expect(upcoming).toHaveCSS('color', colors[0]!);
   await expect(details).toContainText('Active');
   expect(await workerCount()).toBe(prepared); expect(reads).toBe(1);
-  await page.getByRole('button', { name: 'Collapse altitude profile', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
-  await expect(shapes).toHaveCount(3); expect(await workerCount()).toBe(prepared);
+  await page.locator('.profile-disclosure[open] > summary').click();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
+  await expect(shapes).toHaveCount(4); expect(await workerCount()).toBe(prepared);
   await page.evaluate(() => window.profileConnections.notams!.deactivate());
   await expect(shapes).toHaveCount(0); await expect(page.locator('.profile-airspace-b')).toHaveCount(1);
   await expect(page.getByRole('group', { name: 'TFR status', exact: true })).toContainText('Enable NOTAMs');
   await page.evaluate(() => window.profileConnections.notams!.activate());
-  await expect(shapes).toHaveCount(3);
+  await expect(shapes).toHaveCount(4);
   await page.clock.fastForward(180_000);
   await expect(shapes).toHaveCount(0); await expect(page.locator('.profile-airspace-b')).toHaveCount(1);
 });

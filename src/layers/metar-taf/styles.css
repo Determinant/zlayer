@@ -10,9 +10,8 @@
   border: 1px solid var(--border-panel-translucent);
   border-radius: 10px;
   color: var(--text-e2edf4);
-  background: var(--surface-07101d-a840);
+  background: var(--surface-panel);
   box-shadow: 0 8px 30px var(--shadow-000000-a220);
-  backdrop-filter: blur(12px);
 }
 
 .flight-category-legend span {

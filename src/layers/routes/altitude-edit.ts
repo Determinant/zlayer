@@ -6,6 +6,13 @@ export type AltitudeRow = {
   position: FlightProfile['points'][number]; planned: number | undefined;
 };
 
+// Ignore recalculated times and heights. Only changes to the edited occurrence,
+// incoming leg or its authored/published inputs invalidate the form.
+export function altitudeEditKey({ position, crossing, leg, override }: AltitudeRow, intent: RouteProfileIntent) {
+  return JSON.stringify([position.point.procedureAltitude, position.ground, position.fieldFt, crossing,
+    leg && profilePointKey(leg.from), leg?.estimated, override, intent.climbMode, intent.aircraft]);
+}
+
 /** The table and editor read the same occurrence, incoming leg and solved crossing. */
 export function altitudeRows(profile: FlightProfile, intent: RouteProfileIntent) {
   const crossings = new Map(intent.crossings.map(c => [c.point, c]));

@@ -20,5 +20,5 @@ USER node
 ENV NODE_ENV=production INFO_HOST=0.0.0.0 WEATHER_CACHE_DIR=/var/lib/weather NOTAMS_STATE_DIR=/var/lib/notams
 EXPOSE 8787
 VOLUME /var/lib/weather /var/lib/notams
-HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+(process.env.INFO_PORT||8787)+'/api/weather/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
+HEALTHCHECK --interval=30s --timeout=5s CMD node -e "fetch('http://127.0.0.1:'+(process.env.INFO_PORT||8787)+'/info-server/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"
 CMD ["node", "tools/info-server/dist/main.js"]

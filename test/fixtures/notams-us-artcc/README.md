@@ -55,8 +55,9 @@ new regional responses or losing regressions when a notice disappears.
 `zny-hover.json` selects unchanged FDC records `8436`, `2811` and `7096` from
 the pinned `artccId=ZNY` response; its original feed/coverage metadata is retained.
 `zny-tfrs.json` selects the two ZNY national notices and their issues from the
-prepared TFR response checked at `2026-10-06T17:05:05.486Z`
-(`https://zlayer.tedyin.com/api/notams/tfrs`). The full source was 319,668 bytes,
+prepared TFR response checked at `2026-10-06T17:05:05.486Z`. The capture used
+`/api/notams/tfrs` on `zlayer.tedyin.com`. The [live TFR feed](https://zlayer.fly/info-server/api/notams/tfrs)
+now runs on `zlayer.fly`. The full captured source was 319,668 bytes,
 SHA-256 `8077e14955df5b2c6c5aa026da6df6782e28ce1f1270adcea447f14743a9ad96`.
 This isolates the actual multipart New York and two-area Baltimore hover cases.
 `zny-navaids.json` selects all eight station identities used by the 26 radial

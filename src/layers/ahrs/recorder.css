@@ -10,5 +10,4 @@
 .ahrs-recorder-menu time, .ahrs-recorder-menu small { display: block; font-variant-numeric: tabular-nums; }
 .ahrs-recorder-menu small { margin-top: var(--ui-space-related); }
 .ahrs-recording-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; }
-.ahrs-tool .ahrs-recording-actions button { min-height: 44px; }
 .ahrs-tool .ahrs-record-action { width: 100%; }

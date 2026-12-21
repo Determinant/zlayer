@@ -9,7 +9,7 @@ import { gunzipSync } from 'node:zlib';
 import { createInfoServer } from '../tools/info-server/server';
 import { resourceFor } from '../tools/info-server/weather-resources';
 import { digest } from '../tools/info-server/upstream';
-import type { TfrSnapshot } from '@zlayer/contracts';
+import { decodeTfrSnapshot, isTfrSnapshot, type TfrSnapshot } from '@zlayer/contracts';
 
 const path = '/api/weather/metars.geojson?ids=KSFO';
 function read(url: string, method = 'GET', encoding = 'gzip') {
@@ -54,6 +54,15 @@ test('TFR HTTP encodings follow independent detail publications and share unchan
     assert.deepEqual(JSON.parse(gunzipSync(next.body).toString()), snapshot);
     assert.notDeepEqual(next.body, first.body);
     assert.deepEqual(JSON.parse((await read(url, 'GET', 'identity')).body.toString()), snapshot);
+    const { id, title, type, facility, state, modifiedAt, detailCheckedAt } = snapshot.notices[0]!;
+    snapshot = { ...snapshot, error: 'incomplete-details', issues: [{ id, title, type, facility, state, modifiedAt,
+      reason: 'detail-unavailable', retainedCheckedAt: detailCheckedAt! }] };
+    const document = JSON.parse(gunzipSync((await read(url)).body).toString());
+    assert.deepEqual(JSON.parse((await read(url, 'GET', 'identity')).body.toString()), document);
+    assert.ok(isTfrSnapshot(document));
+    assert.equal(document.issues, undefined, 'legacy readers must accept the retained detail clock');
+    assert.equal(document.error, 'incomplete-details');
+    assert.deepEqual(decodeTfrSnapshot(document), snapshot);
   } finally { hook.disable(); await app.close(); await rm(directory, { recursive: true, force: true }); }
 });
 

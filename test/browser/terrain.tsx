@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Map, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { createRouteResolver } from '@zlayer/domain';
+import { calculateFlightProfile, createRouteResolver, profilePointKey } from '@zlayer/domain';
 import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contracts';
 import { createTerrainLayer } from '../../src/layers/terrain/map';
 import { TerrainControls, TerrainLegend, type TerrainCoverage, type TerrainStatus } from '../../src/layers/terrain';
@@ -87,7 +87,14 @@ function Fixture() {
     return () => { host.unmount(); map.remove(); };
   }, []);
   useEffect(() => {
-    layerRef.current?.update({ enabled, routes: [route], altitude, coverage, catalog });
+    const profile = new URLSearchParams(location.search).has('flight') && route.waypoints.length && coverage === 'route' && altitude !== null
+      ? calculateFlightProfile(route, { cruiseAltitudeFt: altitude,
+        aircraft: { name: 'Test', id: 'test', cruiseTasKt: 120, climb: { cruise: { iasKt: 100, rateFpm: 2000 } },
+          descent: { iasKt: 105, rateFpm: 2000 } },
+        legs: [{ from: profilePointKey(route.waypoints[0]!), to: profilePointKey(route.waypoints[1]!), altitudeFt: 0 }],
+        crossings: route.waypoints.map((point, i) => ({ point: profilePointKey(point), relation: 'at', altitudeFt: i < 2 ? 0 : altitude })),
+      }) : undefined;
+    layerRef.current?.update({ enabled, routes: [route], altitude, coverage, catalog, profile });
     document.body.dataset.terrainCatalog = catalog.generatedAt;
   }, [enabled, route, altitude, coverage, catalog]);
   useEffect(() => {

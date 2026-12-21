@@ -19,7 +19,7 @@
   padding: 8px 8px 8px 12px;
   border: 1px solid var(--border-365065);
   border-radius: 10px;
-  background: var(--surface-081320-a950);
+  background: var(--surface-panel);
   box-shadow: 0 3px 12px var(--shadow-000000-a333);
 }
 .plate-map-control > span { display: grid; gap: 4px; min-width: 0; }
@@ -60,7 +60,7 @@
   border-bottom: 1px solid var(--border-97c7e4-a70);
   color: var(--text-d9e9f2);
   text-align: left;
-  background: var(--surface-0e1f30-a650);
+  background: var(--surface-raised);
   cursor: pointer;
 }
 
@@ -79,7 +79,7 @@
 
 .procedure-group > button:hover,
 .procedure-group > button:focus-visible {
-  background: var(--surface-21465b-a760);
+  background: var(--surface-hover);
 }
 
 .procedure-group > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
@@ -125,7 +125,7 @@
   overflow: hidden;
   border: 1px solid var(--border-97c7e4-a190);
   border-radius: 9px 0 0 9px;
-  background: var(--surface-081423);
+  background: var(--surface-panel);
   box-shadow: 0 24px 60px var(--shadow-000000-a480);
 }
 
@@ -136,7 +136,7 @@
   justify-content: space-between;
   padding: 15px 17px 13px;
   border-bottom: 1px solid var(--border-97c7e4-a130);
-  background: var(--surface-081320-a980);
+  background: var(--surface-toolbar);
   padding-top: max(15px, env(safe-area-inset-top));
   padding-right: max(17px, env(safe-area-inset-right));
   padding-left: max(17px, env(safe-area-inset-left));
@@ -181,9 +181,7 @@
   /* Width fitting must not add/remove its own measured scrollbar space. */
   scrollbar-gutter: stable;
   padding: 16px;
-  background:
-    radial-gradient(circle at 50% 0, var(--overlay-678496-a120), transparent 32%),
-    var(--surface-12171d);
+  background: var(--surface-canvas);
   overscroll-behavior: contain;
   touch-action: pan-x pan-y;
   overflow-anchor: none;
@@ -254,7 +252,7 @@
   margin-top: 24px;
   overflow: hidden;
   border-radius: 3px;
-  background: var(--surface-294052);
+  background: var(--border-subtle);
 }
 
 .procedure-download-meter > span {
@@ -316,7 +314,7 @@
   min-height: 54px;
   padding: 9px 12px;
   border-top: 1px solid var(--border-97c7e4-a130);
-  background: var(--surface-081320-a980);
+  background: var(--surface-toolbar);
   padding-bottom: max(9px, env(safe-area-inset-bottom));
   padding-right: max(12px, env(safe-area-inset-right));
   padding-left: max(12px, env(safe-area-inset-left));
@@ -384,7 +382,8 @@
   color: var(--text-68cdbf);
 }
 
-.procedure-cache-state.is-unavailable {
+.procedure-cache-state.is-unavailable,
+.procedure-cache-state.is-unreadable {
   color: var(--text-b69a77);
 }
 
@@ -431,10 +430,10 @@
     display: none; position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 2;
     width: max-content; max-width: calc(100cqw - 16px); max-height: calc(100dvh - 100px);
     overflow: auto; padding: 8px; border: 1px solid var(--border-control); border-radius: 8px;
-    background: var(--surface-081423); box-shadow: 0 6px 24px var(--shadow-000000-a533);
+    background: var(--surface-panel); box-shadow: 0 6px 24px var(--shadow-000000-a533);
   }
   .procedure-page-controls.is-open .procedure-page-picker-content { display: grid; gap: 8px; }
-  .procedure-viewer .procedure-original { margin: 0; min-height: 44px; }
+  .procedure-viewer .procedure-original { margin: 0; }
   .procedure-cache-state { width: 100%; margin: 0; text-align: center; }
 }
 
@@ -442,6 +441,10 @@
 @container workspace (max-height: 400px) {
   .procedure-panel { top: 8px; bottom: 8px; }
   .procedure-panel > .map-edge-handle { top: 56px; }
+}
+
+/* Panel insets can leave a short reader even when the map is taller. */
+@container plate-reader (max-height: 400px) {
   .procedure-viewer:not(.is-fullscreen) > header { padding: 4px 8px; gap: 8px; align-items: center; }
   .procedure-viewer:not(.is-fullscreen) > header h2 { margin: 0; font-size: var(--ui-text-body); }
   .procedure-viewer:not(.is-fullscreen) > header p { display: none; }
@@ -507,6 +510,3 @@
 .procedure-viewer.is-fullscreen .procedure-pagination > span {
   min-width: 60px;
 }
-
-/* Decorative dark gradients do not carry over to light surfaces. */
-:root[data-theme='light'] .procedure-page-stage { background: var(--surface-control); }

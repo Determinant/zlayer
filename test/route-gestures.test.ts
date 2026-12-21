@@ -6,7 +6,9 @@ import type { Map as MapLibreMap, MapGeoJSONFeature } from 'maplibre-gl';
 import type { FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
 import { createRouteResolver, parseRouteCoordinate, routeCoordinateFeature, type RoutePlan } from '@zlayer/domain';
 import { MapGestures } from '../src/workspace/map/gestures';
-import { ROUTE_LEG_HIT_LAYER_ID, ROUTE_WAYPOINT_HIT_LAYER_ID, ROUTE_SOURCE_ID, syncRoute, type RouteDragPreview } from '../src/layers/routes/renderer';
+import { ROUTE_LEG_HIT_LAYER_ID, ROUTE_WAYPOINT_HIT_LAYER_ID, ROUTE_SOURCE_ID } from '../src/layers/routes/map-contract';
+import { syncRoute } from '../src/layers/routes/renderer';
+import { type RouteDragPreview } from '../src/layers/routes/public';
 import { createRouteLayer } from '../src/layers/routes/layer';
 import { routeEditProperties } from '../src/layers/routes/editing';
 import type { NearbyFeature } from '../src/workspace/feature-selection';
@@ -554,8 +556,7 @@ test('a GPS waypoint can snap to navigation data or leave a snap for another coo
 });
 
 for (const cancel of ['tap', 'jitter', 'cancel', 'multitouch', 'revision', 'readonly', 'destroy']) {
-  test(`${cancel} does not insert a GPS waypoint`, t => {
-    const { touch, insertions, gestures, setRoute, setEditable } = setup(t, [], 'leg');
+  function cancelGesture({ touch, gestures, setRoute, setEditable }: ReturnType<typeof setup>) {
     touch('touchstart', 1);
     if (cancel === 'jitter') touch('touchmove', 1, 103);
     else if (cancel !== 'tap') touch('touchmove', 1, 150);
@@ -565,22 +566,18 @@ for (const cancel of ['tap', 'jitter', 'cancel', 'multitouch', 'revision', 'read
     if (cancel === 'readonly') setEditable(false);
     if (cancel === 'destroy') gestures.destroy();
     else touch('touchend', 0);
-    assert.deepEqual(insertions, []);
+  }
+  test(`${cancel} does not insert a GPS waypoint`, t => {
+    const context = setup(t, [], 'leg');
+    cancelGesture(context);
+    assert.deepEqual(context.insertions, []);
   });
   test(`${cancel} does not move or remove a GPS waypoint`, t => {
-    const { touch, replacements, edits, gestures, setRoute, setEditable } = setup(t);
-    setRoute(resolve('KSFO 371500N1223000W KSJC'));
-    touch('touchstart', 1);
-    if (cancel === 'jitter') touch('touchmove', 1, 103);
-    else if (cancel !== 'tap') touch('touchmove', 1, 150);
-    if (cancel === 'cancel') touch('touchcancel', 0);
-    if (cancel === 'multitouch') touch('touchstart', 2);
-    if (cancel === 'revision') setRoute(resolve('KSFO OAK KSJC'));
-    if (cancel === 'readonly') setEditable(false);
-    if (cancel === 'destroy') gestures.destroy();
-    else touch('touchend', 0);
-    assert.deepEqual(replacements, []);
-    assert.deepEqual(edits, []);
+    const context = setup(t);
+    context.setRoute(resolve('KSFO 371500N1223000W KSJC'));
+    cancelGesture(context);
+    assert.deepEqual(context.replacements, []);
+    assert.deepEqual(context.edits, []);
   });
 }
 

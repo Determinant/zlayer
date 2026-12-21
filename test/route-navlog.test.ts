@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { isTerminalProceduresData, type FeatureCollectionResponse } from '@zlayer/contracts';
-import { calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, profilePointKey, routeDraftFromText } from '@zlayer/domain';
+import { calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, profilePointKey, routeDraftFromText, routeTrip } from '@zlayer/domain';
 import { isMagneticModel } from '../src/core/geo/magnetic-model';
-import { navLogRows, type NavLogRow } from '../src/layers/routes/navlog-rows';
+import { navLogRows, type NavLogRow } from './helpers/navlog';
 import { setRouteApproach } from '../src/layers/routes/draft';
 
 const resolve = createRouteResolver([]);
@@ -13,6 +13,17 @@ const profile = { ...DEFAULT_ROUTE_PROFILE, aircraft: { id: 'test', name: 'Test'
 const time = Date.UTC(2026, 8, 21);
 const model: unknown = JSON.parse(readFileSync(new URL('./fixtures/magnetic-model.json', import.meta.url), 'utf8'));
 assert.ok(isMagneticModel(model));
+
+test('trip wind coverage weights actual leg times and stays unknown across unmeasured gaps', async () => {
+  for (const gap of ['', 'UNKNOWN']) {
+    const plan = resolve({ ...routeDraftFromText(`000000N0000000E ${gap} 000000N0010000E 000000N0020000E`), profile });
+    const flight = await calculateWindFlight(plan, time, async points => points.map(p => p.coordinate[0] < 1
+      ? { eastKt: -60, northKt: 0 } : null), new AbortController().signal);
+    const trip = routeTrip(plan, flight.profile, flight.legs);
+    if (gap) assert.equal(trip.windCoverage, null);
+    else assert.ok(Math.abs(trip.windCoverage! - 2 / 3) < 1e-9);
+  }
+});
 
 test('NavLog preserves repeated occurrences, inbound leg distances and unrounded cumulative totals', () => {
   const plan = resolve('000000N0000000E 000000N0010000E 000000N0000000E');

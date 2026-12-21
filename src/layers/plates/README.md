@@ -168,7 +168,9 @@ reader gestures, saved view state and map placement actions:
   stay selected, and the fitted page resizes when the device rotates. **Exit full
   screen** or Escape restores the panel; **Close plate** dismisses either mode.
   This works inside the app without requiring the browser's Fullscreen API.
-  On maps at most 300px tall, the side reader uses the full map height. Short
+  On maps at most 300px tall, the side reader uses the full map height. When the
+  reader itself is at most 400px tall, a compact header and footer leave room for
+  the PDF even when the map is taller and the panel has vertical insets. Short
   readers at least 400px wide place cache status beside the reading controls,
   preserving PDF space when returning from fullscreen in phone landscape.
 - Side-panel, stowed and fullscreen presentations retain the same mounted reader
@@ -281,6 +283,10 @@ PDF's type, header and length and uses a matching integrity receipt; missing or
 mismatched receipts require hashing again. Concurrent opens share the download;
 live readers and map restoration also share their PDF.js document through
 `pdf-document.ts`, without transferring a reader-owned buffer.
+If the browser reports `NotReadableError`, the reader shows **Local PDF unreadable** and
+offers **Retry plate**. Keep the entire button visible above the footer at
+320 × 568. **Retry IAP** reopens the saved approach after a failed map restore.
+Both actions check the saved book first.
 An already-started whole-file download may finish caching after its viewer closes.
 Invalid responses are rejected; verified downloads replace them without deleting
 a concurrent repair. Cache-age bookkeeping never delays opening a document.

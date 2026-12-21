@@ -4,6 +4,9 @@
 
 UI date and currency labels use `src/core/format/time.ts`. Storage, feed URLs,
 raw METAR/TAF text, exports, and HTML `dateTime` values retain their original formats.
+The [NavLog departure control](../../src/layers/routes/profile.md#departure-time)
+and its wind status tooltip use `YYYY-MM-DD HH:mm` with an explicit UTC label
+or `Z`. The picker preview uses the paired timestamps below.
 
 | Context | Display |
 | --- | --- |

@@ -70,9 +70,10 @@ worker.addEventListener('activate', (event) => {
 worker.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   const sameOrigin = url.origin === worker.location.origin;
-  // The public About page and its files use ordinary network responses, even
-  // when this origin's PWA worker controls the window.
-  if (sameOrigin && (url.pathname === '/about' || url.pathname.startsWith('/about/'))) return;
+  // Public pages and live info endpoints must never fall back to the app
+  // shell on navigation or replay a cached response during reset.
+  if (sameOrigin && (url.pathname === '/about' || url.pathname.startsWith('/about/') ||
+    url.pathname.startsWith('/info-server/'))) return;
   const applicationPage = !development && event.request.method === 'GET' &&
     (event.request.mode === 'navigate' || (sameOrigin && url.pathname === '/'));
   if (resetting) {

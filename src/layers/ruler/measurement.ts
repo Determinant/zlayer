@@ -1,11 +1,12 @@
-import { distanceNm } from '@zlayer/domain';
+import { distanceNm, geographicMidpoint, windTriangle, type FlightWindPoint, type WindVector } from '@zlayer/domain';
 import { magneticBearing, magneticField, type MagneticModel } from '../../core/geo/magnetic-model';
+import { MAX_MAP_ZOOM } from '../../core/map/zoom';
 
 export type Coordinate = [longitude: number, latitude: number];
 const RAD = Math.PI / 180;
 const PATH_MAX_POINTS = 8192;
-// Half a CSS pixel at the workspace's maximum zoom (13), with 512-pixel worlds.
-const PATH_TOLERANCE = 0.5 / (512 * 2 ** 13);
+// Half a CSS pixel at maximum zoom, with a 512-pixel world at zoom zero.
+const PATH_TOLERANCE = 0.5 / (512 * 2 ** MAX_MAP_ZOOM);
 const wrap = (degrees: number) => ((degrees % 360) + 360) % 360;
 
 export function normalizeCoordinate([longitude, latitude]: Coordinate): Coordinate | null {
@@ -21,16 +22,46 @@ export function initialBearing(start: Coordinate, end: Coordinate): number | nul
   return Math.hypot(x, y) < 1e-10 || Math.abs(start[1]) === 90 ? null : wrap(Math.atan2(x, y) / RAD);
 }
 
+function declinationAt(point: Coordinate, model: MagneticModel | null, time: number) {
+  const field = model ? magneticField(model, point, 0, time) : null;
+  return field && field.horizontal >= 6000 && Math.abs(point[1]) < 90 ? field.declination : null;
+}
+
 export function measure(start: Coordinate, end: Coordinate, model: MagneticModel | null, time = Date.now()) {
   const distance = distanceNm(start, end), trueBearing = initialBearing(start, end);
-  const field = model ? magneticField(model, start, 0, time) : null;
-  const magnetic = field !== null && field.horizontal >= 6000 && Math.abs(start[1]) < 90;
+  const declination = declinationAt(start, model, time);
   return {
-    distance,
-    trueBearing,
-    bearing: trueBearing === null ? null : magnetic ? magneticBearing(trueBearing, field.declination) : trueBearing,
-    magnetic,
+    start, end, distance, trueBearing,
+    bearing: trueBearing === null || declination === null ? trueBearing : magneticBearing(trueBearing, declination),
+    magnetic: declination !== null,
   };
+}
+
+/** Estimate midpoint passage at cruise TAS so a single forecast query suffices. */
+export function cruiseWindPoint(start: Coordinate, end: Coordinate, altitudeFt: number, departure: number, tasKt: number): FlightWindPoint {
+  return { coordinate: geographicMidpoint(start, end), altitudeFt,
+    time: departure + distanceNm(start, end) / 2 / tasKt * 3_600_000 };
+}
+
+/** Wind, local course and magnetic variation all refer to the same midpoint. */
+export function cruiseEstimate({ distance, trueBearing, end }: ReturnType<typeof measure>,
+  aircraft: { cruiseTasKt: number; cruiseFuelGph?: number | undefined }, model: MagneticModel | null,
+  forecast?: { point: FlightWindPoint; wind: WindVector | null }) {
+  if (trueBearing === null) return null;
+  let speedKt = aircraft.cruiseTasKt, heading = null, magnetic = false;
+  if (forecast?.wind) {
+    const { coordinate, time } = forecast.point;
+    const track = initialBearing(coordinate, end);
+    const triangle = track === null ? null : windTriangle(track, aircraft.cruiseTasKt, forecast.wind);
+    if (!triangle) return null;
+    const declination = declinationAt(coordinate, model, time);
+    heading = declination === null ? triangle.heading : magneticBearing(triangle.heading, declination);
+    magnetic = declination !== null;
+    speedKt = triangle.groundspeedKt;
+  }
+  const hours = distance / speedKt;
+  return { heading, magnetic, speedKt, minutes: hours * 60,
+    gallons: aircraft.cruiseFuelGph === undefined ? null : hours * aircraft.cruiseFuelGph };
 }
 
 export const formatDistance = (distance: number) => distance < 10 ? distance.toFixed(2) : distance.toFixed(1);

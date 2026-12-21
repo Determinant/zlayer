@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { isNotamAirportSnapshot } from '@zlayer/contracts';
 
 // Read prepared API snapshots only. This does not acquire FAA data or force a feed refresh.
-const [manifestPath, directory, endpoint = 'https://zlayer.tedyin.com/api/notams/airports'] = process.argv.slice(2);
+const [manifestPath, directory, endpoint = 'https://zlayer.fly/info-server/api/notams/airports'] = process.argv.slice(2);
 if (!manifestPath || !directory) throw new Error('Usage: node --import=tsx tools/capture-notams.ts MANIFEST.json NEW_DIRECTORY [AIRPORT_API_URL]');
 const manifestText = await readFile(manifestPath, 'utf8');
 const manifest = JSON.parse(manifestText) as { airports: { faaId: string; icaoId: string }[] };

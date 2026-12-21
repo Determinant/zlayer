@@ -2,6 +2,41 @@ import { test, expect } from '@playwright/test';
 
 type StartupGate = { allow: boolean; failures: number };
 
+test('a chart cache that could not start offers a readable retry on a narrow screen', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    navigator.serviceWorker.register = async () => { throw new TypeError('Registration blocked'); };
+  });
+  await page.goto('/');
+  const notice = page.getByRole('alert').filter({ hasText: 'Charts could not open' });
+  await expect(notice).toBeVisible({ timeout: 30_000 });
+  await expect(notice.locator('strong')).toHaveCSS('font-size', '15px');
+  await expect(notice.locator('.notification-dismiss > span')).toHaveCSS('font-size', '14px');
+  await expect(notice.getByText('Tap to dismiss')).toHaveCSS('font-size', '12px');
+  const retry = notice.getByRole('button', { name: 'Retry chart cache' });
+  await expect(retry).toHaveCSS('font-size', '15px');
+  expect((await retry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect(await notice.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+
+  await page.evaluate(() => Reflect.deleteProperty(navigator.serviceWorker, 'register'));
+  await retry.click();
+  await expect(page.getByLabel('Chart status', { exact: true })).toContainText('MBTILES');
+  await expect(notice).toHaveCount(0);
+});
+
+for (const secure of [false, true]) {
+  test(`missing service workers explain how to open charts (secure context: ${secure})`, async ({ page }) => {
+    await page.addInitScript(secure => {
+      Reflect.deleteProperty(Navigator.prototype, 'serviceWorker');
+      Object.defineProperty(window, 'isSecureContext', { value: secure });
+    }, secure);
+    await page.goto('/');
+    const notice = page.getByRole('alert').filter({ hasText: 'Charts could not open' });
+    await expect(notice).toContainText(secure ? 'Service workers are unavailable' : 'Charts require HTTPS');
+    await expect(notice.getByRole('button', { name: 'Retry chart cache' })).toHaveCount(0);
+  });
+}
+
 test('an installed workspace opens its charts while an app update is stalled', async ({ page, request }) => {
   await page.goto('/');
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');

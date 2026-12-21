@@ -35,6 +35,10 @@ export function collectNotamRecords(previous: NotamCollection, updates: readonly
   const issues = new Map((previous.issues ?? NO_NOTAM_ISSUES).map(r => [r.id, r]));
   const groups = new Map<string, NotamRecord[]>();
   for (const record of updates) {
+    // The revision hashes every normalized fact. The retained copy already
+    // participates in any comparison with other variants of this ID.
+    const old = records.get(record.id);
+    if (old && old.lifecycle !== 'unknown' && old.revision === record.revision && !issues.has(record.id)) continue;
     const group = groups.get(record.id) ?? []; group.push(record); groups.set(record.id, group);
   }
   let changed = false;

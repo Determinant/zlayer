@@ -20,6 +20,7 @@ NOAA radar / storm motion ──────────────────
 USGS 3DEP / FAA Daily DOF ──► packaged static feed ──► terrain / obstruction workers ┘
 Terrarium elevation tiles ───────────────────► terrain fallback worker ─────────────┘
 Device Geolocation API ──────────────────────► shared GPS source ─► map / AHRS ──────┘
+X-Plane XGPS/XATT or Loupe GDL90 ─► bridge ─► shared GPS source ─► map / AHRS
 Device Motion API ──────────────────────────► experimental AHRS toolbox ────────────┘
 ```
 
@@ -127,8 +128,10 @@ React observes product snapshots through `useLayerSnapshot` and sends actions.
 
 The workspace creates one `core/gps/service.ts` instance and injects it into Ownship
 and AHRS independently. Each feature leases GPS for its own active use; neither
-plugin requires the other. Core owns the shared browser watch and normalized fixes,
-while the plugins own map presentation and attitude fusion respectively. See the
+plugin requires the other. Core owns the selected input and normalized fixes.
+Device GPS uses one browser watch. The optional X-Plane input uses one local
+WebSocket. AHRS reads simulator instruments directly and keeps simulated
+observations out of device sensor fusion. See the
 [shared GPS service contract](layer-plugins.md#shared-gps-service).
 
 See [Layer plugins](layer-plugins.md) for the implemented boundaries, registration
@@ -172,10 +175,10 @@ One bounded disk cache shares source responses and processed forecasts across
 viewers. Background updates prepare complete native generations before replacing
 their catalogs. HTTP forecast reads only serve saved output; report/advisory
 queries share their own cached acquisition. The
-[server guide](../../tools/info-server/README.md) describes update and storage limits.
+[weather guide](../../tools/info-server/weather.md) describes update and storage limits.
 
 [FAA NMS collection](../../src/layers/notams/README.md#info-server-integration)
-runs optionally in that same info server process and exposes read-only `/api/notams/` routes.
+runs optionally in that same info server process and exposes read-only `/info-server/api/notams/` routes.
 Its credentials, request admission and durable dataset/quota state are owned by a
 separate NMS module, outside weather cache eviction and release cache swaps.
 The graphical TFR collector runs independently of NMS enablement and credentials.

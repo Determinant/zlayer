@@ -176,9 +176,9 @@ feature-owned bodies; `nearby-feature-picker.tsx` handles overlapping map hits.
 navaid identification and right-panel actions. `startup.ts` derives initial
 readiness steps from feature state; the shell owns their presentation and timing.
 Startup rows take identities and display names from plugin registrations. Only
-requested data work adds a row after activation; add its readiness mapping in
-`workspace/startup.ts` when a feature introduces startup acquisition. Optional live
-weather is reported separately from the steps that block opening the workspace.
+work needed before entry adds a row after activation. Map that work in
+`workspace/startup.ts`. Defer weather overlays until entry and keep progress
+in the owning feature.
 See [startup status](../features/shared-ui.md#startup-status) for states and progress.
 Shared numeric pixel work belongs in `core/graphics/`, date/time labels in
 `core/format/`, and storage compatibility in `offline/compatibility/`.
@@ -457,26 +457,36 @@ plugin can be enabled or disabled independently. GPS ownership belongs to core;
 neither plugin provides GPS to the other or declares it as a prerequisite.
 
 The service exposes `getSnapshot()`, `subscribe()`, `acquire()` and `retry()`.
-Construction and subscriptions are passive. The first lease starts one browser
-Geolocation watch; additional leases reuse it. Each release callback is idempotent.
-The last release clears the watch, deadline timer, visibility listener and
+Construction and subscriptions are passive. The first lease starts the selected
+input and additional leases reuse it. The shell alone uses the controller's
+`setSource()`. Switching clears the old fix and motion history, invalidates late
+callbacks and starts the new input if demand remains. Each release callback is
+idempotent. The last release clears the watch or socket, timer, visibility listener and
 velocity sampling history. Consumers release their own leases rather than shutting
 down the shared source. The service instance outlives individual plugin attachments.
 Notifications are synchronous: stopping or replacing a consumer during a callback
 must not leave a lease behind, start a cancelled watch, or interfere with the new
 session's retries. Late callbacks from released watches are ignored.
 
-| Active GPS demand | Watch ownership |
+**Device GPS** (default) uses one Geolocation watch. **X-Plane** connects to the
+[local bridge](../development/local-development.md#x-plane-11-bridge) only.
+The socket has a 15-second connection deadline. Once connected it waits for
+valid XGPS packets. After 10 seconds without a valid fix, the last position
+becomes stale and the socket keeps listening. A disconnect marks any fix stale
+immediately and schedules reconnection after five seconds. The service never
+falls back to device location while X-Plane is selected.
+
+| Active GPS demand | Input ownership |
 | --- | --- |
-| Ownship only | Ownship's lease keeps one watch active. |
-| AHRS only, including with Ownship disabled | AHRS's lease keeps one watch active. |
-| Both | Two independent leases share one watch. Releasing either preserves the other. |
-| Neither | No watch or acquisition timers remain. |
+| Ownship only | Ownship's lease keeps the selected input active. |
+| AHRS only, including with Ownship disabled | Device sessions lease location. The visible simulator toolbox leases the same socket for position and attitude. |
+| Both | Two independent leases share one input. Releasing either preserves the other. |
+| Neither | No watch, socket or acquisition timers remain. |
 
 Core validates fixes and timestamps, normalizes speed/track/altitude, marks velocity
 inferred from positions, expires stale fixes and handles permission/errors, retries
-and background suspension. Hiding the app pauses the watch while retaining demand;
-returning resumes one watch if a consumer still needs it. Subscriptions receive the
+and background suspension. Hiding the app pauses the input while retaining demand.
+Returning resumes the input if a consumer still needs it. Subscriptions receive the
 same fixes, but each feature applies its own display and quality policy. AHRS retains
 its stricter freshness/aiding gates and smooth gyro-driven HSI heading; Ownship owns
 centering requests, turn trends and map projection. The workspace's GPS camera
@@ -486,7 +496,7 @@ lease; another consumer's fixes do not keep its renderer or controls updating.
 GPS data and subscriptions alone never enable the map aircraft, move the camera
 or start motion sensors.
 
-One service-owned timer covers acquisition, fix expiry and retry. Every new watch
+One service-owned timer covers acquisition, fix expiry and retry. Each device watch
 has a 15-second acquisition deadline even if the browser sends neither success nor
 error. Acquisition failure keeps the last position explicitly stale, or reports
 unavailable before the first fix, and retries after five seconds. Repeated errors
@@ -497,7 +507,20 @@ report periodically. Permission denial cancels automatic recovery until explicit
 retry or return to the app. `retry()` replaces the shared watch for all consumers;
 toggling one consumer preserves a watch still leased by another.
 
-Each `GpsFix` carries its original epoch-millisecond `timestamp` and a core-normalized
+The simulator socket accepts XGPS positions independently of native XATT or
+the bridge's checksum-verified 12-byte ForeFlight AHRS body. The service keeps
+only the latest attitude with its monotonic receipt time. The
+[simulator instruments](../../src/layers/ahrs/README.md#simulator-instruments)
+sample it through `getSimulatorAttitude()`. Attitude never publishes a position
+change, extends a GPS deadline or updates device sensor fusion. Socket teardown
+clears attitude immediately, including on retry, suspension and source changes.
+
+XGPS has no acquisition clock. The service uses the time of receipt for both
+clocks. It stores MSL meters in `simulatedMslMeters` and leaves device altitude
+and vertical accuracy empty. Simulator positions use a zero radius for map
+geometry and show no accuracy estimate.
+
+Each device `GpsFix` carries its original epoch-millisecond `timestamp` and a core-normalized
 acquisition `time` in `performance.now()` seconds. Core samples both clocks at receipt
 and subtracts the source observation's age, so delivery delay remains visible.
 Timestamp rounding up to one second ahead of wall time is clamped to receipt;

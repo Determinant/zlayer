@@ -1,9 +1,9 @@
 # Radar
 
-The **Radar** tab follows **Progs** in the first slim toolbox row. Its independent
+The **Radar** tab follows **Progs** in the first compact toolbox row. Its independent
 switch overlays current or historical reflectivity alongside other enabled weather.
 The panel uses the same 12px status rows, 11px supporting text and bordered frame
-summary as Progs, with a 32px slim switch and refresh action. National
+summary as Progs, with a 32px compact switch and refresh action. National
 coverage uses NOAA MRMS `MergedReflectivityQCComposite` (quality controlled,
 0.01°/approximately 1 km, normally every two minutes). Regional views at MapLibre
 zoom 7 or higher add intersecting FAA TDWR lowest-tilt scans (product 180/TZ0,
@@ -151,7 +151,7 @@ national file and intersecting terminal files, not the full archive.
 
 ## Storm motion
 
-The optional **Storm motion** slim switch defaults off. NOAA NEXRAD Level III
+The optional **Storm motion** compact switch defaults off. NOAA NEXRAD Level III
 Storm Tracking Information (STI, product 58) supplies the projected cell tracks.
 White arrows and dots appear above reflectivity and below Progs; at regional zoom,
 labels identify the radar/cell and forecast lead minutes. These are NOAA's supplied
@@ -198,7 +198,7 @@ These explain unavailable motion without equating every missing track product
 with a radar outage. `newestObservedAt` describes the latest published snapshot,
 independently of collection time; pending future-dated scans cannot override its
 freshness, and retained old observations keep their original time. The server's
-[maintenance guide](../../../../tools/info-server/maintenance.md) describes diagnostic
+[maintenance guide](../../../../tools/info-server/maintenance.md#weather-failures) describes diagnostic
 limits and operational readiness.
 
 National motion snapshots retain individual station times and source URL/hash.
@@ -213,8 +213,8 @@ The panel distinguishes unavailable motion from valid reports with zero tracks a
 reports source coverage, scan times and acquisition/render errors.
 
 Motion HTTP requests only stream prepared files; they cannot initiate acquisition.
-The small catalog is `/api/weather/radar/motion/latest.json` (≤32 KiB); immutable
-snapshots are `/api/weather/radar/motion/<sha256>.json` (≤4 MiB). The shared disk
+The small catalog is `/info-server/api/weather/radar/motion/latest.json` (≤32 KiB); immutable
+snapshots are `/info-server/api/weather/radar/motion/<sha256>.json` (≤4 MiB). The shared disk
 budget includes both encodings. History gets at most 1/64 of the server budget,
 capped at 64 MiB, with the latest snapshot retained even if it exceeds that allowance.
 Current/building files and six minutes of preceding catalogs are protected. Restart
@@ -227,10 +227,10 @@ GeoJSON source and five layers draw all tracks without per-cell DOM markers.
 
 ## API, identity and caching
 
-- `/api/weather/radar/latest.json`: schema version 1, last preparation check,
+- `/info-server/api/weather/radar/latest.json`: schema version 1, last preparation check,
   latest immutable scan references, unavailable station IDs, and an optional
   backward-compatible `history` array (at most 1,200 references, catalog ≤1 MiB).
-- `/api/weather/radar/<CONUS|Txxx>/<observedAt>-<sha256>.json`: bounded prepared
+- `/info-server/api/weather/radar/<CONUS|Txxx>/<observedAt>-<sha256>.json`: bounded prepared
   GeoJSON with source URL/hash, scan time, coverage bounds and dBZ contours.
 - [Shared guards](../../../../packages/contracts/src/radar-weather.ts) reject
   mismatched paths/stations, invalid geometry and oversized artifacts. The client
@@ -257,7 +257,7 @@ unchanged scans again. Released server artifacts become eligible for cleanup onc
 their original source check is six minutes old; protected history and preceding
 catalogs keep their full lifetime. The two-hour history window and 15-minute
 observation age are independent limits. See the server's
-[cache contract](../../../../tools/info-server/README.md#source-and-cache-contract)
+[cache contract](../../../../tools/info-server/weather.md#publication-and-recovery)
 for cleanup, startup protection and storage accounting.
 Browser browsing storage caps radar at 24 files/64 MiB, 16 MiB per file and one
 hour unused, in its own retention category. Forecast altitude changes and

@@ -54,7 +54,7 @@ can resume when the provider is enabled again. Stowing releases visible NOTAM de
 ## International airport weather stations
 
 Navigation supplements FAA airports with the info server's
-`/api/weather/airport-stations.json`, adapted from AWC's daily worldwide station
+`/info-server/api/weather/airport-stations.json`, adapted from AWC's daily worldwide station
 cache. Four-letter ICAO stations outside the US with METAR or TAF service appear
 on the map, in identifier/name search and in typed routes, including ZUUU and ZSPD.
 The same response includes US service references for fixed nearby-weather lists;
@@ -141,7 +141,12 @@ including late plugin attachment and re-enabling.
 Navaid-identification connections share the line band beneath entity symbols;
 their reference markers and radial/distance labels remain in the foreground.
 
-Search waits 120 ms after a query change before scoring any feed, including
+For a single [GPS coordinate pair](../routes/README.md#drafts-and-direct-edits), search returns a local
+waypoint immediately, even offline. Press Enter or select the result to center
+the map and open the point's details. Its position uses the same whole-second
+precision as a route waypoint.
+
+For navigation identifiers and names, search waits 120 ms after a query change before scoring any feed, including
 international stations. For that query, it keeps up to ten ranked matches per
 immutable collection in a weak map. When another feed arrives, a stable merge
 in catalog order selects the best ten overall. Weather enriches only the returned
@@ -221,7 +226,7 @@ layout and offline restoration.
 - Selected features use core's `DetailPanel`, shared with weather advisories, for
   their frame, heading/close controls, metadata styling and scroll body. Navigation
   retains its actions, Info/Plates tabs, content and refresh demand.
-- Airport Info/Plates/NOTAM and navaid Info/NOTAM use core's slim
+- Airport Info/Plates/NOTAM and navaid Info/NOTAM use core's compact
   [content tabs](../../../docs/features/shared-ui.md#shared-controls), matching
   the 32px minimum of NOTAM area and weather tabs, with selected-state semantics
   and Left/Right/Home/End navigation. Selection
@@ -233,7 +238,7 @@ layout and offline restoration.
 - Route points show Name/GPS choices above the ID table. Station names in the
   existing sorted table select radial/distance identification and mark the selected
   row. Each button has two rows: identifier/checkmark/MON, then frequency/type,
-  fitting the 44px target even on narrow phones. Station actions use core `ui-button` states and touch sizing. Core
+  at least 44px tall together on narrow phones. Station actions use compact `ui-button` styles. Core
   [panel content](../../../docs/features/shared-ui.md#panel-content) supplies 12px
   table data and section headings, with 14px emphasized magnetic bearings and
   11px supporting labels and MON badges. Missing

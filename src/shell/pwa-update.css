@@ -3,7 +3,7 @@
   right: calc(100% - var(--viewport-left) - var(--viewport-width) + var(--safe-right) + 12px);
   bottom: calc(100% - var(--viewport-top) - var(--viewport-height) + var(--safe-bottom) + 12px);
   width: min(380px, calc(var(--safe-width) - 24px)); padding: 16px;
-  border: 1px solid var(--border-4c8e83); border-radius: 12px; background: var(--surface-102333); color: var(--text-primary);
+  border: 1px solid var(--border-4c8e83); border-radius: 12px; background: var(--surface-control); color: var(--text-primary);
   box-shadow: 0 8px 32px var(--shadow-000000-a533); font-size: 14px; line-height: 1.5;
 }
 .pwa-update p { margin: 8px 0; color: var(--text-description); }

@@ -1,4 +1,5 @@
 import { withAbort } from '../data/abort';
+import { infoRequestUrl } from '../data/info-server';
 import { httpResourceError, InvalidDataError, ResourceError, resourceErrorCode } from '../data/errors';
 import { downloadFile, discardDownloadedFile, DOWNLOAD_MEMORY_LIMIT } from './download-file';
 import { discardResponseBody } from './response';
@@ -113,13 +114,14 @@ export async function transferFile<T>(options: FileRequest,
 }
 
 async function requestFile(options: FileRequest, signal: AbortSignal): Promise<Response> {
+  const url = infoRequestUrl(options.url);
   const init: RequestInit = { cache: options.cache ?? 'no-store', signal };
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     try {
       const response = options.fetcher
-        ? await options.fetcher(new Request(options.url, init))
-        : await fetch(options.url, init);
+        ? await options.fetcher(new Request(url, init))
+        : await fetch(url, init);
       if (response.status === 200 && response.type !== 'opaque') return response;
       discardResponseBody(response);
       throw httpResourceError(response.status, options.statusMessage?.(response.status)

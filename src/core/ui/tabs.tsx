@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
 /** Content tabs keep selection and panel lifetime with their owner. */
-export function TabList<T extends string>({ id, label, tabs, value, onChange, className = '', scrollable = false, rowSize, size = 'compact' }: {
+export function TabList<T extends string>({ id, label, tabs, value, onChange, className = '', scrollable = false, rowSize, size = 'regular' }: {
   id: string;
   label: string;
   tabs: readonly { value: T; label: string; accessibleLabel?: string; active?: boolean; description?: string }[];
@@ -10,7 +10,7 @@ export function TabList<T extends string>({ id, label, tabs, value, onChange, cl
   className?: string;
   scrollable?: boolean;
   rowSize?: number;
-  size?: 'compact' | 'slim';
+  size?: 'regular' | 'compact';
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -35,7 +35,7 @@ export function TabList<T extends string>({ id, label, tabs, value, onChange, cl
     return () => { observer.disconnect(); rail.removeEventListener('scroll', edges); };
   }, [value, scrollable]);
   const buttons = tabs.map((tab, index) => <button key={tab.value} type="button"
-      className={`ui-button ui-button--quiet ui-button--${size}`} role="tab"
+      className={`ui-button ui-button--quiet${size === 'compact' ? ' ui-button--compact' : ''}`} role="tab"
       id={`${id}-${tab.value}-tab`} aria-controls={`${id}-${tab.value}-panel`}
       aria-label={tab.accessibleLabel} data-active={tab.active || undefined} aria-description={tab.description}
       aria-selected={value === tab.value} tabIndex={value === tab.value || value === undefined && index === 0 ? 0 : -1}

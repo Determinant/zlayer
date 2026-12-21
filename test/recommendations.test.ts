@@ -17,7 +17,7 @@ const loader = registerHooks({ resolve(specifier, context, next) {
   if (specifier.endsWith('/use-persistent-state') && context.parentURL?.includes('/routes/recommendation-results')) {
     return { ...next(specifier, context), url: next(specifier, context).url + '?hooks' };
   }
-  if (specifier === 'react' && (/routes\/(use-resource|use-suggestions|use-stash|recommendation-results)/.test(context.parentURL ?? '') ||
+  if (specifier === 'react' && (/routes\/(use-resource|use-reference-bearing|use-suggestions|use-stash|recommendation-results)/.test(context.parentURL ?? '') ||
     /\/(use-online|use-inventory-version)\.ts$/.test(context.parentURL ?? '') ||
     context.parentURL?.endsWith('use-persistent-state.ts?hooks'))) {
     return { url: hookModule, shortCircuit: true };
@@ -77,6 +77,17 @@ test('ranked previews use up to five distinct paths in Frequency, Preferred, TEC
   assert.equal(shared.preview().routes.length, 1, 'the same history/preferred geometry shares a single overlay');
   const fallback = createRecommendationModel(undefined, preferred, pair, navigation);
   assert.equal(fallback.preview().routes.length, 1, 'preferred routes remain available without frequency data');
+});
+
+test('saved magnetic bearings resolve in Advise using the current reference model', () => {
+  const stash = [{ id: 'a', name: 'Coastal', draft: routeDraftFromText('KSBA KCMA/090M/10 KSMO') }];
+  const before = createRecommendationModel(undefined, undefined, pair, navigation, undefined, undefined, stash);
+  assert.equal(before.planFor(before.groups.stash[0]!)?.legs.length, 0);
+  const model = createRecommendationModel(undefined, undefined, pair, navigation, undefined, undefined, stash,
+    () => ({ declination: 10, model: 'WMM', epoch: 2025, time: Date.UTC(2026, 0, 1) }));
+  const plan = model.planFor(model.groups.stash[0]!)!;
+  assert.deepEqual(plan.issues, []);
+  assert.equal(plan.legs.length, 2);
 });
 
 test('stash recommendations match ordered airport identities, preserve saved order and never guess pins or aliases', () => {

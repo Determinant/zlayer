@@ -1,7 +1,7 @@
 .confirmation-dialog {
   box-sizing: border-box; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
   padding: 20px; border: 1px solid var(--border-38505f); border-radius: 10px; overflow: auto;
-  color: var(--text-control); background: var(--surface-101e2b); font-family: var(--font-ui); pointer-events: auto;
+  color: var(--text-control); background: var(--surface-dialog); font-family: var(--font-ui); pointer-events: auto;
 }
 .confirmation-dialog::backdrop { background: var(--shadow-020810-a600); }
 .confirmation-dialog h2 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }

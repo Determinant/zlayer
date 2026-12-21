@@ -20,6 +20,11 @@ terminal-area and flyway overlays require the sectional base. Selection persists
 across reloads and uses the same whole-file readers and cache for both IFR bases.
 Only the selected base and eligible overlay request tiles.
 
+The map camera supports zoom levels 3 through 18 and restores that range on
+reload. Beyond a chart's native maximum, MapLibre magnifies the highest available
+tiles. This enlarges the chart without adding detail or requiring a larger
+offline download. Vector overlays continue to render at the current map scale.
+
 New regional downloads include every published supported family at every zoom,
 including IFR high. Existing saved regions retain their committed chart scope;
 **Update to latest** adds newly supported charts after verification. See
@@ -43,6 +48,10 @@ Visibility still accounts for antimeridian/world copies and preserves ordering.
 Legacy footprints that themselves cross the dateline use the same intersection
 rule for visibility, package selection, regional composition and offline planning.
 Touching an edge alone does not select chart pixels or influence native zoom.
+
+Charts require a service worker. Use HTTPS or a loopback address such as
+`http://localhost:4173` for development. If the browser exposes no service
+worker API, the notice explains how to open charts instead of offering a retry.
 
 Transient chart-cache startup failures retry automatically after 1, 3, and 10 seconds.
 Charts appear on the same page once preparation succeeds; catalog refreshes do not

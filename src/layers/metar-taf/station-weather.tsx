@@ -2,10 +2,8 @@ import { useEffect, useEffectEvent, useState, type ComponentType, type ReactNode
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { featureIdent, preferredWeatherStationId } from '@zlayer/domain';
 import { OnDemandRefresh } from '../../core/layers/on-demand-refresh';
-import { hasCurrentReport, stationReportLabel, NEARBY_STATION_RADIUS_NM, type NearbyStation, type WeatherReport } from './nearby-stations';
+import { stationReportLabel, NEARBY_STATION_RADIUS_NM, type NearbyStation, type WeatherReport } from './nearby-stations';
 
-export type ReportStatus = 'loading' | 'ready' | 'cached' | 'unavailable';
-export type ReportStatusListener = (name: 'METAR' | 'TAF', status: ReportStatus | undefined) => void;
 type CachedReport<Report> = { report?: Report; checkedAt?: number; missing?: boolean; error?: string };
 export type ReportViewProps<Report> = {
   entry: CachedReport<Report> | undefined; loading: boolean; online: boolean; now: number;
@@ -18,7 +16,7 @@ type StationClient<Report extends WeatherReport> = {
 };
 
 /** Each mounted report owns its selection, refresh cadence and cleanup. */
-export function StationWeather<Report extends WeatherReport>({ feature, client, active = true, revision, name, stations, stationsLoading = false, stationsError, intervalMs, refreshStations, summarize, View, onStatus }: {
+export function StationWeather<Report extends WeatherReport>({ feature, client, active = true, revision, name, stations, stationsLoading = false, stationsError, intervalMs, refreshStations, View }: {
   feature: GeoPointFeature;
   client: StationClient<Report> | undefined;
   active?: boolean;
@@ -29,9 +27,7 @@ export function StationWeather<Report extends WeatherReport>({ feature, client, 
   stationsError?: string | undefined;
   intervalMs: number;
   refreshStations: (stationIds: readonly string[], signal: AbortSignal) => Promise<void> | undefined;
-  summarize: (entry: CachedReport<Report> | undefined, now: number) => { cached: boolean };
   View: ComponentType<ReportViewProps<Report>>;
-  onStatus?: ReportStatusListener | undefined;
 }) {
   const id = preferredWeatherStationId(feature);
   const stationId = id && /^[A-Z0-9]{4}$/.test(id) ? id : undefined;
@@ -89,13 +85,6 @@ export function StationWeather<Report extends WeatherReport>({ feature, client, 
   const nearby = selected && selected.stationId !== stationId;
   const entry = selected ? data.get(selected.stationId) : undefined;
   const busy = loading || stationsLoading;
-  const reportStatus: ReportStatus = busy ? 'loading' : !entry?.report ? 'unavailable'
-    : !online || summarize(entry, now).cached || !hasCurrentReport(entry.report, now) ? 'cached' : 'ready';
-  const reportActivity = useEffectEvent((status: ReportStatus | undefined) => onStatus?.(name, status));
-  useEffect(() => {
-    reportActivity(active && client ? reportStatus : undefined);
-    return () => reportActivity(undefined);
-  }, [active, client, reportStatus]);
   const emptyMessage = selected ? !online ? `No saved ${name} for ${selected.stationId} · Offline`
     : entry?.error ? `${name} unavailable for ${selected.stationId} · Refresh failed`
     : `No ${name} available for ${selected.stationId}.`

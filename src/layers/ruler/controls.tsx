@@ -1,16 +1,22 @@
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import { useMagneticModel } from '../../core/geo/use-magnetic-model';
 import { useBackDismiss } from '../../core/ui/pwa-back';
 import { fetchMagneticModel } from '../../workspace/catalog/catalog';
 import { formatBearing, formatDistance, measure } from './measurement';
+import { RulerFlight } from './flight';
+import type { RoutesApi } from '../routes/public';
+import type { WeatherAwcApi } from '../weather-awc/public';
 import type { RulerLayer } from './layer';
 import '../../core/ui/map-tool-button.css';
 import './styles.css';
 
-export function RulerTool({ layer, revision }: { layer: RulerLayer; revision?: string }) {
+export function RulerTool({ layer, revision, routes, weather }: {
+  layer: RulerLayer; revision?: string; routes?: RoutesApi | undefined; weather?: WeatherAwcApi | undefined;
+}) {
   const state = useLayerSnapshot(layer);
   const attached = useLayerSnapshot(layer.attached);
+  const [windEnabled, setWindEnabled] = useState(true);
   const model = useMagneticModel(revision, state.active, fetchMagneticModel);
   const root = useRef<HTMLDivElement>(null), toggle = useRef<HTMLButtonElement>(null);
   const id = useId();
@@ -44,12 +50,16 @@ export function RulerTool({ layer, revision }: { layer: RulerLayer; revision?: s
         <span><strong>{formatDistance(result.distance)}</strong> <span className="ruler-unit">NM</span></span>
         <span className="ruler-direction" aria-label="From A to B">A → B</span>
         <span className="ruler-bearings">
+          <span className="ruler-unit" aria-hidden="true">BRG</span>
           <strong className="ruler-bearing" aria-label="Magnetic bearing" title="Initial magnetic bearing from A to B">
             {formatBearing(result.magnetic ? result.bearing : null, true)}</strong>
           <span className="ruler-true-bearing" aria-label="True bearing" title="Initial true bearing from A to B">
             {formatBearing(result.trueBearing, false)}</span>
         </span>
       </div> : <div className="ruler-title">Distance &amp; bearing</div>}
+      {routes && attached && !state.provisional && result && result.trueBearing !== null &&
+        <RulerFlight routes={routes} weather={weather} measurement={result} model={model}
+          windEnabled={windEnabled} onToggleWind={() => setWindEnabled(value => !value)} />}
       <p className="ruler-prompt" role="status">{prompt}</p>
       {result && !result.magnetic && result.trueBearing !== null && <p className="ruler-reference">Magnetic bearing unavailable</p>}
       <div className="ruler-actions">

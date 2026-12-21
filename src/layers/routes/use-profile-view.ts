@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 type Window = { start: number; end: number };
+type Drag = { x: number; y: number; owner: 'pending' | 'profile' | 'navlog' };
 const FULL: Window = { start: 0, end: 1 };
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 function bounded(start: number, span: number): Window {
@@ -12,7 +13,7 @@ function bounded(start: number, span: number): Window {
 export function useProfileView(width: number, left: number, right: number, onNavigate: () => void) {
   const svg = useRef<SVGSVGElement>(null), current = useRef(FULL), [view, setView] = useState(FULL);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const drag = useRef({ x: 0, y: 0, moved: false });
+  const drag = useRef<Drag>({ x: 0, y: 0, owner: 'pending' });
   const update = useCallback((next: Window) => { onNavigate(); current.current = next; setView(next); }, [onNavigate]);
   const fraction = useCallback((clientX: number) => {
     const box = svg.current!.getBoundingClientRect();
@@ -35,13 +36,21 @@ export function useProfileView(width: number, left: number, right: number, onNav
       if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) pan((event.deltaX || event.deltaY) * scale / (right - left));
       else zoom(Math.exp(-clamp(event.deltaY * scale, -300, 300) * .004), fraction(event.clientX));
     };
+    // Keep a two-finger pinch on the plot even when its midpoint moves vertically.
+    const touchStart = (event: TouchEvent) => {
+      if (pointers.current.size > 1 && event.cancelable) event.preventDefault();
+    };
+    element.addEventListener('touchstart', touchStart, { passive: false });
     element.addEventListener('wheel', wheel, { passive: false });
-    return () => element.removeEventListener('wheel', wheel);
+    return () => {
+      element.removeEventListener('touchstart', touchStart);
+      element.removeEventListener('wheel', wheel);
+    };
   }, [fraction, pan, zoom, right, left]);
   const pointerDown = (event: PointerEvent<SVGSVGElement>) => {
     if (event.button !== 0) return;
-    if (!pointers.current.size) drag.current = { x: event.clientX, y: event.clientY, moved: false };
-    else drag.current.moved = true;
+    if (!pointers.current.size) drag.current = { x: event.clientX, y: event.clientY, owner: 'pending' };
+    else drag.current.owner = 'profile';
     if ((event.target as Element).closest('[role="button"]:not([data-profile-airspace])')) return;
     event.stopPropagation();
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -50,7 +59,14 @@ export function useProfileView(width: number, left: number, right: number, onNav
   const pointerMove = (event: PointerEvent<SVGSVGElement>) => {
     const previous = pointers.current.get(event.pointerId);
     if (!previous) return;
-    if (pointers.current.size > 1 || Math.hypot(event.clientX - drag.current.x, event.clientY - drag.current.y) > 4) drag.current.moved = true;
+    // Native NavLog scrolling can deliver a few pointer moves before pointercancel.
+    // Wait for a horizontal drag so finger drift cannot shift the zoomed plot.
+    const gesture = drag.current, touch = event.pointerType === 'touch';
+    if (gesture.owner === 'pending') {
+      const dx = Math.abs(event.clientX - gesture.x), dy = Math.abs(event.clientY - gesture.y);
+      if (Math.hypot(dx, dy) > 4) gesture.owner = touch && dy >= dx ? 'navlog' : 'profile';
+    }
+    if (touch && gesture.owner !== 'profile') return;
     event.preventDefault(); event.stopPropagation();
     const before = [...pointers.current.values()];
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -85,7 +101,7 @@ export function useProfileView(width: number, left: number, right: number, onNav
     onPointerDown: pointerDown, onPointerMove: pointerMove, onPointerUp: pointerEnd,
     onPointerCancel: pointerEnd, onLostPointerCapture: pointerEnd, onKeyDown: keyDown,
     onClickCapture: (event: React.MouseEvent<SVGSVGElement>) => {
-      if (drag.current.moved && event.detail > 0) { event.preventDefault(); event.stopPropagation(); }
+      if (drag.current.owner !== 'pending' && event.detail > 0) { event.preventDefault(); event.stopPropagation(); }
     },
   } };
 }

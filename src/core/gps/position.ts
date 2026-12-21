@@ -19,6 +19,8 @@ export type GpsFix = {
   /** Browser height in meters above the WGS84 ellipsoid, not MSL. */
   altitude: number | null;
   altitudeAccuracy: number | null;
+  /** XGPS supplies simulated MSL meters directly, without a device height or accuracy. */
+  simulatedMslMeters?: number;
   estimated: boolean;
 };
 

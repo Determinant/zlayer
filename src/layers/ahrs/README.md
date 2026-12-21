@@ -20,6 +20,7 @@ The tool is experimental and has not been validated in flight.
 
 - [Display principles](#display-principles)
 - [Integration and sensor lifecycle](#integration)
+- [Simulator instruments](#simulator-instruments)
 - [GPS instruments](#ground-speed-altitude-and-vertical-speed)
 - [Compact HSI](#compact-hsi)
 - [Calibration and validity](#calibration-and-validity)
@@ -65,7 +66,8 @@ receive GPS with Ownship disabled. `acquire()` holds a shared location lease; it
 enables the map aircraft nor moves the camera. Stopping the instruments releases their demand; disabling AHRS releases
 all of its demand. Ownship can continue using the same browser watch, and disabling
 Ownship cannot stop an active AHRS session's GPS.
-Instrument sessions start from the confirmation button and stop on **Stop**,
+
+Device instrument sessions start from the confirmation button and stop on **Stop**,
 cancellation, unrecoverable failure, or unmount. Optional track-up heading demand
 has an independent lease, described below. Stowing AHRS through its tab, Escape, or another
 toolbox offers **Stop**, **Background**, and **Cancel**. **Stop** is the prominent,
@@ -85,8 +87,8 @@ Display subscriptions and animation frames stop while the toolbox or page is
 hidden. Reopening reads the current attitude and resets display-only tape/drum
 smoothing. The horizon, HSI, tapes and drums share one animation clock capped at
 60 FPS, including on higher-refresh screens; idle/stopped instruments schedule
-no animation frames. The HSI reads the same current estimator snapshot as the horizon;
-it does not wait for the 20 Hz status-control publication timer. Display frames,
+no animation frames. The HSI reads the same current snapshot as the horizon
+without waiting for the 20 Hz status-control publication timer. Display frames,
 status snapshots and route calculations pause while hidden. Controls select only
 their displayed status fields, so changing attitude samples do not rerender
 unchanged forms and headers. The toolbox UI loads lazily on panel activation;
@@ -120,6 +122,34 @@ AHRS consumes that time directly, preserving delivery delay and its stricter
 three-second freshness/quality gates. It does not derive GPS time from a fixed
 epoch offset or own a separate watch/retry loop. This permits fresh GPS to recover
 after device sleep or wall-clock corrections without reloading or recalibrating.
+
+### Simulator instruments
+
+Select [X-Plane (localhost)](../../../docs/development/local-development.md#x-plane-11-bridge)
+and open AHRS. **SIM · AHRS** acquires the shared socket even with GPS aircraft
+off. It skips motion permission, mount setup, calibration and EKF2 estimation.
+The device IMU and the simulated aircraft move independently. Switching to SIM
+ends device recording and clears alignment. Saved recordings remain accessible.
+Stowing releases the display's lease immediately. Reopening reads fresh data,
+and returning to Device GPS restores the calibration form. No disconnect or
+data timeout starts device sensors.
+
+- A native XATT report or a Loupe GDL90 AHRS message supplies pitch and roll.
+  Missing or invalid tilt, a disconnect or more than 0.5 seconds without an
+  update replaces the horizon with **No attitude** and a red cross. The next
+  valid report restores it automatically, including at rest. Loupe also supplies
+  IAS and TAS in knots. Unavailable airspeeds show dashes.
+- The HSI uses the reported heading independently of tilt and speed. XATT
+  supplies true heading. Loupe supplies magnetic heading, which drives the rose
+  directly. With usable variation, convert magnetic heading to true for route
+  and track geometry. XGPS supplies only MSL height, so WMM uses its default
+  zero ellipsoid height. Without variation, keep magnetic HDG and separately
+  labeled true TRK and DTK, omitting the diamond and course needle. Missing
+  heading crosses the HSI. Ground track never substitutes for heading in SIM.
+- Fresh XGPS fixes supply GS, MSL altitude, GPS altitude trend, track and route
+  position for up to three seconds independently of attitude. Position loss
+  leaves available attitude and heading visible. The map uses its own
+  [fix expiry and track-up policy](../ownship/README.md#x-plane-position).
 
 ### Automatic heading demand
 
@@ -206,7 +236,7 @@ See [recording.md](recording.md) for the JSON Lines format and persistence limit
 
 ### Display demo
 
-**Test**, below the calibration/session controls, remains available before, during
+In device mode, **Test**, below the calibration/session controls, remains available before, during
 and after calibration, in the toolbox and full screen. It runs a labeled display
 demo without requesting motion or location permissions. An existing sensor session
 and any calibration in progress continue while the demo is shown.
@@ -362,13 +392,22 @@ transitions are documented in the [heading-reference design](estimator/heading-a
 
 ### Route geometry and magnetic reference
 
-The default leg is explicitly **Auto · nearest**, with a selector to choose a
-supported straight route leg. Approach legs and legs with intermediate geometry
-are excluded: reducing them to an endpoint-to-endpoint great circle would give
-misleading guidance. Their map depiction remains available, and the HSI reports
-when legs are omitted. It is a geometric route display, not a procedure navigator: it has
-no turn anticipation, approach sensitivity changes, or managed flight-plan
-sequencing. Editing the route immediately updates its available legs.
+**Auto · nearest** and manual selection use the same straight legs from the
+committed route. Attaching an [approach](../routes/README.md#anchored-approaches)
+includes its resolved entry connector and fixed, two-point inbound **IAP** legs.
+The HSI uses the map's procedure coordinates even when a nearby navigation fix
+supplies the label. On **VTF**, the displayed 30 NM extension counts when
+finding the nearest final course before the FAF. The target remains the end of
+the first fixed final leg. The dotted planning connection to the FAF supplies
+no guidance. Changing or removing the approach updates the selector immediately.
+
+The aircraft's **TRK** comes from GPS. It breaks distance ties between nearby
+legs. The selected leg supplies the magenta **DTK**, CDI, distance and XTK.
+Missed-approach legs and connections from missed fixes stay out of the selector.
+The HSI skips legs with intermediate geometry to avoid cutting across curves.
+Holds, schematic maneuvers and gaps remain map features. The HSI reports omitted
+legs and keeps its fixed ±2 NM scale, with no automatic procedure sequencing,
+turn anticipation or approach sensitivity changes.
 
 The compass uses **magnetic** heading whenever geographic variation is available.
 The rose, **HDG … M**, **TRK … M**, and **DTK · M** all use the same local

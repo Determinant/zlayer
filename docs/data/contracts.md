@@ -593,55 +593,70 @@ frequencies or an identifier prefix. See the
 
 ## TFR chart snapshots
 
-`TfrSnapshot` in `packages/contracts/src/tfrs.ts` owns schema 1 for
-`/api/notams/tfrs`: FAA provenance, national index check time, source NOTAM identity/raw
-text, altitude labels, per-area polygon geometry and UTC activation windows.
-The server prepares this independently of airport NOTAM queries. Null geometry
-or windows explicitly retain an interpretation gap; errors qualify retained
-snapshots. Optional `issues` account for unavailable/invalid details using the
-current index identity. A retained notice keeps its previous contents and the
-issue's `retainedCheckedAt` equals the notice's `detailCheckedAt`, the start of
-its last successful XML acquisition. Index checks do not renew detail age.
-`detailCheckedAt` is optional for legacy schema-1 snapshots; missing age remains
-unknown, and an issue without known retained detail age uses null. A periodic
-detail recheck can fail even when the index modification time is unchanged.
-An otherwise valid detail whose structured UTC validity disagrees with its final
-NOTAM-text validity footer carries optional `issues[].validityConflict`: XML
-`startsAt`/`endsAt`, the exact `rawValidity` footer, complete chosen source `text`,
-and its own acquisition `checkedAt`. These are disputed evidence, not activation
-windows. Evidence belongs to the issue's index revision; an index update or
-restart cannot renew its age or attach it to a different revision. The contract
-checks bounded evidence, a matching text footer and an actual disagreement.
-Unknown or malformed details without that proof remain ordinary failures.
-Detail freshness expires independently after 15 minutes; overdue or unknown age
-qualifies the HTTP snapshot and PWA timing claims until successful acquisition.
-Acquisition plans deadlines across the queued workload, next admission interval,
-scheduler tick and index request. Work is replanned after each request; this does
-not extend freshness during slow or failed rounds. A validated complete index
-publishes its check time and membership before detail work; unavailable/changed
-details remain explicit issues. The running owner's three-minute index clock is
-independent of detail duration and is serviced between requests in long queues.
-Each verified detail can then publish independently while retaining index time and
-membership. A conservative durable cooldown still governs restart admission.
-Healthy detail queues may start earlier than the index clock to meet their own
-deadlines; queue budgets include intervening index work. Completed rounds durably
-record the next index/spacing boundary, while interruption retains the provisional
-crash margin and backoff. Work exceeding serial capacity remains explicitly stale.
-HTTP caches follow publication identity; clients prevent equal-index older detail
-evidence from replacing newer observations. A failed recheck stays unresolved until
-a successful acquisition or qualified index withdrawal, even if the remaining
-queue would otherwise permit reusing its retained detail.
-Notice and issue IDs are unique within each list, with at most 1,000 distinct IDs
-across both. Nonempty issues require an error so older schema-1 clients also
-qualify partial data. A validated index can publish independent updates and
-withdrawals despite failed details; an invalid index cannot advance its check time.
-An index revision older than published, unresolved or privately saved detail
-invalidates the entire replacement, including its withdrawal evidence. The
-published snapshot and its check time survive the failed round and restart.
-Longitudes may unwrap across the date line within a local interval
-less than 180 degrees wide. The
-[TFR chart contract](../../src/layers/notams/README.md#persistent-tfr-chart) owns
-source semantics, bounds, recurrence, freshness and plugin lifetime.
+[`TfrSnapshot`](../../packages/contracts/src/tfrs.ts) defines schema 1 for
+`/info-server/api/notams/tfrs`. It carries FAA provenance, NOTAM IDs and raw text,
+altitude labels, per-area geometry and UTC activation windows. Null windows
+mean the schedule is unresolved. Longitudes may unwrap across the date
+line within a local interval less than 180 degrees wide. IDs are unique within
+each list, with at most 1,000 distinct IDs across notices and issues.
+
+**Boundary source.** An explicit null FAA index `gid` sets `noGraphic: true`
+on the index entry. Missing metadata or a null polygon alone cannot establish
+that the FAA supplies no graphic. A change in this flag requires a fresh detail
+even at the same modification time. Retained notices keep their original flag.
+
+An area's `geometry` holds the FAA polygon or null. Only a null polygon can
+have one of the following optional fields.
+
+- `boundaryUnsupported: true` marks XML shape data the adapter cannot draw.
+- `textGeometry` holds a single ring derived from the NOTAM text. It requires
+  a `noGraphic` notice with one area, a surface floor, a positive ceiling in
+  feet AGL or MSL and one continuous window spanning the finite notice interval.
+  The bounds checks on published geometry also apply here. The [TFR source
+  guide](../../src/layers/notams/README.md#graphical-tfr-source) defines the
+  accepted text. Older clients ignore this field and retain an unmapped notice.
+
+| Timestamp | Meaning |
+| --- | --- |
+| `checkedAt` | Successful national index check, independent of airport NOTAM queries |
+| `notices[].detailCheckedAt` | Start of the last successful XML acquisition for this notice. Absent on some legacy snapshots. |
+| `issues[].retainedCheckedAt` | Same time as the retained notice's XML check, or null if unknown |
+| `issues[].validityConflict.checkedAt` | Acquisition of the contradictory evidence for this exact index revision |
+
+A valid index can publish updates and withdrawals before all details arrive.
+Unavailable or changed details have explicit issues under the current index
+identity. Retained notices keep their prior content and times. Index checks
+never renew XML age. Unknown age or age of 15 minutes or more qualifies both
+the HTTP snapshot and PWA timing claims. A failed recheck remains unresolved
+until successful reacquisition or confirmed withdrawal.
+
+An invalid or regressed index cannot advance time or withdraw notices. The
+first empty result after a populated list needs confirmation. See the
+[index and XML collection rules](../../src/layers/notams/README.md#tfr-index-and-xml-updates)
+for confirmation, scheduling and restart behavior. Each successful detail can
+publish at the same index time. HTTP caches follow publication identity.
+Clients reject older detail evidence even at equal index time.
+
+**Conflicting dates.** An otherwise valid detail may carry `validityConflict`
+when XML `startsAt` and `endsAt` disagree with the final NOTAM validity footer.
+Keep the exact `rawValidity` footer and complete chosen source `text`. The guard
+requires bounded evidence, a matching text footer and an actual disagreement.
+Neither interval establishes activation. Index updates and restarts cannot
+renew or transfer that evidence. Missing or malformed details without proof
+remain ordinary failures.
+
+**Older readers.** A nonempty issue list always requires an error. When any
+retained XML check postdates the index, older schema-1 readers reject the
+document if the time appears in `issues`. Only in this case, `encodeTfrSnapshot`
+writes the entire list as `recheckIssues` for HTTP and PWA storage and retains
+the error. The two keys are mutually exclusive. This prevents a partial list
+from making mixed failures look like a harmless warning. After `isTfrSnapshot`
+validates either form, `decodeTfrSnapshot` restores `issues`. The
+[private snapshot](../../tools/info-server/maintenance.md#tfr-recovery)
+keeps the complete retry list for older collectors.
+
+The [TFR chart guide](../../src/layers/notams/README.md#persistent-tfr-chart)
+owns source semantics, bounds, recurrence, freshness and plugin lifetime.
 
 ## Profile airspace
 
@@ -690,6 +705,11 @@ and map teardown save synchronously, including interrupted pan/zoom animations.
 GPS's automatic first fix and restored recommendation previews do not recenter a
 restored view. Explicit GPS centering and route fitting still move the camera.
 Missing, invalid, or unavailable storage falls back to the KPAO regional default.
+
+The [GPS service](../architecture/layer-plugins.md#shared-gps-service) reads
+`zlayer-ui:position-source` at startup. Version 1 accepts `device` (default) or
+`xplane`. The record stores only the source choice. The map camera and coordinates
+explicitly added to routes keep their own persistence rules.
 
 Plugin presentation uses independent `zlayer-plugin:<plugin-id>:<key>` localStorage
 records through core-managed storage scopes. Host presentation retains `zlayer-ui:<key>`.

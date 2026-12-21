@@ -1,24 +1,21 @@
 .navlog-profile { --profile-slider-label-width: calc(4 * var(--ui-text-meta)); container: navlog-profile / inline-size; position: sticky; left: 0; border-bottom: 1px solid var(--border-control); color: var(--text-primary); }
 .profile-toolbar, .profile-options { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px var(--navlog-inset); }
-.profile-toolbar { align-items: flex-start; }
-.profile-disclosure { padding-inline: 4px; }
+.profile-toolbar { column-gap: var(--ui-space-section); padding-top: var(--ui-panel-gap); line-height: var(--ui-line-height); }
+.profile-disclosure > summary { margin-inline: var(--navlog-inset); }
 .profile-cruise { display: flex; align-items: center; gap: 5px; font-size: var(--ui-text-compact); }
-.profile-cruise input { width: 85px; padding-inline: 6px; font-variant-numeric: tabular-nums; appearance: textfield; }
+.profile-cruise input { width: 85px; font-variant-numeric: tabular-nums; appearance: textfield; }
 .profile-cruise input::-webkit-inner-spin-button, .profile-cruise input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .profile-cruise small { color: var(--text-muted); font-size: var(--ui-text-meta); }
-.profile-departure { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 2px 5px; width: 310px; max-width: 100%; }
-.profile-departure label { font-size: var(--ui-text-compact); }
-.profile-departure input { min-width: 0; font-variant-numeric: tabular-nums; }
-.profile-departure small { grid-column: 1 / -1; color: var(--text-muted); font-size: var(--ui-text-meta); }
-.profile-departure-error { grid-column: 1 / -1; color: var(--text-tag-danger); font-size: var(--ui-text-meta); }
-.profile-aircraft { display: inline-flex; align-items: center; margin-left: auto; min-width: 0; max-width: 180px; gap: 5px; }
+.profile-departure { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 2px 5px; font-size: var(--ui-text-compact); }
+.profile-departure button { font-variant-numeric: tabular-nums; }
+.profile-departure small { color: var(--text-muted); font-size: var(--ui-text-meta); }
+.profile-aircraft { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; max-width: 180px; gap: 5px; }
 .profile-aircraft span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-aircraft svg { flex-shrink: 0; }
 .route-profile-chart { width: 100%; }
-.route-profile-chart svg { display: block; width: 100%; font-family: var(--font-ui); font-size: 10px; overflow: hidden; touch-action: none; user-select: none; cursor: crosshair; }
+.route-profile-chart svg { display: block; width: 100%; font-family: var(--font-ui); font-size: 10px; overflow: hidden; touch-action: pan-y; user-select: none; cursor: crosshair; }
 .route-profile-chart svg:active { cursor: grabbing; }
 .profile-view-controls { display: flex; align-items: center; gap: 3px; padding: 0 var(--navlog-inset); font-size: var(--ui-text-meta); color: var(--text-muted); }
-.profile-view-controls button { min-width: 28px; padding-inline: 5px; }
 .profile-view-controls label { display: grid; grid-template-columns: var(--profile-slider-label-width) minmax(40px, 80px); align-items: center; gap: 6px; }
 .profile-view-controls input, .profile-corridor input { width: 100%; min-width: 0; margin: 0; accent-color: var(--focus-ring); }
 .profile-view-controls > span { margin-left: auto; font-variant-numeric: tabular-nums; }
@@ -97,7 +94,8 @@
 .profile-corridor strong { font-weight: 400; min-width: 41px; font-variant-numeric: tabular-nums; }
 .profile-caption { padding: 4px var(--navlog-inset) 8px; display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .profile-compare, .profile-procedures { padding: 4px var(--navlog-inset); }
-.profile-estimate { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profile-estimate { display: flex; justify-content: space-between; align-items: center; gap: var(--ui-panel-gap); padding: var(--ui-space-related) 0; border-top: 1px solid var(--border-subtle); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profile-estimate > :last-child { flex-shrink: 0; }
 .profile-issues { display: grid; gap: 4px; padding: 8px var(--navlog-inset); border-top: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
 .profile-issues ul { margin: 0; padding-left: 18px; }
 .profile-issues li + li { margin-top: 4px; }
@@ -106,7 +104,7 @@
 .route-profile-dialog { width: min(320px, calc(var(--safe-width) - 24px)); max-height: calc(var(--safe-height) - 24px); padding: 12px; overflow: hidden; }
 .route-profile-dialog form { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-height: calc(var(--safe-height) - 50px); }
 .route-profile-dialog form > :not(.profile-dialog-body) { flex-shrink: 0; }
-.profile-dialog-body { display: grid; gap: 10px; min-height: 0; overflow: auto; padding: 2px; margin: -2px; }
+.profile-dialog-body { display: grid; gap: 10px; min-height: 0; overflow: auto; padding: 4px; margin: -4px; }
 .route-profile-dialog h2 { font-size: var(--ui-text-body); }
 .profile-dialog-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .profile-dialog-heading small { flex-shrink: 0; font-size: var(--ui-text-meta); color: var(--text-muted); }
@@ -117,24 +115,33 @@
 .route-profile-dialog .navlog-warning { color: var(--text-tag-caution); }
 .crossing-fields, .profile-timing { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .profile-timing { gap: 0; }
-.profile-timing .ui-button { min-width: 0; padding-inline: 3px; white-space: normal; overflow-wrap: anywhere; min-height: 32px; }
+/* Keep a coordinate together in each half of the timing selector on phones. */
+.profile-timing .ui-button { padding-inline: 3px; white-space: normal; overflow-wrap: anywhere; }
 .profile-timing .ui-button[aria-pressed="true"] { font-weight: 700; }
 .profile-timing .ui-button span { display: inline-block; max-width: 100%; font-size: var(--ui-text-meta); }
 .profile-timing .ui-button:first-child { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .profile-timing .ui-button:last-child { border-top-left-radius: 0; border-bottom-left-radius: 0; }
 .profile-leg-climb { display: grid; gap: 5px; }
+.profile-climb-fields { grid-template-columns: 1fr 84px 1.2fr; align-items: end; }
 .profile-leg-climb label > span { text-wrap: balance; }
 .profile-leg-climb > small { color: var(--text-muted); font-size: var(--ui-text-meta); }
 .profile-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid var(--border-control); }
 .profile-reset { margin-right: auto; }
-.aircraft-dialog { width: min(480px, calc(var(--safe-width) - 24px)); }
+.aircraft-dialog { width: min(504px, calc(var(--safe-width) - 24px)); container-type: inline-size; }
 .aircraft-library { display: flex; flex-wrap: wrap; gap: 6px; }
 .aircraft-library select { min-width: 0; flex: 1; }
-.aircraft-performance-grid { display: grid; grid-template-columns: minmax(80px, 1.4fr) repeat(3, minmax(0, 1fr)); align-items: center; gap: 5px; font-size: var(--ui-text-compact); }
+.aircraft-performance-grid { display: grid; grid-template-columns: minmax(88px, 1.4fr) 1fr 84px 1fr 1fr; align-items: center; gap: 5px; font-size: var(--ui-text-compact); }
 .aircraft-performance-grid > span { color: var(--text-muted); font-size: var(--ui-text-meta); }
 .aircraft-performance-row { display: contents; }
 .aircraft-performance-grid small { display: block; color: var(--text-muted); font-size: var(--ui-text-meta); }
+.aircraft-performance-row small { display: inline; }
 .aircraft-performance-grid input { padding-inline: 4px; }
+@container (max-width: 380px) {
+  .aircraft-performance-grid { grid-template-columns: 1fr 78px 1fr 1fr; }
+  .aircraft-performance-grid > span:first-child { display: none; }
+  .aircraft-performance-row > span:first-child { grid-column: 1 / -1; font-weight: 700; }
+  .aircraft-performance-row small { font-weight: 400; }
+}
 .aircraft-no-rate { text-align: center; color: var(--text-muted); }
 .aircraft-delete { margin-right: auto; }
 .navlog-altitude-column { width: 88px; }
@@ -146,17 +153,13 @@
 .navlog-altitude-button.is-authored > :last-child { color: var(--text-primary); }
 .navlog-leg-override { color: var(--focus-ring); margin-left: 2px; }
 @container navlog-profile (max-width: 720px) {
+  .profile-toolbar .profile-aircraft { min-width: 0; width: var(--control-height); padding: 0; }
   .profile-aircraft span { display: none; }
 }
-@container navlog-profile (max-width: 640px) {
-  .profile-toolbar { display: grid; grid-template-columns: 77px minmax(0, 1fr); gap: 3px 6px; }
-  .profile-disclosure { grid-column: 1; grid-row: 1; justify-self: start; }
-  .profile-aircraft { grid-column: 2; grid-row: 1; }
-  .profile-cruise { grid-column: 1; grid-row: 2; display: grid; grid-template-columns: auto 1fr; grid-template-rows: 32px 32px; gap: 2px 5px; }
-  .profile-cruise small { grid-column: 2; grid-row: 1; }
+@container navlog-profile (max-width: 560px) {
+  .profile-toolbar { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 2px var(--ui-panel-gap); }
+  .profile-cruise { grid-column: 1; grid-row: 1 / 3; display: grid; grid-template-columns: auto 1fr; grid-template-rows: subgrid; row-gap: normal; }
   .profile-cruise input { grid-column: 1 / -1; grid-row: 2; width: 100%; min-width: 0; }
-  .profile-departure { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr) auto; width: 100%; }
-  .profile-departure label { grid-column: 1; grid-row: 1; }
-  .profile-departure button { grid-column: 2; grid-row: 1; }
-  .profile-departure input { grid-column: 1 / -1; grid-row: 2; }
+  .profile-departure { grid-column: 2; grid-row: 1 / 4; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; max-width: 15em; }
+  .profile-aircraft { grid-column: 3; grid-row: 2; }
 }

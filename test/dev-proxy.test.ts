@@ -4,8 +4,10 @@ import type { ProxyOptions } from 'vite';
 import { developmentProxy } from '../tools/dev-proxy';
 
 test('weather and NOTAM requests reach the shared server without changing paths or queries', () => {
-  const target = process.env.INFO_API_ORIGIN || process.env.WEATHER_API_ORIGIN || 'https://zlayer.tedyin.com';
+  const target = process.env.INFO_API_ORIGIN || process.env.WEATHER_API_ORIGIN || 'https://zlayer.fly';
   for (const [prefix, paths] of [
+    ['/info-server/', ['/info-server/healthz?format=json', '/info-server/api',
+      '/info-server/api/weather/metars.geojson?ids=KSFO', '/info-server/api/notams/tfrs']],
     ['/api/weather/', ['/api/weather/grids/clouds.json', '/api/weather/advisories/gairmet.json',
       '/api/weather/metars.geojson?ids=KHWD&format=geojson']],
     ['/api/notams/', ['/api/notams/healthz', '/api/notams/airports?faaId=OAK&icaoId=KOAK']],

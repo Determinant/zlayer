@@ -53,39 +53,45 @@ const tokensAt = (tokens: readonly string[], at: number, expected: readonly stri
 
 /** Recognize the evidenced ODP airport heading, before its complete procedure
  * title. Its literal words come from this notice, never an airport lookup. */
-type ContinuationEnvelope = { tokens: string[]; repeated: string[]; contentStart: number };
+type ContinuationEnvelope = { tokens: string[]; repeated: string[]; contentStart: number; hasFooter: boolean };
 function continuationEnvelope(notice: LocalNotice): ContinuationEnvelope | undefined {
   if (notice.subject !== 'ODP') return;
   const tokens = notice.body.split(' ');
   const end = tokens.findIndex((word, i) => i < 64 && /^[A-Z]{2}\.$/.test(word));
-  if (end < 2 || !tokens.slice(0, end).some(word => word.endsWith(',')) ||
-    !tokensAt(tokens, end + 1, departureTitle) || !tokensAt(tokens, tokens.length - continuationFooter.length, continuationFooter)) return;
-  // A complete reference has exactly one closing footer. It cannot itself be
-  // another collapsed multipart rendering or contain ambiguous repeated prose.
-  if (tokens.some((word, i) => word === 'ALL' && i < tokens.length - continuationFooter.length && tokensAt(tokens, i, continuationFooter))) return;
-  return { tokens, repeated: [...continuationFooter, ...tokens.slice(0, end + 1)], contentStart: end + 1 + departureTitle.length };
+  if (end < 2 || !tokens.slice(0, end).some(word => word.endsWith(',')) || !tokensAt(tokens, end + 1, departureTitle)) return;
+  const heading = tokens.slice(0, end + 1), footerAt = tokens.length - continuationFooter.length;
+  const hasFooter = tokensAt(tokens, footerAt, continuationFooter);
+  // Without the explicit footer, require both airport and city delimiters.
+  if (!hasFooter && (!heading[end - 1]!.endsWith(',') || !heading.slice(0, end - 1).some(word => word.endsWith(',')))) return;
+  // The reference itself must be uninterrupted, whichever form arrives first.
+  if (tokens.some((word, i) => i > 0 && word === heading[0] && tokensAt(tokens, i, heading) ||
+    i < footerAt && word === 'ALL' && tokensAt(tokens, i, continuationFooter))) return;
+  return { tokens, repeated: hasFooter ? [...continuationFooter, ...heading] : heading,
+    contentStart: end + 1 + departureTitle.length, hasFooter };
 }
 
-/** Two forward cursors consume every word. At a mismatch the only accepted
- * transition is the exact closing-footer/airport-heading pair from the complete
- * witness. No sentence, instruction, numeric value or punctuation is discarded. */
+/** Consume every word. The reference determines whether the heading travels
+ * with a footer. A heading alone may interrupt only at a sentence boundary. */
 function continuedBodyMatches(body: string, reference: ContinuationEnvelope): boolean {
   const tokens = body.split(' '), expected = reference.tokens;
-  let actualAt = 0, expectedAt = 0, repetitions = 0, matchedSinceBoundary = false;
+  const contentEnd = expected.length - (reference.hasFooter ? continuationFooter.length : 0);
+  let actualAt = 0, expectedAt = 0, repetitions = 0, lastBoundary = reference.contentStart;
   while (actualAt < tokens.length) {
-    if (tokens[actualAt] === expected[expectedAt]) {
-      actualAt++; expectedAt++; matchedSinceBoundary = true;
-    } else {
-      if (!matchedSinceBoundary || expectedAt <= reference.contentStart || expectedAt >= expected.length - continuationFooter.length ||
-        ++repetitions > 31 || !tokensAt(tokens, actualAt, reference.repeated)) return false;
-      actualAt += reference.repeated.length; matchedSinceBoundary = false;
+    // Check the whole heading first. Its first word can also start the next sentence.
+    if (expectedAt > lastBoundary && expectedAt < contentEnd && tokensAt(tokens, actualAt, reference.repeated)) {
+      if (!reference.hasFooter && !expected[expectedAt - 1]!.endsWith('.')) return false;
+      if (++repetitions > 31) return false;
+      actualAt += reference.repeated.length; lastBoundary = expectedAt;
+      continue;
     }
+    if (tokens[actualAt] !== expected[expectedAt]) return false;
+    actualAt++; expectedAt++;
   }
   return expectedAt === expected.length;
 }
 
 /** Prove a collapsed ODP continuation against a complete current native notice
- * and its agreeing Q)-through-E) conversion. Older notices are never consulted.
+ * and its converted airport, interval and body. Older notices are never consulted.
  * Retained raw translations constrain sparse replays and PWA source selection. */
 export function fdcContinuationEvidence(records: readonly NotamRecord[]): { body: string; localText: string } | undefined {
   if (!records.length || records.length > 2 || records.some(record => record.id !== records[0]!.id ||
@@ -101,9 +107,11 @@ export function fdcContinuationEvidence(records: readonly NotamRecord[]): { body
   const reference = local.find(value => continuationEnvelope(value.notice));
   if (!reference) return;
   const envelope = continuationEnvelope(reference.notice)!;
-  const identity = (notice: LocalNotice) => JSON.stringify([notice.office, notice.number, notice.location, notice.subject, notice.start, notice.end]);
+  if (!envelope.hasFooter && local.every(value => value.notice.body === reference.notice.body)) return;
+  const identity = (notice: LocalNotice) => JSON.stringify([notice.office, notice.number, notice.location, notice.preamble,
+    notice.subject, notice.start, notice.end]);
   if (local.some(value => identity(value.notice) !== identity(reference.notice) || !continuedBodyMatches(value.notice.body, envelope))) return;
-  let conversions = 0;
+  let qualifiers: string | undefined;
   const bodies: string[] = [];
   for (const record of records) {
     const body = normalized(record.text);
@@ -111,17 +119,19 @@ export function fdcContinuationEvidence(records: readonly NotamRecord[]): { body
     if (fdcBodyForms(record, reference.source)?.has(body)) bodies.push(record.text);
     for (const translation of record.translations) {
       if (translation.type !== 'OTHER:ICAO') continue;
-      const parsed = parseFdcIcaoFields(translation.text);
+      const parsed = parseFdcIcaoFields(translation.text, { allowOdpPlaceholder: !envelope.hasFooter });
       if (!parsed.ok) return;
       const fields = parsed.value;
       if (fields.locations.length !== 1 || !(fields.locations[0] === reference.notice.location ||
         record.icaoLocations.length === 1 && fields.locations[0] === record.icaoLocations[0]) ||
         !noticeIntervalMatches(record, fields) || fields.schedule || fields.lower || fields.upper ||
         fields.body !== `${reference.notice.location} ${reference.notice.body}`) return;
-      conversions++;
+      const q = fields.q.join('/');
+      if (qualifiers !== undefined && qualifiers !== q) return;
+      qualifiers = q;
     }
   }
-  if (!conversions || !bodies.length) return;
+  if (!qualifiers || !bodies.length) return;
   // Pick an original complete body, not an assembled or rewritten string.
   bodies.sort((a, b) => a.length - b.length || a.localeCompare(b));
   return { body: bodies[0]!, localText: reference.source };

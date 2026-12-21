@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAirportStations, AIRPORT_STATIONS_REFRESH_MS, isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
   isPirepSourceSnapshot, isRadarContours, isRadarMotionCatalog, isRadarMotionSnapshot, isAwcAdvisorySnapshot,
-  isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
+  isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, decodeTfrSnapshot, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
 import { isNativeCatalog, decodeNativeCatalog, isPublishedNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
 import { windBlockGroups, windBlockKey, windBlockPath, windBlockGeometry, decodeWindBlock } from '../src/layers/weather-awc/grids/wind-blocks';
 import { forecastPath, gridKey } from '../src/layers/weather-awc/grids/identity';
@@ -78,8 +78,9 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
       warnings.push(`${name}:retained-stale-analysis:${time}`);
     } else fresh(time, INFO_FRESHNESS.analysis, name, 0);
   }
-  async function read(path: string, status = 200) {
-    const response = await fetch(new URL(path, origin), { signal: AbortSignal.timeout(30_000), cache: 'no-store' });
+  async function read(resource: string, status = 200) {
+    const path = '/info-server' + resource;
+    const response = await fetch(new URL(path, origin), { redirect: 'error', signal: AbortSignal.timeout(30_000), cache: 'no-store' });
     assert.equal(response.status, status, `${path}: HTTP ${response.status}`);
     assert.equal(response.headers.get('cache-control'), 'no-store', `${path}: cache policy`);
     const chunks: Buffer[] = []; let size = 0;
@@ -97,7 +98,7 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     assert.equal(sha256(saved.body), file.sha256, `${file.path}: catalog checksum`);
     return saved;
   }
-  const health = (await read('/api/weather/healthz')).json();
+  const health = (await read('/healthz')).json();
   assert.ok(isRecord(health) && health.ok === true && isRecord(health.forecasts) && isRecord(health.progs));
   const stations = (await read('/api/weather/airport-stations.json')).json();
   assert.ok(isAirportStations(stations) && stations.stations.length > 0, 'Invalid airport station catalog');
@@ -238,8 +239,9 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   fresh(pireps.checkedAt, INFO_FRESHNESS.advisory, 'PIREPs source check');
   const reports = (await read('/api/weather/metars.geojson?ids=KSFO')).json(); assert.ok(isMetarFeatureCollection(reports));
   const tafs = (await read('/api/weather/tafs.json?ids=KSFO')).json(); assert.ok(Array.isArray(tafs) && tafs.every(isTafReport));
-  const tfrs = (await read('/api/notams/tfrs')).json();
-  assert.ok(isTfrSnapshot(tfrs), 'Invalid TFR snapshot');
+  const document = (await read('/api/notams/tfrs')).json();
+  assert.ok(isTfrSnapshot(document), 'Invalid TFR snapshot');
+  const tfrs = decodeTfrSnapshot(document);
   fresh(tfrs.checkedAt, TFR_STALE_MS, 'TFR source check');
   if (tfrs.error) {
     assert.ok(tfrSourceConflictsOnly(tfrs, Date.now()), 'TFR snapshot unavailable or degraded');

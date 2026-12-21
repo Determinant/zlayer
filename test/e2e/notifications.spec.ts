@@ -33,6 +33,11 @@ test.describe('touch notifications', () => {
     await context.setOffline(true);
     const bubble = page.getByRole('button', { name: 'Dismiss Offline', exact: true });
     await expect(bubble).toBeVisible();
+    const top = (await bubble.boundingBox())!.y;
+    for (const name of ['Show NavLog', 'Zoom in']) {
+      const control = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
+      expect(top).toBeGreaterThan(control.y + control.height);
+    }
     await bubble.screenshot({ path: test.info().outputPath('offline-bubble-phone.png') });
     await bubble.getByText('Saved content remains available.', { exact: false }).tap();
     await expect(bubble).toHaveCount(0);

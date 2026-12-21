@@ -25,6 +25,16 @@ function convertedBodyMatches(body: string, converted: string, station: string):
   return forms.some(form => converted === form || converted === `${station} ${form}`);
 }
 
+// F/G may repeat the native AIRSPACE body's terminal range. Require literal
+// bounds, units and datum; Q filtering levels cannot supply operational limits.
+function convertedLimitsMatch(body: string, notice: IcaoNotice): boolean {
+  if (!notice.lower && !notice.upper) return true;
+  return body.startsWith('AIRSPACE ') &&
+    /^(?:SFC|FL\d{2,3}|\d+FT (?:AGL|MSL))$/.test(notice.lower) &&
+    /^(?:UNL|FL\d{2,3}|\d+FT (?:AGL|MSL))$/.test(notice.upper) &&
+    body.endsWith(` ${notice.lower}-${notice.upper}`);
+}
+
 function scopeNotice(previous: NotamRecord, next: NotamRecord): LocalEvidence | undefined {
   const shared = sharedLocalEvidence(previous, next);
   if (shared) return shared;
@@ -45,7 +55,7 @@ function conversionMatches(record: NotamRecord, notice: IcaoNotice, native: Loca
   return identity && notice.change === 'N' && !notice.reference && /^[A-Z]{4}$/.test(notice.q[0]!) && notice.locations.length === 1 &&
     [station, `K${station}`, associated].includes(notice.locations[0]!) && noticeIntervalMatches(record, notice, true) &&
     equalNotamSchedules(parseNotamSchedule(record.schedule), parseNotamSchedule(notice.schedule)) &&
-    !notice.lower && !notice.upper && body !== undefined && convertedBodyMatches(body, notice.body, station);
+    body !== undefined && convertedBodyMatches(body, notice.body, station) && convertedLimitsMatch(body, notice);
 }
 
 function suppliedScopes(previous: NotamRecord, next: NotamRecord): SuppliedScopes | ScopeFailure {

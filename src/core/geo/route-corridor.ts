@@ -55,14 +55,19 @@ export function corridorOpacity(distanceNm: number): number {
 }
 
 /** Conservative tile selection, with world wrapping and rounded leg ends. */
-export function segmentsForTile(tile: Tile, segments: readonly Segment[], radiusNm = OUTER_NM): Segment[] {
+export function segmentForTile(tile: Tile, radiusNm = OUTER_NM) {
   const size = 1 / 2 ** tile.z;
   const center: Point = [(tile.x + 0.5) * size, (tile.y + 0.5) * size];
   const scale = Math.min(nmPerWorldUnit(tile.y * size), nmPerWorldUnit((tile.y + 1) * size));
   const radius = radiusNm / scale + Math.SQRT2 * size / 2;
-  return segments.flatMap(([a, b]) => {
+  return ([a, b]: Segment): Segment | undefined => {
     const offset = Math.round(center[0] - (a[0] + b[0]) / 2);
     const segment: Segment = [[a[0] + offset, a[1]], [b[0] + offset, b[1]]];
-    return distanceToSegment(center, segment) <= radius ? [segment] : [];
-  });
+    return distanceToSegment(center, segment) <= radius ? segment : undefined;
+  };
+}
+
+export function segmentsForTile(tile: Tile, segments: readonly Segment[], radiusNm = OUTER_NM): Segment[] {
+  const select = segmentForTile(tile, radiusNm);
+  return segments.map(select).filter(segment => segment !== undefined);
 }

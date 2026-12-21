@@ -1,6 +1,6 @@
 import type { AirwayDataResponse, NavigationData, PreferredRoutesData, TerminalProceduresData } from '@zlayer/contracts';
 import { routeDraftText, preferredRouteAirports, preferredRoutesForAirports,
-  type RouteAirportPair, type RouteHistoryResults, type RoutePlan } from '@zlayer/domain';
+  type MagneticReferenceResolver, type RouteAirportPair, type RouteHistoryResults, type RoutePlan } from '@zlayer/domain';
 import { routeResolver } from './resolver';
 import { preferredRouteDraft, type RouteDraft } from './draft';
 import { createFiledRouteDraft } from './history/draft';
@@ -17,7 +17,7 @@ export type RouteSuggestion = {
 export function createRecommendationModel(
   history: RouteHistoryResults | undefined, preferred: PreferredRoutesData | undefined,
   pair: RouteAirportPair, navigation: NavigationData, airways?: AirwayDataResponse,
-  terminal?: TerminalProceduresData, stash: readonly SavedRoute[] = [],
+  terminal?: TerminalProceduresData, stash: readonly SavedRoute[] = [], magnetic?: MagneticReferenceResolver,
 ) {
   const filedDraft = createFiledRouteDraft(pair, navigation);
   const published = preferredRoutesForAirports(preferred?.routes ?? [], pair);
@@ -50,7 +50,7 @@ export function createRecommendationModel(
       conditions: [], draft });
   }
   const suggestions = [...groups.frequency, ...groups.preferred, ...groups.tec, ...groups.stash];
-  const resolve = routeResolver(navigation, airways, terminal, preferred);
+  const resolve = routeResolver(navigation, airways, terminal, preferred, magnetic);
   const plans = new Map<string, RoutePlan>();
   const planFor = (suggestion: RouteSuggestion): RoutePlan | undefined => {
     if (!suggestion.draft) return undefined;

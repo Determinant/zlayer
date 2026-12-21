@@ -54,9 +54,10 @@ legs do not leave corridor coverage following a straight Mercator chord.
   zooms 8–10 to 2.4px at zoom 13; intermediate contours remain thinner, reaching
   1.5px at zoom 13. Outlines are antialiased vector paths with screen-space widths,
   so fractional zoom and high-density displays cannot magnify rasterized strokes.
-  Each region has a single yellow/orange/red color and **82% opacity** in the core.
+  Each elevation region has a single yellow/orange/red color and **82% opacity** in the core.
   Only the outer 4–8 NM corridor changes opacity. Elevation mode describes absolute
-  terrain elevation MSL; clearance mode compares it with a manually selected altitude.
+  terrain elevation MSL. Clearance colors can change within a region during a
+  climb or descent.
 - Terrain below the first contour (1,000 ft at overview scale; 500 ft in detail)
   is unshaded in elevation mode. Clearance mode includes this band so low terrain
   cannot disappear when the user selects a low altitude.
@@ -69,9 +70,9 @@ legs do not leave corridor coverage following a straight Mercator chord.
   the accelerated cross-thread bitmap corruption reproduced in WebKit; direct
   writes alone were insufficient. See [graphics compatibility](../../../docs/verification/graphics-compatibility.md).
 - Geographic contours and route fills use the same bilinearly interpolated surface heights
-  in both coloring modes. Clearance colors compare the selected altitude with each band's
+  in both coloring modes. Clearance colors compare the local altitude with each band's
   upper elevation. Sampled highs and viewport shading retain maximum elevations.
-  Switching coloring modes or changing altitude only updates the palette.
+  Both modes reuse the same contour geometry.
   Legacy Mercator sources retain their existing height processing.
 - Outlines are traced from the surface height grid with marching squares,
   joined across cells, then rounded with two corner-cutting passes to soften grid
@@ -159,8 +160,8 @@ contours interpolate the surface grid, while the profile retains maximum-height
 cells across a lateral corridor. Coarse maximum cells can include a ridge outside
 a narrow band; finer detail reduces that footprint ambiguity without averaging
 away real peaks. Along-route binning still produces an envelope rather than the
-precise location of a peak. In Route + Clearance, the map uses the route's default cruise altitude, while
-the profile compares the calculated climb/cruise/descent altitude at each bin.
+precise location of a peak. Route + Clearance and the profile use the same
+calculated flight altitude at the same along-route distance when available.
 No map contour smoothing or opacity fade enters the profile maxima, and transparent
 map shading alone does not establish the profile's corridor clearance.
 
@@ -174,7 +175,7 @@ independently of **Elevation / Clearance** coloring. The coverage choice persist
 older, missing or invalid preferences select Route. The terrain toolbox tab always
 stays available, including without a route and when terrain is disabled. Its compact
 core header switch controls the same preference as Layers, with a small indicator
-and the shared touch target. Route mode without a leg explains
+and a 32px minimum height on every device. Route mode without a leg explains
 that a route or Viewport coverage is needed; it makes no elevation requests.
 
 Viewport shades all visible tiles without requiring a route. It skips corridor
@@ -236,16 +237,24 @@ With Routes available, **Route + Clearance** instead reads the active route's
 default cruise altitude through the plugin bridge and labels the field **Cruise
 altitude**. Editing either this field or NavLog updates the same route-owned
 intent. The linked field accepts −1,500–18,000 ft, including fractional input;
-the slider keeps its 500 ft steps. The legend identifies the cruise target as
-the reference for map shading. The renderer uses that same cruise value.
+the slider keeps its 500 ft steps. This edits the initial cruise target.
 Entering the mode reads the route without overwriting it. Viewport retains
 Terrain's independent altitude and range; Elevation has no comparison. Routes
 unload removes the link, and reconnection reads its current plan. No reciprocal
-state-copy subscriptions or automatic route edits are used. The profile still
-compares calculated climb/descent and leg overrides, so its local clearance can
-differ from map coloring at the shared default cruise altitude.
+state-copy subscriptions or automatic route edits are used.
 
-Clearance is **selected MSL altitude minus terrain MSL elevation**. Colors use
+With an aircraft on the active route, **Route + Clearance** reads
+[`RoutesApi.flightProfile`](../routes/profile.md#altitude-calculation) even
+when NavLog is closed. Both shading and labels project to the nearest point on
+the displayed route and use NavLog's altitude interpolation there. This includes
+climb, descent, manual levels, leg overrides, calculated planning connections
+and forecast wind updates. At equally near passes the lower altitude applies.
+If a nearest pass has no solution, the map retains elevation labels and outlines
+but omits the clearance value and fill. Reachable limits never supply clearance.
+Without an aircraft or a published profile, and on recommendation or procedure
+previews, the reference remains the default cruise target.
+
+Clearance is **reference MSL altitude minus terrain MSL elevation**. Colors use
 the upper elevation of each 500/1,000 ft contour band in Route mode so the fill does not overstate
 the clearance within that band. Labels retain their original MSL elevation and
 add a signed difference above it (for example, `+1,500 ft`). Sampled highs use their displayed elevation,
@@ -260,7 +269,8 @@ rounded upward to 100 ft, for the subtraction.
 | 2,000 ft and above | Unshaded (transparent) |
 
 In Route mode, the worker encodes a band's upper elevation and corridor fade in a 512px indexed
-texture. MapLibre's `color-relief` layer applies a 512-stop GPU palette using a
+texture. With NavLog altitude it encodes the local clearance category and the same
+fade. MapLibre's `color-relief` layer applies the matching GPU palette using a
 private `raster-dem` source with custom unpacking. These values are **palette indices**,
 not a geographic DEM for 3D terrain or other elevation consumers. Missing/outside
 samples use index zero and remain transparent in both modes. The source's positive
@@ -270,9 +280,11 @@ The numeric texture samplers use explicit high precision. This prevents mobile
 GPU rounding from turning transparent corridor-edge samples into an opaque
 neighboring palette band; see [the precision regression](../../../docs/verification/graphics-compatibility.md#terrain-fade-precision).
 
-Altitude updates change the palette and label expression at most once per animation
-frame. They do not fetch elevation, rebuild contour geometry, replace map sources,
-or rerun terrain workers. Touch and pointer interaction stays inside the toolbox.
+Fixed-altitude updates change the palette and label expression at most once per
+animation frame. Switching to or from a calculated profile or changing its path
+replaces only the fill raster and updates the label data. Cached vectors, corridor
+geometry and decoded elevation grids remain reusable. Obsolete raster results
+cannot overwrite the new comparison. Touch and pointer interaction stays inside the toolbox.
 
 ## Elevation and precision
 
@@ -514,6 +526,8 @@ and 2× density; offline reload on physical Safari remains a separate device che
 cancellation or failure, including cancellation while a slot is being handed over.
 `test/terrain-clearance.test.ts` verifies palette encoding, clearance signs/color
 thresholds, lowlands, nodata, fade opacity and two-line label expressions.
+`test/terrain-route-altitude.test.ts` checks agreement with the NavLog inspector,
+manual altitude changes, overlapping passes, dateline wrapping and unsolved gaps.
 `test/e2e/terrain.spec.ts` exercises the
 production-built MapLibre protocol and dedicated worker with continuous synthetic
 Terrarium tiles, source detail changes, zoom cache reuse, clearing, toggling,
@@ -540,10 +554,11 @@ The synthetic terrain fixture is excluded from ordinary production builds.
 ## Preparation performance
 
 Per-tile elevation decoding and contour generation run in the terrain worker. Ordinary
-map draws reuse cached textures/vectors; altitude changes update a 512-stop
-palette and label expression once per animation frame. Contour work scales with
+map draws reuse cached textures and vectors. A calculated flight uses one
+projection per nearby path edge and a binary search of the nearest edge's
+altitude samples. Contour work scales with
 the simplified grid and crossings; corridor masking uses nearby legs.
-Route fills encode band/opacity bytes, with vector contours as the sole outline
+Route fills encode band or clearance category and opacity bytes, with vector contours as the sole outline
 implementation. Route and Viewport share numeric copying and cancellation yields.
 
 Joining the visible Route contours runs in cancellable main-thread batches with

@@ -1,6 +1,8 @@
 import { SaxesParser } from 'saxes';
 import { greatCircleCoordinates } from '@zlayer/domain';
-import { isTfrNotice, isTfrIndexEntry, TFR_MAX_NOTICES, type TfrArea, type TfrNotice, type TfrWindow, type TfrIndexEntry, type TfrValidityConflict } from '@zlayer/contracts';
+import { tfrTextBoundary } from './tfr-text-boundary';
+import { isTfrNotice, isTfrIndexEntry, tfrValidityFooter, tfrValidityStamp, TFR_MAX_NOTICES,
+  type TfrArea, type TfrNotice, type TfrWindow, type TfrIndexEntry, type TfrValidityConflict } from '@zlayer/contracts';
 
 export type { TfrIndexEntry } from '@zlayer/contracts';
 export class TfrValidityError extends Error {
@@ -21,7 +23,8 @@ export function parseTfrIndex(value: unknown): TfrIndexEntry[] {
       !['description', 'type', 'facility', 'state'].every(k => typeof v[k] === 'string' && v[k].length <= 2048)) throw new Error('Invalid TFR index entry');
     const t = v.mod_abs_time;
     return { id: v.notam_id, modifiedAt: utc(`${t.slice(0,4)}-${t.slice(4,6)}-${t.slice(6,8)}T${t.slice(8,10)}:${t.slice(10,12)}:00`),
-      title: v.description, type: v.type, facility: v.facility, state: v.state };
+      title: v.description, type: v.type, facility: v.facility, state: v.state,
+      ...(v.gid === null ? { noGraphic: true as const } : {}) };
   });
   if (!result.every(isTfrIndexEntry)) throw new Error('Invalid TFR index metadata');
   if (new Set(result.map(v => v.id)).size !== result.length) throw new Error('Duplicate TFR index entry');
@@ -113,31 +116,52 @@ function schedules(n: Node, start: number, end: number | null): TfrWindow[] | nu
     });
   } catch { return null; }
 }
+// A shapeless FAA security template uses zero for both limits. Require that
+// exact placeholder and continuous timing before accepting text limits.
+function textTemplate(n: Node, tfr: Node, group: Node, area: Node) {
+  return field(tfr, 'codeType') === '99.7' && field(tfr, 'TemplateType') === 'BigThreatLanguage' &&
+    field(n, 'codeDailyOper') === 'false' && field(n, 'codeFreeformText') === 'false' &&
+    field(area, 'isScheduledTfrArea') === 'FALSE' && !children(area, 'ScheduleGroup').length && !children(area, 'dayCode').length &&
+    !children(group, 'InstructionsGroup').some(g => g.children.length || g.text.trim()) &&
+    ['Lower', 'Upper'].every(side => field(area, 'codeDistVer' + side) === 'HEI' &&
+      field(area, 'valDistVer' + side) === '0' && field(area, 'uomDistVer' + side) === 'FT' &&
+      field(area, 'codeExclVer' + side) === 'INCLUDE');
+}
+
 export function parseTfrDetail(text: string, entry: TfrIndexEntry): TfrNotice {
   const n = xml(text), identity = child(n, 'NotUid');
   const year = field(identity, 'dateIndexYear'), number = field(identity, 'noSeqNo');
   if (field(identity, 'txtNameAcctFac') !== 'FDC' || !/^\d{4}$/.test(year) || !/^\d{1,4}$/.test(number) ||
     `${year.slice(-1)}/${number.padStart(4, '0')}` !== entry.id) throw new Error('TFR detail identity mismatch');
-  const raw = field(n, 'txtDescrUSNS') || field(n, 'txtDescrTraditional');
-  const footer = /(\d{10})-(\d{10}|PERM)(?:\s+END PART \d+ OF \d+)?\.?\s*$/.exec(raw);
-  const fromStamp = (s: string) => utc(`20${s.slice(0,2)}-${s.slice(2,4)}-${s.slice(4,6)}T${s.slice(6,8)}:${s.slice(8,10)}:00`);
+  const usns = field(n, 'txtDescrUSNS'), raw = usns || field(n, 'txtDescrTraditional');
+  const footer = tfrValidityFooter(raw);
   const start = field(n, 'dateEffective'), end = field(n, 'dateExpire');
-  const immediate = /EFFECTIVE IMMEDIATELY UNTIL FURTHER NOTICE\./.test(raw);
-  const startsAt = start ? utc(start) : footer ? fromStamp(footer[1]!) : immediate ? utc(field(identity, 'dateIssued')) : NaN;
-  const endsAt = end ? utc(end) : footer && footer[2] !== 'PERM' ? fromStamp(footer[2]!) : null;
-  const stamp = (t: number) => new Date(t).toISOString().replace(/\D/g, '').slice(2,12);
-  const areas = children(child(n, 'TfrNot'), 'TFRAreaGroup').map(group => {
+  if (!footer && (end || !/\bEFFECTIVE IMMEDIATELY UNTIL FURTHER NOTICE\.$/.test(raw))) throw new Error('Invalid TFR validity footer');
+  const startsAt = start ? utc(start) : footer?.startsAt ?? utc(field(identity, 'dateIssued'));
+  const endsAt = end ? utc(end) : footer?.endsAt ?? null;
+  const tfr = child(n, 'TfrNot'), groups = children(tfr, 'TFRAreaGroup');
+  const areas = groups.map((group): TfrArea => {
     const area = child(group, 'aseTFRArea');
-    return { id: field(child(area, 'AseUid'), 'codeId'), name: field(area, 'txtName'),
+    const result: TfrArea = { id: field(child(area, 'AseUid'), 'codeId'), name: field(area, 'txtName'),
       lower: altitude(area, 'Lower'), upper: altitude(area, 'Upper'), geometry: geometry(group), windows: schedules(area, startsAt, endsAt) };
+    if (result.geometry) return result;
+    if (group.children.some(c => !['aseTFRArea', 'InstructionsGroup', 'codeIncFRD', 'codeShpPrt', 'codeLclTime', 'codeAuthATC'].includes(c.name))) {
+      return { ...result, boundaryUnsupported: true };
+    }
+    if (entry.noGraphic && groups.length === 1 && usns && start && end && footer && field(n, 'codeFacility') === entry.facility &&
+        textTemplate(n, tfr, group, area)) {
+      const boundary = tfrTextBoundary(usns, entry, footer.rawValidity);
+      if (boundary) return { ...result, ...boundary };
+    }
+    return result;
   });
   const result = { ...entry, startsAt, endsAt, text: raw, areas };
   if (!isTfrNotice(result)) throw new Error('Invalid normalized TFR');
-  if (!immediate && `${footer?.[1]}-${footer?.[2]}` !== `${stamp(startsAt)}-${endsAt === null ? 'PERM' : stamp(endsAt)}`) {
+  if (footer && footer.rawValidity !== tfrValidityStamp(startsAt, endsAt)) {
     // Qualify only an otherwise valid, identified detail with both source windows.
     // Neither the XML nor the text is allowed to silently win this disagreement.
-    if (start && (end || footer?.[2] === 'PERM') && footer)
-      throw new TfrValidityError({ startsAt, endsAt, rawValidity: `${footer[1]}-${footer[2]}`, text: raw });
+    if (start && (end || footer.endsAt === null))
+      throw new TfrValidityError({ startsAt, endsAt, rawValidity: footer.rawValidity, text: raw });
     throw new Error('TFR UTC validity mismatch');
   }
   return result;

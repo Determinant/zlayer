@@ -7,7 +7,8 @@ export function createWindProbe() {
   const runTime = Date.UTC(2026, 8, 21, 12);
   const context = createLayerStore<RouteWindContext>({ selectedTime: runTime, revision: '1' });
   const probe = {
-    wind: { eastKt: 20, northKt: 10 } as WindVector | null, deferred: false, retries: 0,
+    runTime, wind: { eastKt: 20, northKt: 10 } as WindVector | null, deferred: false, retries: 0,
+    hasCoverage: (_point: FlightWindPoint) => true,
     calls: [] as { points: readonly FlightWindPoint[]; signal: AbortSignal; resolve(): void; reject(message: string): void }[],
     update() { context.publish({ ...context.getSnapshot(), revision: String(Number(context.getSnapshot().revision) + 1) }); },
     republish() { context.publish({ ...context.getSnapshot() }); },
@@ -20,7 +21,7 @@ export function createWindProbe() {
     sampleRouteWinds: scope.command(async (points, signal) => {
       const wind = probe.wind;
       const pending = new Promise<RouteWinds>((done, reject) => {
-        const resolve = () => done({ samples: points.map(() => wind), runTime, stale: false, freshUntil: Date.now() + 600_000 });
+        const resolve = () => done({ samples: points.map(point => probe.hasCoverage(point) ? wind : null), runTime: probe.runTime, stale: false, freshUntil: Date.now() + 600_000 });
         probe.calls.push({ points, signal: AbortSignal.any([signal, scope.signal]), resolve, reject: message => reject(new Error(message)) });
         if (!probe.deferred) resolve();
       });

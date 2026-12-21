@@ -21,6 +21,7 @@ import { routeDepartureTime } from './clock';
 
 export function createWeatherAwcPlugin() {
   const endpoint = import.meta.env?.VITE_ZLAYERS_AWC_FEED_URL?.trim();
+  // These URLs identify saved products. infoRequestUrl maps them to /info-server at fetch time.
   const origin = typeof location === 'undefined' ? 'http://localhost' : location.origin;
   const client = new AdvisoryClient(new URL(endpoint || '/api/weather/advisories/', origin).href.replace(/\/?$/, '/'), !endpoint);
   const gridEndpoint = import.meta.env?.VITE_ZLAYERS_AWC_GRID_URL?.trim();

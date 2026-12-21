@@ -119,7 +119,8 @@ export function createGlidePlugin() {
               if (!connection.signal.aborted) update();
             }).catch(() => { failed = true; }).finally(() => { loading = false; });
           }
-          const height = hasHeight && geoid ? geoid.ellipsoidToEgm96(fix.coordinates[1], fix.coordinates[0], fix.altitude!) / .3048 : null;
+          const height = fix?.simulatedMslMeters != null ? fix.simulatedMslMeters / .3048
+            : hasHeight && geoid ? geoid.ellipsoidToEgm96(fix.coordinates[1], fix.coordinates[0], fix.altitude!) / .3048 : null;
           const altitude = height !== null && Number.isFinite(height) && height >= -2000 && height <= 60000 ? height : null;
           const next = fix ? { coordinate: fix.coordinates, altitude } : null;
           const previous = ownship.getSnapshot();

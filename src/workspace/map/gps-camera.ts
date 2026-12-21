@@ -4,7 +4,7 @@ import type { HeadingSource } from '../../core/map/heading';
 import type { LayerStore } from '../../core/layers/store';
 import { distanceMeters, GPS_MOTION_ACCURACY_METERS, type GpsFix } from '../../core/gps/position';
 
-type CameraFix = Pick<GpsFix, 'coordinates' | 'accuracy' | 'track' | 'time'> & Partial<Pick<GpsFix, 'speed' | 'estimated'>>;
+type CameraFix = Pick<GpsFix, 'coordinates' | 'accuracy' | 'track' | 'time' | 'simulatedMslMeters'> & Partial<Pick<GpsFix, 'speed' | 'estimated'>>;
 export type OrientationSource = LayerStore<{
   enabled: boolean; state: string; fix?: CameraFix | null | undefined; centerRequest: number;
   centerRequestKind: 'initial' | 'explicit';
@@ -31,7 +31,7 @@ export function createGpsCamera(map: CameraMap, source: OrientationSource, initi
   const syncHeading = () => {
     const fix = usableFix();
     const needed = !disposed && trackUp && !browsing && fix?.track != null && fix.accuracy <= 50
-      && (fix.speed ?? 0) >= 10 && !fix.estimated;
+      && (fix.speed ?? 0) >= 10 && !fix.estimated && fix.simulatedMslMeters === undefined;
     if (!needed) {
       const release = releaseHeading; releaseHeading = undefined;
       release?.(); heading.clearSensor();

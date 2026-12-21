@@ -9,6 +9,7 @@ Vite's local forwarding rules live in `tools/dev-proxy.ts`.
 ## Contents
 
 - [Run and configure](#run-and-configure)
+- [X-Plane 11 bridge](#x-plane-11-bridge)
 - [Data and proxies](#data-and-proxies)
 - [Compatibility traps](#compatibility-traps)
 - [Verification](#verification)
@@ -34,8 +35,10 @@ VITE_ZLAYERS_CHART_REVISION=2026-09-03 npm run dev
 VITE_ZLAYERS_CHART_ROOT=https://example.test/charts npm run dev
 ```
 
-Development defaults to `/chart-data`, proxied to `https://charts.tedyin.com/charts`;
-production defaults to that chart origin directly (requiring CORS). Blank or `latest`
+Development proxies `/chart-data` to `https://charts.tedyin.com/charts` by default.
+The hosted app at [zlayer.fly](https://zlayer.fly/) sets `VITE_ZLAYERS_CHART_ROOT=/chart-data`
+to serve the same files on its own origin. Production builds that omit this setting
+use the chart origin directly and require CORS. Blank or `latest`
 `VITE_ZLAYERS_CHART_REVISION` discovers dates from that root's `cycles.json` and defaults
 to the latest supported release. An explicit date sets the initial preference; the
 FAA data cycle menu under Settings → General can pin any published or saved edition
@@ -62,6 +65,57 @@ Route drafts use `zlayer-plugin:routes:draft` with version 2 entry records, migr
 the former `zlayer-route-draft-v1` slot and preserving
 entry IDs and exact feature pins; see [route persistence](../../src/layers/routes/README.md#persistence-and-compatibility).
 
+## X-Plane 11 bridge
+
+Start a flight and run one [bridge](../../tools/xplane-bridge.ts) on the simulator
+computer. Stop the previous bridge with Ctrl+C before switching inputs.
+
+| Simulator output | Command | UDP input |
+| --- | --- | --- |
+| Built-in mapping apps, single destination | `npm run bridge` | XGPS and optional XATT at `127.0.0.1:49002` |
+| Built-in mapping apps, broadcast | `npm run bridge -- --broadcast` | XGPS and optional XATT on all IPv4 interfaces at port `49002`. Use a trusted network. |
+| Loupe Flightdeck plugin | `npm run bridge -- --gdl90` | GDL90 at `127.0.0.1:4000`, discovery sent to `127.0.0.1:63093` |
+
+For built-in XGPS, open **Settings → Network → iPhone, iPad and External Apps →
+Other mapping apps**. Choose **Transmit to a single mapping app** with the
+destination above or **Broadcast to all mapping apps**. These modes forward
+each datagram unchanged. Neither requires changing X-Plane's UDP API ports.
+
+On Linux, [XP11's `--disable_networking` workaround](https://www.x-plane.com/kb/fixing-x-plane-11-getting-stuck-on-will-init-net-on-linux/)
+disables built-in mapping output. With Loupe installed, keep the workaround
+and use `--gdl90`. While a local WebSocket client is connected, the bridge
+sends a [ForeFlight discovery message](https://www.foreflight.com/connect/spec/)
+to the plugin every five seconds. Loupe remembers one destination, so running
+another receiver at the same time can interrupt updates.
+
+The [Loupe adapter](../../tools/loupe-gdl90.ts) checks each frame's checksum
+and combines the plugin's valid heartbeat, ownship, geometric altitude and
+MSL-capable ID into one XGPS report. It separately forwards each verified
+[ForeFlight AHRS](https://www.foreflight.com/connect/spec/) message as a
+12-byte body beginning with `65 01` in hex. Traffic is ignored. This mode
+supports Loupe's simulator output only. Restart the bridge after updating
+its code. Use a Loupe build that converts X-Plane TAS from m/s to knots.
+Older builds put m/s into the knots field and cannot be distinguished on the wire.
+
+On the same computer, open ZLayer and choose **Settings → General → Advanced →
+Position source → X-Plane (localhost)**. Turn **GPS aircraft** on for the map or
+open [AHRS](../../src/layers/ahrs/README.md#simulator-instruments) for direct
+instruments. Allow local network access if prompted. Look for **SIM** in
+the header and check the
+[GPS panel](../../src/layers/ownship/README.md#x-plane-position) for the first fix.
+Switch back to **Device GPS** when finished. The choice persists across reloads.
+
+All modes deliver binary WebSocket messages on `ws://127.0.0.1:49002` over
+loopback. Allowed browser origins are `http://localhost:4173`,
+`http://127.0.0.1:4173` and `https://zlayer.fly`. The hosted app needs a build
+with the source selector and a browser that permits local WebSocket connections.
+If the bridge reports UDP input but the app is waiting, inspect the packets in
+another terminal for `XGPS` lines. Stop with Ctrl+C.
+
+```bash
+node -e "new WebSocket('ws://127.0.0.1:49002').onmessage = async e => console.log(e.data.size === 12 ? Buffer.from(await e.data.arrayBuffer()).toString('hex') : await e.data.text())"
+```
+
 ## Data and proxies
 
 The app consumes normalized `nav/`, `tpp/` and `cs/` metadata and published chart/PDF
@@ -73,8 +127,8 @@ roots must follow the same cache and CORS contract.
 For preparation failures and retry behavior, see
 [chart-cache startup and recovery](../../src/layers/charts/README.md#startup-and-recovery).
 
-With blank weather URL settings, Vite forwards `/api/weather/` and `/api/notams/`
-to `https://zlayer.tedyin.com`, preserving paths and queries. Local development shares
+With blank weather URL settings, Vite forwards `/info-server/`
+to `https://zlayer.fly`, preserving paths and queries. Local development shares
 the backend's prepared data through the public API; it starts no local backend or
 separate source cache.
 
@@ -82,11 +136,11 @@ To work on the [info backend](../../tools/info-server/README.md), run
 `npm run info:serve` in one terminal and
 `INFO_API_ORIGIN=http://127.0.0.1:8787 npm run dev` in another. This explicit local
 backend uses `.cache/weather/` and must prepare its own data. This also sends
-Progs through that backend; `/api/weather/progs/{analysis,forecast}.json`
+Progs through that backend; `/info-server/api/weather/progs/{analysis,forecast}.json`
 serves only its prepared WPC snapshots. Check `healthz.progs` before using a newly
 started backend. `VITE_ZLAYERS_PROGS_FEED_URL` can select an archived directory of
-validated surface snapshots; it defaults to `/api/weather/progs/`. Radar also uses
-this backend: `/api/weather/radar/latest.json` and immutable scan files. Inspect
+validated surface snapshots; it defaults to `/info-server/api/weather/progs/`. Radar also uses
+this backend: `/info-server/api/weather/radar/latest.json` and immutable scan files. Inspect
 `healthz.radar` for readiness and unavailable stations.
 `VITE_ZLAYERS_RADAR_FEED_URL` overrides the prepared radar directory. Restart
 `npm run info:serve` after backend edits; that command does not watch source files.
@@ -97,7 +151,7 @@ The development proxy accepts the former `WEATHER_API_ORIGIN` setting as a fallb
 `INFO_API_ORIGIN` takes precedence when both are set.
 
 The same `INFO_API_ORIGIN` routes NOTAM requests. To enable local collection, use
-the server guide's [NOTAM settings](../../tools/info-server/README.md#notam-collection)
+the server guide's [NOTAM settings](../../tools/info-server/deployment.md#faa-credentials)
 and retain `.cache/notams/` independently of the disposable weather cache.
 
 Vite also forwards `/chart-data` to the FAA static feed and the qualified
@@ -121,10 +175,11 @@ Route terrain uses separate elevation packages from the chart feed, preferring s
 regional packages when available. Without a packaged source, it falls back to Terrarium
 tiles configured with `VITE_ZLAYERS_TERRAIN_TILE_URL` (Mapzen terrain on AWS by default).
 Basemap settings do not change the route DEM; see [route terrain](../../src/layers/terrain/README.md).
-GPS uses the device Geolocation API with permission and requires HTTPS or localhost.
-It starts enabled unless the user saved an Off preference. AHRS acquires the same
-GPS watch when activated, even with the map marker off. Its Calibrate action requests
-motion permission where required; calibration can finish without a GPS fix.
+The map aircraft starts enabled unless the user saved an Off preference.
+Device GPS uses the Geolocation API with permission and requires HTTPS or localhost.
+In device mode, AHRS acquires the same GPS watch when activated, even with the map
+marker off. Its Calibrate action requests motion permission where required.
+Calibration can finish without a GPS fix.
 AHRS remains experimental and has not been validated in flight. Its
 [calibration and display policy](../../src/layers/ahrs/README.md#calibration-and-validity)
 and [sensor/stow lifecycle](../../src/layers/ahrs/README.md#sensors-and-display-lifecycle)
@@ -425,7 +480,7 @@ before claiming a device or deployment is ready.
 ### Local AWC forecast grids
 
 Leave `VITE_ZLAYERS_AWC_GRID_URL` blank to use the shared prepared forecasts through
-Vite's `/api/weather/` proxy. Backend development is an explicit opt-in described
+Vite's `/info-server/api/weather/` proxy. Backend development is an explicit opt-in described
 under [data and proxies](#data-and-proxies).
 The [grid guide](../../src/layers/weather-awc/grids/README.md) describes numeric meanings,
 worker budgets, source identity and offline behavior.

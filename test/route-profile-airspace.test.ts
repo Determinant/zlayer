@@ -93,6 +93,42 @@ test('shelves intersect between vertices, preserve holes, islands, overlaps, and
   assert.equal(profileAirspaceCrossings([path([[0, 2], [2, 1], [0, 2]])], [volume()]).length, 0);
 });
 
+test('positive-length boundary overlaps count on either side and in either direction, including hole edges', () => {
+  const spans = (points: AirspacePoint[], v = volume()) => profileAirspaceCrossings([path(points)], [v])
+    .map(s => [s.startNm, s.endNm]);
+  for (const y of [-1, 1]) {
+    for (const route of [[[0, y], [10, y]], [[10, y], [0, y]]] as AirspacePoint[][])
+      assert.deepEqual(spans(route), [[20, 80]]);
+  }
+  for (const x of [2, 8]) assert.deepEqual(spans([[x, -.5], [x, .5]]), [[0, 100]]);
+  const holed = volume([ring(0, -2, 10, 2), ring(2, -1, 8, 1)]);
+  assert.deepEqual(spans([[1, -1], [9, -1]], holed), [[0, 100]]);
+  assert.deepEqual(spans([[1, 1], [9, 1]], holed), [[0, 100]]);
+  assert.deepEqual(spans([[0, 1.000001], [10, 1.000001]]), []);
+  assert.deepEqual(spans([[0, 1], [2, 1]]), [], 'touching only an endpoint has no length');
+});
+
+test('scanline parity distinguishes a tangent vertex from a crossing and clips both ends', () => {
+  const diamond: AirspacePoint[] = [[2, 0], [5, -1], [8, 0], [5, 1], [2, 0]];
+  for (const outline of [diamond, [...diamond].reverse()]) {
+    const spans = (y: number, from = 0, to = 10) => profileAirspaceCrossings([path([[from, y], [to, y]])], [volume([outline])])
+      .map(s => [s.startNm, s.endNm]);
+    assert.deepEqual(spans(1), []);
+    assert.deepEqual(spans(-1), []);
+    assert.deepEqual(spans(0), [[20, 80]]);
+    assert.deepEqual(spans(0, 3, 7), [[0, 100]]);
+    assert.deepEqual(spans(0, 3, 13), [[0, 50]]);
+  }
+});
+
+test('many narrow holes on one segment retain every intervening shelf', () => {
+  const holes = Array.from({ length: 512 }, (_, i) => ring((2 * i + 1) / 1024, -1, (2 * i + 2) / 1024, 1));
+  const span = 2 * holes.length + 1;
+  const spans = profileAirspaceCrossings([path([[0, 0], [span / 1024, 0]], 0, span)], [volume([ring(0, -2, 2, 2), ...holes])]);
+  assert.equal(spans.length, holes.length + 1);
+  spans.forEach((s, i) => { close(s.startNm, 2 * i); close(s.endNm, 2 * i + 1); });
+});
+
 test('separate legs preserve gap distances and wrapped routes retain holes across the dateline', () => {
   const split = profileAirspaceCrossings([path([[0, 0], [5, 0]], 0, 50), path([[5, 0], [10, 0]], 60, 50)], [volume()]);
   assert.equal(split.length, 2); close(split[0]!.endNm, 50); close(split[1]!.startNm, 60);
@@ -125,6 +161,37 @@ test('AGL uses complete centerline terrain and preserves missing sections; SFC n
   v.floor.value = 0;
   const surface = profileAirspaceSlices(crossings, undefined, -1000);
   assert.equal(surface.slices[0]!.floorFt, -1000); assert.equal(surface.slices[0]!.approximate, true);
+});
+
+test('contradictory AGL limits warn once per volume while a shelf below terrain simply ends', () => {
+  const agl = (value: number) => ({ reference: 'AGL' as const, value, label: String(value) });
+  const ground = { elevationFt: 1000, complete: true };
+  const terrain: TerrainProfile = { sourceKey: 'test', halfWidthNm: 4, bins: [
+    { pathId: 'test', startNm: 0, endNm: 10, ...ground, centerline: ground, inner25: ground, inner50: ground },
+  ] };
+  const profile = (v: ProfileAirspace) => profileAirspaceSlices([0, 6].map(startNm =>
+    ({ volume: v, startNm, endNm: startNm + 4 })), terrain, 0);
+  for (const top of [500, 1000]) {
+    assert.deepEqual(profile({ ...volume(), floor: agl(1000), ceiling: agl(top) }), { slices: [], unresolved: 1 });
+  }
+  assert.deepEqual(profile({ ...volume(), floor: agl(9500) }), { slices: [], unresolved: 0 });
+});
+
+test('AGL slices clip to bins, merge equal neighbors and handle leading, interior and trailing gaps', () => {
+  const v = { ...volume(), floor: { reference: 'AGL' as const, value: 500, label: '500 ft AGL' } };
+  const ground = { elevationFt: 1000, complete: true };
+  const terrain: TerrainProfile = { sourceKey: 'test', halfWidthNm: 4, bins: [1, 2, 5, 8].map(startNm => ({
+    pathId: 'test', startNm, endNm: startNm + 1, ...ground, centerline: ground, inner25: ground, inner50: ground,
+  })) };
+  const cut = (startNm: number, endNm: number) => {
+    const { slices, unresolved } = profileAirspaceSlices([{ volume: v, startNm, endNm }], terrain, -1000);
+    return { spans: slices.map(s => [s.startNm, s.endNm, s.floorFt]), unresolved };
+  };
+  assert.deepEqual(cut(1.5, 2.5), { spans: [[1.5, 2.5, 1500]], unresolved: 0 });
+  assert.deepEqual(cut(3, 5), { spans: [], unresolved: 1 });
+  assert.deepEqual(cut(0, 7), { spans: [[1, 3, 1500], [5, 6, 1500]], unresolved: 1 });
+  v.floor.value = 0;
+  assert.deepEqual(cut(0, 7), { spans: [[0, 1, -1000], [1, 3, 1000], [3, 5, -1000], [5, 6, 1000], [6, 7, -1000]], unresolved: 0 });
 });
 
 test('continuous outlines retain terrain steps, source identity, missing sections and vertically disjoint bands', () => {

@@ -5,8 +5,8 @@ import { calculateFlightProfile, DEFAULT_ROUTE_PROFILE, isRouteProfileIntent, mi
   createRouteResolver, routeDraftFromText, type AircraftPerformance, type RouteProfileIntent, type RouteApproach, type RouteDeparture, type RouteArrival } from '../src/index.js';
 import { reachedAltitude, verticalDistance } from './flight-reference.js';
 
-export const aircraft: AircraftPerformance = { id: 'test', name: 'Test aircraft', cruiseTasKt: 120,
-  climb: { cruise: { iasKt: 80, rateFpm: 600 }, vy: { iasKt: 70, rateFpm: 700 } }, descent: { iasKt: 100, rateFpm: 500 } };
+export const aircraft = { id: 'test', name: 'Test aircraft', cruiseTasKt: 120,
+  climb: { cruise: { iasKt: 80, rateFpm: 600 }, vy: { iasKt: 70, rateFpm: 700 } }, descent: { iasKt: 100, rateFpm: 500 } } satisfies AircraftPerformance;
 const resolve = createRouteResolver([]);
 function route(text = '000000N0000000E 000000N0010000E 000000N0020000E') {
   const draft = routeDraftFromText(text), plan = resolve(draft);

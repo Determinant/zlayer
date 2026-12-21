@@ -1,5 +1,7 @@
 # Documentation
 
+[Open ZLayer](https://zlayer.fly/) · [Features and getting started](https://zlayer.fly/about/)
+
 Each built-in plugin keeps its behavior, algorithms and validation guides beside
 its implementation in `src/layers/<plugin>/`, starting with `README.md`. This index
 links those [plugin guides](#plugin-guides) alongside shared application contracts,
@@ -34,6 +36,7 @@ The same engineering and feature contracts apply to human and AI contributors.
 | Change shared controls, dialogs or layout | [Shared UI and layout](features/shared-ui.md) | [Panel lifecycle](architecture/layer-plugins.md#stowable-panels), [installed-app Back navigation](features/pwa-back-navigation.md) |
 | Change a feed, schema or data loader | [Data contracts](data/contracts.md), [chart feed](data/chart-feed.md) | [Source access policies](data/sources.md), [resource identity and recovery](development/engineering.md#recovery-and-source-identity) |
 | Change routing or procedure geometry | [Routes](../src/layers/routes/README.md), [approach geometry](../src/layers/routes/approach-geometry.md) | [SID/STAR source limits](../src/layers/routes/terminal-procedures.md), [coverage and unresolved cases](../src/layers/routes/approach-coverage.md) |
+| Investigate an info server alert | [Check the service](../tools/info-server/README.md#check-the-service) | [TFRs](../tools/info-server/maintenance.md#tfr-alerts), [NOTAMs](../tools/info-server/maintenance.md#notam-alerts), [weather](../tools/info-server/maintenance.md#weather-failures) |
 | Debug offline data, stale state or restoration | [Offline storage](features/offline-storage.md), [workspace persistence](architecture/workspace-persistence.md) | [Committed-snapshot rationale](adr/0005-offline-snapshot-authority.md), [PWA updates](features/pwa-updates.md) |
 | Investigate rendering, memory or device failures | [Graphics compatibility](verification/graphics-compatibility.md), [memory and resources](verification/memory-resources.md) | [Responsive checks](features/shared-ui.md), [retained evidence](evidence/README.md) |
 | Verify or release a change | [Verification commands](development/local-development.md#verification) | [Deployment contract and remaining release gates](development/deployment.md) |
@@ -55,7 +58,7 @@ The same engineering and feature contracts apply to human and AI contributors.
 - [Local development](development/local-development.md): setup, proxies, configuration and tests.
 - [Deployment](development/deployment.md): static-host contract, release gates and rollout checks.
 - [Docker hosting and staged migration](development/deployment.md#docker-hosting-and-staged-migration): Caddy, pre-cutover HTTPS checks, data continuity and renewal handoff.
-- [Info server](../tools/info-server/README.md): shared weather preparation, FAA NMS collection, source freshness and deployment.
+- [Info server](../tools/info-server/README.md) covers local setup, data sources and refresh times. See [weather routes and storage](../tools/info-server/weather.md), [diagnostics and tests](../tools/info-server/maintenance.md) and [backend deployment](../tools/info-server/deployment.md).
 
 ## Architecture and design
 

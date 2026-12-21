@@ -21,6 +21,10 @@ adding more data sources. Current capabilities and planned work are listed separ
   published schedules. Regional airspace downloads, tower/SUA activation evaluation
   and procedure VNAV remain future work.
 
+- The [map ruler](../../src/layers/ruler/README.md#optional-cruise-estimate)
+  measures great-circle distance and initial bearings. With Routes enabled,
+  it estimates cruise time and fuel from the NavLog aircraft and uses available
+  AWC wind at the midpoint for heading and groundspeed.
 - [Glide Planner](../../src/layers/glide/README.md): adjustable ratio and manual-point MSL altitude,
   terrain-aware merged airport coverage within 20 NM of the route, and distinct
   ownship and selected-point planning ranges, cached by origin across pan and zoom.
@@ -57,6 +61,9 @@ adding more data sources. Current capabilities and planned work are listed separ
 - Route-corridor contours and viewport terrain shading, packaged elevation and manual altitude
   comparison; FAA Daily DOF obstructions with viewport/route decluttering; optional
   GPS aircraft position, track, accuracy and one-minute projection.
+- Optional [local X-Plane position and attitude](../development/local-development.md#x-plane-11-bridge)
+  through a UDP to WebSocket bridge. Loupe GDL90 position has been checked with a live
+  XP11 flight. Built-in XGPS and XATT still need a live simulator check.
 - Experimental [AHRS toolbox](../../src/layers/ahrs/README.md) with attitude, GPS
   groundspeed/altitude/VSI, HSI guidance for straight route legs, calibration and local recordings
   with GPX track and JSON Lines debug downloads.
@@ -69,7 +76,7 @@ adding more data sources. Current capabilities and planned work are listed separ
   and explicit browsing dates stay independent of those saved selections.
 - Protected browsing-cache expiry, temporary chart/PDF removal and safe shell cleanup.
 - [Light/dark appearance](../features/shared-ui.md#appearance-and-colors) in General
-  settings, with derived light colors and compatibility-preserving dark tokens.
+  settings, with shared surface and control colors and a dark default.
 - Coordinated PWA update prompts, complete-shell installation and installed-app Back
   navigation that unwinds active workspace controls.
 - [Full local reset](../features/offline-storage.md#full-local-reset) with explicit confirmation,
@@ -175,7 +182,7 @@ The TypeScript AWC/NOMADS gateway is implemented with shared disk caching, bound
 refreshes, advisory normalization, numeric grid preparation and preserved source-check times.
 HRRR uses Google as the server’s upstream; the PWA reads native prepared fields
 and interpolates selected wind altitudes. The
-[server guide](../../tools/info-server/README.md#deployment) describes backend and
+[server guide](../../tools/info-server/deployment.md) describes backend and
 HTTPS reverse-proxy deployment requirements, including release checks.
 Independent operational comparison and reference-device
 qualification remain outstanding; implementation is not flight validation.
@@ -229,7 +236,7 @@ delivery checks for each release.
 - Implemented: [Progs](../../src/layers/weather-awc/progs/README.md) adds
   AWC/WPC analysis and forecast isobars, source labels, fronts, distinct boundaries and H/L centers,
   prepared/cached independently by the info server. Captured source fixtures,
-  native-time selection, optional offline snapshots and independent slim controls
+  native-time selection, optional offline snapshots and independent compact controls
   accompany the feature. Delivery requires matching server and app contracts.
   Global GFS sea-level pressure now supplies 4 hPa contours at native three-hour
   stops through 72 hours; WPC fronts/centers retain their regional coverage and
@@ -240,7 +247,7 @@ delivery checks for each release.
   Broader operational-chart comparison and physical-device qualification remain.
 - Implemented: [Radar](../../src/layers/weather-awc/radar/README.md) adds
   server-prepared current MRMS/NEXRAD composite and terminal TDWR contours, with
-  source times, expiration, optional offline files and shared slim product tabs.
+  source times, expiration, optional offline files and shared compact product tabs.
   Delivery requires matching server and app contracts. Two-hour timeline rewind is implemented;
   an optional NOAA STI storm-motion overlay adds server-cached projected cell
   tracks aligned with the displayed radar. Captured-source motion regressions are

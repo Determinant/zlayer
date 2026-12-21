@@ -175,7 +175,7 @@ test('route airports arrive through the info server and recommendations retain h
   await control(request, { ...reports(), throughInfoServer: true });
   await request.post('/__test/fail-browsing-airports');
   await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navigation'] })));
-  const response = page.waitForResponse(response => new URL(response.url()).pathname === '/api/weather/airport-stations.json');
+  const response = page.waitForResponse(response => new URL(response.url()).pathname === '/info-server/api/weather/airport-stations.json');
   await page.goto('/');
   const served = await response;
   expect(served.status()).toBe(200);

@@ -1,4 +1,4 @@
-import { navLogRows } from '../src/layers/routes/navlog-rows';
+import { navLogRows } from './helpers/navlog';
 import { routeEntryComposition } from '../src/layers/routes/composition';
 import assert from 'node:assert/strict';
 import test from 'node:test';

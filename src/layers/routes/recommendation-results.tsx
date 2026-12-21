@@ -6,7 +6,8 @@ import type { AirwayDataResponse, CatalogResponse, NavigationData, TerminalProce
 import { airportRouteIdent, type RouteAirportPair } from '@zlayer/domain';
 import type { RouteDraft } from './draft';
 import { createRecommendationModel, recommendationGeometryKey, type RouteSuggestion } from './suggestions';
-import type { RoutePreviewInset, RoutePreview, RouteMapPreview } from './map-preview';
+import { selectedPreview, type RoutePreviewInset, type RoutePreview, type RouteMapPreview } from './map-preview';
+import { useRouteBearing } from './use-reference-bearing';
 import { useSuggestions } from './use-suggestions';
 import { useRouteStash } from './use-stash';
 import { routeConditions } from './conditions';
@@ -26,8 +27,10 @@ export function RecommendationResults({ catalog, pair, navigation, airways, term
   const [engine, setEngine] = usePluginState(pluginStorage, 'recommendation-engine', '', isString);
   const { history, preferred } = useSuggestions(catalog, pair, engine);
   const [stash, , retryStash] = useRouteStash();
-  const model = useMemo(() => createRecommendationModel(history.data, preferred.data, pair, navigation, airways, terminal, stash.routes),
-    [history.data, preferred.data, pair, navigation, airways, terminal, stash.routes]);
+  const entries = useMemo(() => stash.routes.flatMap(route => route.draft.entries), [stash.routes]);
+  const magnetic = useRouteBearing(catalog.revision, navigation, entries);
+  const model = useMemo(() => createRecommendationModel(history.data, preferred.data, pair, navigation, airways, terminal, stash.routes, magnetic),
+    [history.data, preferred.data, pair, navigation, airways, terminal, stash.routes, magnetic]);
   const scope = JSON.stringify([airportRouteIdent(pair.origin), airportRouteIdent(pair.destination), catalog.revision,
     catalog.routeHistory?.url, catalog.preferredRoutes?.url, engine]);
   const [selection, setSelection] = usePluginState<{ scope: string; id: string } | null>(pluginStorage, 'recommendation-selection', null,
@@ -76,6 +79,8 @@ export function RecommendationSection({ id, title, rows, model, preview, source,
   onRetry, onPreview, onUseRoute }: SectionProps) {
   const [limit, setLimit] = usePluginState(pluginStorage, `recommendation-limit:${id}`, 5,
     (value): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 5);
+  // Rows can share a map number. Only the selected row supplies the displayed plan.
+  const selectedPlan = selectedPreview(preview)?.plan;
   return <section className="route-recommend-section" aria-labelledby={`route-${id}-title`} data-route-category={id}>
     <div className="route-section-heading"><h3 className="ui-section-title" id={`route-${id}-title`}>{title}<span>{rows.length || ''}</span></h3>
       {controls ?? <span className="ui-meta route-recommend-source is-inline">{source}</span>}</div>
@@ -91,7 +96,7 @@ export function RecommendationSection({ id, title, rows, model, preview, source,
           [tecs.length > 1 ? `${route.designator} · ${label}` : label, value])) : row.conditions;
         const key = recommendationGeometryKey(plan);
         const index = preview.routes.findIndex(route => route.key === key);
-        const selected = !!key && key === preview.selectedKey;
+        const selected = !!plan && plan === selectedPlan;
         const label = id === 'stash' ? `${row.detail}: ${row.route}` : row.route;
         const unavailable = !row.draft ? 'A published waypoint is unavailable or ambiguous.'
           : !key ? 'No map · unresolved' : plan?.issues.length ? 'Partial map' : plan?.procedures.length ? 'Procedure preview' : undefined;
@@ -99,7 +104,7 @@ export function RecommendationSection({ id, title, rows, model, preview, source,
           <button type="button" className="ui-button ui-button--quiet ui-button--compact route-suggestion-preview" disabled={!key} aria-pressed={selected}
             aria-label={`Preview route ${label}`} onClick={() => onPreview(row.id)}>
             <span className="route-suggestion-rank" title={index >= 0 ? `Map route ${index + 1}` : undefined}>{index >= 0 ? index + 1 : '·'}</span>
-            <span className="ui-item-copy route-suggestion-copy"><strong>{row.route}</strong>
+            <span className="ui-item-copy"><strong>{row.route}</strong>
               <span className="ui-meta route-suggestion-meta">{row.detail}
                 {tecs.length ? ' · current TEC' : ''}
                 {plan && key && !plan.issues.length && !plan.procedures.length ? ` · ${Math.round(plan.distanceNm)} NM` : ''}
@@ -108,7 +113,7 @@ export function RecommendationSection({ id, title, rows, model, preview, source,
           </button>
           <button type="button" className="ui-button ui-button--compact route-suggestion-use" aria-label={`Use route ${label}`} disabled={!row.draft}
             onClick={() => { if (row.draft) onUseRoute(row.draft); }}>Use</button>
-          {conditions.length > 0 && <PersistentDetails storage={pluginStorage} storageKey={`recommendation-conditions:${row.id}`} className="route-recommend-conditions">
+          {conditions.length > 0 && <PersistentDetails storage={pluginStorage} storageKey={`recommendation-conditions:${row.id}`} className="ui-disclosure ui-disclosure--compact route-recommend-conditions">
             <summary title="Route restrictions">{conditions.map(([, value]) => value).join(' · ')}</summary>
             <dl>{conditions.map(([label, value], index) => <div key={`${index}:${label}`}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
           </PersistentDetails>}

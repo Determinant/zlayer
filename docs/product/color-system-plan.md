@@ -6,12 +6,9 @@ Status: original palette proposal, 2026-09-17; partially superseded by the
 [implemented light/dark system](../features/shared-ui.md#appearance-and-colors).
 Scope: the current dark interface, application-owned map overlays, and branding.
 
-The implemented system preserves existing dark shades and derives light colors
-from role-tagged seeds. Shared CSS tokens, generation/freshness checks and General
-appearance settings are implemented. The proposed shade consolidation, navigation
-identity alignment and map/weather migration below are still proposed and would
-change the dark appearance. The original contrast calculations explain the palette
-choices; rendered and device checks remain outstanding.
+The current UI uses shared neutral surfaces, steel blue selections and teal
+actions. The values below document the original proposal. Navigation identity
+alignment, map and weather migration and the full device audit remain open.
 
 ## Contents
 

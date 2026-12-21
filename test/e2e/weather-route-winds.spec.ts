@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Page } from './route-test';
 import { WEATHER_NOW } from '../fixtures/awc-advisories';
 import { FORECAST_REQUESTS, RAW_WEATHER_REQUESTS } from './weather-requests';
 

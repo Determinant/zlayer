@@ -9,9 +9,10 @@ type PointerSession = {
   startY: number;
   clientX: number;
   clientY: number;
-  sourceCenter: number;
-  startScrollLeft: number;
-  maxScrollLeft: number;
+  sourceBounds: DOMRect;
+  axis: 'scrollLeft' | 'scrollTop';
+  startScroll: number;
+  maxScroll: number;
   mode: 'pending' | 'scrolling' | 'dragging';
   moved: boolean;
   longPressTimer?: number;
@@ -23,6 +24,7 @@ export type DragVisual = {
   sourceId: string;
   targetId: string;
   offsetX: number;
+  offsetY: number;
   before: boolean;
 };
 
@@ -31,6 +33,7 @@ type TokenMenu = {
   entryId: string;
   ident: string;
   left: number;
+  top?: number;
 };
 
 const DRAG_THRESHOLD_PX = 6;
@@ -40,6 +43,7 @@ const AUTO_SCROLL_EDGE_PX = 34;
 const AUTO_SCROLL_SPEED_PX = 600;
 
 export function useEditorGestures(revision: number, onMoveEntry: (from: string, to: string) => void) {
+  const [expanded, setExpanded] = useState(false);
   const [drag, setDrag] = useState<DragVisual>();
   const [scrolling, setScrolling] = useState(false);
   const [menu, setMenu] = useState<TokenMenu>();
@@ -145,6 +149,7 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
       entryId,
       ident,
       left: Math.min(maximumLeft, Math.max(0, naturalLeft)),
+      ...(expanded && formBounds ? { top: tokenBounds.bottom - formBounds.top + 3 } : {}),
     });
   };
 
@@ -168,10 +173,12 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
     const editor = editorRef.current;
     const target = nearestEntry(editor, session);
     const targetId = target?.entryId ?? session.sourceId;
+    const delta = (editor?.[session.axis] ?? 0) - session.startScroll;
     setDrag({
       sourceId: session.sourceId,
       targetId,
-      offsetX: session.clientX - session.startX + (editor?.scrollLeft ?? 0) - session.startScrollLeft,
+      offsetX: session.clientX - session.startX + (session.axis === 'scrollLeft' ? delta : 0),
+      offsetY: session.axis === 'scrollTop' ? session.clientY - session.startY + delta : 0,
       before: target?.before ?? false,
     });
   };
@@ -189,9 +196,9 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
       const elapsed = lastFrame === undefined ? 0 : Math.min(32, time - lastFrame);
       lastFrame = time;
       const editor = editorRef.current;
-      const previousScroll = editor?.scrollLeft;
+      const previousScroll = editor?.[session.axis];
       if (session.moved) autoScrollEditor(editor, session, elapsed);
-      if (editor?.scrollLeft !== previousScroll) updateDrag(session);
+      if (editor?.[session.axis] !== previousScroll) updateDrag(session);
       session.animationFrame = window.requestAnimationFrame(tick);
     };
     session.animationFrame = window.requestAnimationFrame(tick);
@@ -214,6 +221,8 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
       event.preventDefault();
       element.setPointerCapture(event.pointerId);
     }
+    const editor = editorRef.current!;
+    const axis = expanded ? 'scrollTop' : 'scrollLeft';
     const session: PointerSession = {
       revision,
       pointerId: event.pointerId,
@@ -223,9 +232,8 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
       startY: event.clientY,
       clientX: event.clientX,
       clientY: event.clientY,
-      sourceCenter: bounds.left + bounds.width / 2,
-      startScrollLeft: editorRef.current?.scrollLeft ?? 0,
-      maxScrollLeft: Math.max(0, (editorRef.current?.scrollWidth ?? 0) - (editorRef.current?.clientWidth ?? 0)),
+      sourceBounds: bounds, axis, startScroll: editor[axis],
+      maxScroll: Math.max(0, expanded ? editor.scrollHeight - editor.clientHeight : editor.scrollWidth - editor.clientWidth),
       mode: 'pending',
       moved: false,
       element,
@@ -233,7 +241,7 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
     if (entryId !== undefined) {
       session.longPressTimer = window.setTimeout(() => {
         if (pointerSessionRef.current !== session || session.mode !== 'pending') return;
-        if (editorRef.current?.scrollLeft !== session.startScrollLeft) {
+        if (editorRef.current?.[axis] !== session.startScroll) {
           session.mode = 'scrolling';
           suppressClickRef.current = true;
           return;
@@ -265,8 +273,8 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
       event.preventDefault();
       setScrolling(true);
       const editor = editorRef.current;
-      if (editor) editor.scrollLeft = Math.max(0, Math.min(session.maxScrollLeft,
-        session.startScrollLeft + session.startX - session.clientX));
+      const shift = session.axis === 'scrollTop' ? session.startY - session.clientY : session.startX - session.clientX;
+      if (editor) editor[session.axis] = Math.max(0, Math.min(session.maxScroll, session.startScroll + shift));
       return;
     }
     event.preventDefault();
@@ -293,7 +301,7 @@ export function useEditorGestures(revision: number, onMoveEntry: (from: string, 
     setScrolling(false);
   };
 
-  return { drag, scrolling, menu: menu?.revision === revision ? menu : undefined, setMenu, formRef, editorRef, inputRef, menuButtonRef,
+  return { expanded, setExpanded, drag, scrolling, menu: menu?.revision === revision ? menu : undefined, setMenu, formRef, editorRef, inputRef, menuButtonRef,
     openMenu, clickToken, captureClick, beginPointer, movePointer, finishPointer };
 }
 
@@ -310,36 +318,38 @@ function clearLongPressTimer(session: PointerSession): void {
 }
 
 function nearestEntry(editor: HTMLElement | null, session: PointerSession): { entryId: string; before: boolean } | undefined {
-  const elements = editor?.querySelectorAll<HTMLElement>('[data-route-entry]');
-  if (!elements || elements.length === 0) return undefined;
-  const ordered = [...elements];
+  if (!editor) return undefined;
+  const ordered = [...editor.querySelectorAll<HTMLElement>('[data-route-entry]')];
+  if (!ordered.length) return undefined;
   const sourceIndex = ordered.findIndex(element => element.dataset.routeEntry === session.sourceId);
-  return ordered.reduce<{ entryId: string; distance: number; before: boolean }>((nearest, element, index) => {
-    // Compare against the source's original slot, not its translated preview.
-    // Use the pointed-to entry's bounds so a wide approach bundle doesn't
-    // offset the drop destination away from the waypoint under the pointer.
-    const left = index === sourceIndex
-      ? session.sourceCenter - element.offsetWidth / 2 - (editor!.scrollLeft - session.startScrollLeft)
-      : element.getBoundingClientRect().left;
+  const vertical = session.axis === 'scrollTop';
+  const delta = editor[session.axis] - session.startScroll;
+  return ordered.reduce<{ entryId: string; row: number; distance: number; before: boolean }>((nearest, element, index) => {
+    // Compare with the source's original slot, not its translated preview.
+    const source = index === sourceIndex;
+    const rect = source ? session.sourceBounds : element.getBoundingClientRect();
+    const left = rect.left - (source && !vertical ? delta : 0);
+    const top = rect.top - (source && vertical ? delta : 0);
+    const row = vertical ? Math.max(top - session.clientY, session.clientY - top - element.offsetHeight, 0) : 0;
     const distance = Math.max(left - session.clientX, session.clientX - left - element.offsetWidth, 0);
-    return distance < nearest.distance
-      ? { entryId: element.dataset.routeEntry!, distance, before: index < sourceIndex }
+    return row < nearest.row || row === nearest.row && distance < nearest.distance
+      ? { entryId: element.dataset.routeEntry!, row, distance, before: index < sourceIndex }
       : nearest;
-  }, { entryId: '', distance: Number.POSITIVE_INFINITY, before: false });
+  }, { entryId: '', row: Infinity, distance: Infinity, before: false });
 }
 
 function autoScrollEditor(editor: HTMLElement | null, session: PointerSession, elapsed: number): void {
   if (!editor) return;
-  const { clientX, clientY } = session;
-  const bounds = editor.getBoundingClientRect();
-  if (clientY < bounds.top || clientY > bounds.bottom) return;
-  let direction = 0;
-  if (clientX < bounds.left + AUTO_SCROLL_EDGE_PX) {
-    direction = -Math.min(1, (bounds.left + AUTO_SCROLL_EDGE_PX - clientX) / AUTO_SCROLL_EDGE_PX);
-  } else if (clientX > bounds.right - AUTO_SCROLL_EDGE_PX) {
-    direction = Math.min(1, (clientX - bounds.right + AUTO_SCROLL_EDGE_PX) / AUTO_SCROLL_EDGE_PX);
-  }
-  // A translated chip can enlarge scrollWidth; stop at the original content end.
-  editor.scrollLeft = Math.max(0, Math.min(session.maxScrollLeft,
-    editor.scrollLeft + direction * AUTO_SCROLL_SPEED_PX * elapsed / 1000));
+  const { clientX, clientY, axis } = session;
+  const { left, right, top, bottom } = editor.getBoundingClientRect();
+  const vertical = axis === 'scrollTop';
+  if (vertical ? clientX < left || clientX > right : clientY < top || clientY > bottom) return;
+  const start = vertical ? clientY - top : clientX - left;
+  const end = vertical ? bottom - clientY : right - clientX;
+  const edge = Math.min(AUTO_SCROLL_EDGE_PX, (start + end) / 2);
+  if (edge <= 0 || Math.min(start, end) >= edge) return;
+  const speed = Math.min(1, 1 - Math.min(start, end) / edge) * AUTO_SCROLL_SPEED_PX;
+  // A translated chip can enlarge the scroll area. Stop at the original content end.
+  editor[axis] = Math.max(0, Math.min(session.maxScroll,
+    editor[axis] + (start < end ? -1 : 1) * speed * elapsed / 1000));
 }

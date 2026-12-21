@@ -2,78 +2,79 @@
 
 [Routes](README.md) / [Altitude planning](profile.md)
 
-Routes consumes AWC's typed `routeWindContext` store and `sampleRouteWinds` batch
-query through the existing core plugin bridge. AWC owns forecast acquisition,
-source identity, interpolation and caches; Routes owns aircraft performance,
-altitude constraints, wind triangles and the resulting flight plan. There is no
-workspace event bus or second weather implementation. Provider revocation aborts
-queries; obsolete plans/results cannot publish after edits or unload. Saved
-altitudes and aircraft inputs remain unchanged. AWC is optional: unloading it
-in Settings stops wind demand and shows **No wind data · still-air estimate**.
-Routes never loads the provider automatically. A loaded AWC provider can answer
-route queries with its toolbox closed or overlays off.
+AWC supplies forecast times, samples and source information through
+`routeWindContext` and `sampleRouteWinds` on the plugin bridge. It owns
+[acquisition, interpolation and caching](../weather-awc/grids/winds.md#route-sampling).
+Routes combines those winds with the aircraft and altitude constraints. Closing
+the Weather toolbox or hiding overlays leaves planning available. Unloading AWC
+cancels requests and shows **No wind data · still-air estimate**. Routes never
+loads AWC automatically or changes saved aircraft and altitudes to match a forecast.
 
-AWC's selected future time sets departure time. The NavLog profile header's **ETD**
-control accepts any future UTC date/time to the minute, including between published
-forecast hours. Invalid or past entry cannot change the plan. Its separate **Now**
-button restores the current instant; elapsed typed departures also return to Now.
-Both controls update the same selection. A past observation or an elapsed pinned
-frame remains visible on the weather map while ETD follows Now. Browsing history
-does not restart a flight calculation for each past timestamp.
-ETD has no separate route persistence. In **Now**, each new calculation request uses
-the current instant, including after route or cruise edits and source revisions.
-The five-minute refresh does not round departure back to the interval boundary.
-Explicit Now also refreshes an already-live departure. Queries advance forecast time with the
-calculated ETA along the route. Visible planning refreshes every five minutes and
-on resume, even with weather overlays off. Routes and overlays share AWC's lazy
-catalog checks, five-minute freshness window and explicit Retry. Concurrent
-consumers share one check; failed checks share a thirty-second retry backoff.
-**Retry winds** expires that shared catalog backoff through the provider's
-`retryRouteWinds` command; it retains reusable immutable forecast inputs.
-**Wind source & timing** exposes departure and model run in the shared UTC format
-through a keyboard/touch disclosure; the header also retains its provenance tooltip.
-The status summary stays concise, with full errors in **Wind failure details**
-and **Retry winds** beside the header. A failed check,
-restored-only data, old source check or old model run is marked outdated using
-AWC's existing freshness thresholds. Unchanged time/revision publications and
-unchanged cruise submissions from NavLog or linked Terrain do not restart
-calculations. Forecast revisions and clock ticks let the active calculation finish,
-coalescing to one pending refresh with the latest inputs. Every calculation has a
-three-minute deadline; background updates cannot restart or extend it. A timeout
-discards the pending refresh and remains settled until an edit, reconnect,
-provider/time selection change or explicit Retry. Timeout/error exposes
-**Retry winds**. Cancellation also rejects late query completions.
-This is a departure assumption, not a saved
-flight schedule or a climb/descent performance forecast.
+## Departure and refresh
 
-Background wind refreshes keep the completed flight visible with **refreshing
-winds** appended to its status. Its departure/model timestamps stay attached to
-that displayed result until the replacement is complete, so the initial climb
-does not jump to still air during every refresh. A failed refresh retains that
-matching result and its timestamps with **refresh failed** in the status and the
-full error in the disclosure. Route or performance edits, selected forecast-time changes and provider
-changes invalidate the old flight immediately. Returning to an earlier departure
-selection starts a new calculation even if its timestamp matches an old request.
-Loading or failure without a matching completed result shows the labeled
-still-air estimate. Retained results never extend the request deadline.
-Weather supplies the earliest expiry of the local check, source check and
-model run. The planning clock rechecks this boundary while retaining a
-previous calculation, including after a timeout.
+[ETD](profile.md#departure-time) follows Weather's future selection, including
+minutes between forecast hours. An elapsed selection or past observation leaves
+the weather map on that frame and planning on **Now**. Browsing history does
+not restart each calculation. ETD is a shared planning assumption. Routes
+does not save a separate schedule.
 
-`useRouteFlight` computes the still-air baseline once per resolved plan and passes
-it into the wind solver. Each foreground input owns a `flight-scheduler.ts`
-instance that cancels outstanding work on disposal, enforces the deadline and
-keeps only the latest pending refresh. The hook creates a new request for each
-forecast revision or clock tick and keeps the departure attached to that request. The input
-key includes resolved profile geometry, ground elevations, waypoint occurrences
-and altitude/performance intent. Equivalent reference reloads reuse the numerical
-solution, rebinding its waypoints to the current plan for row lookups and edits.
-Resolver revisions and display metadata alone do not restart wind calculations.
-Completed requests can publish while a newer background refresh is pending, retaining their
-own provenance. Disposed owners cannot publish. Ordinary UI renders reuse the
-request and baseline. Each wind solve prepares the fixed geometry, crossing
-bounds and level targets once. Each pass computes fresh paths, reachable limits
-and diagnostics. The summary and open NavLog share the resulting rows.
+With **Now**, the main plan takes the actual time at each edit, cruise change,
+forecast revision or refresh. Choosing **Now** again also refreshes it. ETAs
+advance along the route from that instant. Visible planning checks every five
+minutes and on resume. The interval never rounds the departure time.
+
+| Situation | What NavLog shows |
+| --- | --- |
+| First request, no matching result | A labeled still-air estimate while loading or after failure. |
+| Background refresh | The completed flight, including the initial climb, with **refreshing winds** and the original departure and model run. |
+| Refresh failure | The matching flight and timestamps with **refresh failed**. Open **Wind failure details** for the error. |
+| Change of route, performance, departure selection or provider | The old result is discarded immediately. Returning to an earlier selection starts a new calculation. |
+
+**Wind source & timing** shows departure and model run in UTC by touch or
+keyboard. The header tooltip also identifies the displayed result. NavLog and
+the [ruler](../ruler/README.md#optional-cruise-estimate) mark retained forecasts
+outdated when offline, after clock rollback or past the earliest of AWC's local
+check, source check and model-run deadlines. A failed catalog check or data
+restored without verification also counts as outdated. A timed-out solve cannot
+extend those deadlines.
+
+## Calculation lifetime
+
+`useRouteFlight` computes one still-air baseline per resolved plan. Its input
+key covers geometry, ground elevations, waypoint occurrences, constraints and
+aircraft performance. Equivalent reference reloads rebind the solution to the
+current waypoints for row lookup and editing. Display metadata, resolver
+revisions, unchanged Weather updates and unchanged cruise submissions from
+NavLog or Terrain do not restart the calculation.
+
+- `flight-scheduler.ts` lets an active solve finish and keeps only the newest
+  pending refresh. Each result carries its own departure time, even when a
+  newer request is waiting. Changing inputs or unloading cancels outstanding
+  work and prevents late publication.
+- Each solve has three minutes. Background refreshes never reset the deadline.
+  A timeout discards the pending refresh and waits for an edit, reconnect,
+  provider or time selection change, or **Retry winds**. Retry also clears
+  AWC's [shared catalog backoff](../weather-awc/grids/winds.md#route-sampling)
+  while keeping reusable immutable inputs.
+- A solve prepares fixed geometry, crossing bounds and level targets once.
+  Each pass recomputes paths, reachable limits and diagnostics. A model run
+  change between passes fails the solve. The bar and open NavLog share trip
+  totals. Only the drawer formats rows and computes magnetic headings.
+
+## Cruise comparisons
+
+[Compare cruise targets](profile.md#cruise-altitude-and-comparisons) reuses the
+current result. Each alternative runs a cancellable solve with the main plan's
+departure instant, Weather subscription, connectivity and retry cycle, even
+when opened later. Comparison waits for the primary solve and pauses if it
+fails. Failed alternatives and those from a different model run cannot be
+applied. **Retry** restarts the main solve and both previews together.
+
+Wind coverage measures the fraction of trip time through the destination,
+excluding a trailing missed approach. Unknown or zero duration has no percentage.
+Partial coverage at either extreme shows **<1%** or **>99%**. A different
+displayed percentage warns that time and fuel estimates assume different amounts
+of still air. The pilot can still choose that target.
 
 ## One wind-adjusted flight solution
 
@@ -90,12 +91,12 @@ planning uses the forward-facing, higher-GS solution.
 `route-flight.ts` divides the existing path into fixed cells no longer than 1 NM,
 including geometry and leg boundaries. Midpoint samples follow the current
 altitude and ETA. At each cell, climb and descent capability is
-`60 × selected rate / wind-adjusted GS`, using IAS-to-TAS conversion at the
-station's current altitude. The solver expresses this capability in the integral
-height coordinate from [the altitude model](profile.md#altitude-calculation),
-multiplying the physical gradient by local TAS/IAS. The existing
-constraint solver integrates these capabilities in both directions and intersects
-their piecewise-linear envelopes. It retains crossing windows, level changes
+`60 × selected rate / wind-adjusted GS`. KIAS inputs convert to TAS at the
+station's current altitude. For those phases the solver multiplies the physical
+gradient by local TAS/IAS in the [integral height coordinate](profile.md#altitude-calculation).
+KTAS inputs use the entered TAS and the physical gradient in feet per NM.
+The constraint solver integrates each direction in its own coordinate and
+intersects the envelopes in feet. It retains crossing windows, level changes
 and their timing, legacy whole-leg limits,
 localized conflicts and the reachable arrival-above-field behavior.
 
@@ -112,13 +113,22 @@ This lets a headwind make a previously unreachable crossing feasible.
 Conflicting pilot inputs and unknown departure elevations get no such estimate.
 Every displayed path and time still passes through the performance and constraint solver.
 
-Time and fuel integrate the resulting path, split at every phase boundary and
-wind cell. This preserves the entered ft/min rather than changing time on a
-fixed still-air climb path. Altitude and ETA iterate to within 3 ft and 0.6 seconds
-at the sampling stations, with at most twelve iterations and 8,192 stations.
+Time and fuel integrate the resulting path at the entered ft/min, splitting
+at phase boundaries, cell edges and the first and last forecast times.
+When a forecast edge falls inside a cell, the solver uses still air outside
+the interval and samples at the covered portion's midpoint in time and altitude.
+It keeps the cell's geographic midpoint fixed for column reuse. The next pass
+places the change in climb and descent gradients using elapsed time and local
+groundspeed. Moving the cutoff across a cell midpoint can otherwise switch
+the whole cell between forecast wind and still air on successive passes.
+Interior missing samples still contribute no wind.
+
+Altitude and ETA iterate to within 3 ft and 0.6 seconds at the sampling
+stations. A forecast edge inside a cell must also settle within 0.0001 NM.
+The limits are twelve iterations and 8,192 stations.
 Nonconvergence or excess scope is explicit and follows the refresh-failure behavior
 above. These tolerances bound the iteration, not forecast error. Spatial
-sampling, fixed aircraft IAS/rates, ISA conditions, and
+sampling, fixed phase speeds and rates, ISA conditions, and
 the model grid remain planning approximations. Temperature, weight-dependent
 performance tables and procedure VNAV are not inferred.
 If wind makes a hard crossing infeasible, keep that diagnosis and withhold the
@@ -180,6 +190,14 @@ NavLog is collapsed.
 
 ## Verification
 
+Run `node --import=tsx --import=./test/helpers/assets.ts tools/benchmark-route-winds.ts`
+to time the two alternative solves after the current target has warmed the
+column cache. The benchmark reports the median of 19 runs after six warmups,
+load counts and trip totals for two synthetic grid spacings. It also compares
+3,840 repeated column queries at an exact height with an outage across
+19 forecast hours and 15 pressure levels. Timings exclude
+network, storage, rendering and magnetic table formatting.
+
 `packages/domain/test/route-wind.test.ts` retains six numeric heading/WCA/GS
 examples from `archive/2024-spring/da40-computer/src/e6b.ts`, plus tangent,
 zero-progress and strong-tailwind cases. The 2026-12-13 comparison executed that
@@ -195,7 +213,10 @@ to that comparison, not forecast accuracy or operational qualification.
 track in increasing crosswind with and without a midpoint. It also covers calm
 equivalence, climb reach, 500 ft/min continuity, phase fuel, estimated connections,
 altitude shear, wind-resolved constraints against independent distance integration
-and unknown departure heights or ETAs.
+and unknown departure heights or ETAs. Constant-speed tests compare coverage,
+time and fuel against closed-form results for forecast edges during climb,
+cruise and descent. The route wind client test covers three nearby departure
+times that previously produced discontinuous headwind estimates.
 See [AWC verification](../weather-awc/grids/winds.md#verification) for sampling,
 acquisition and offline recovery. Focused browser cases cover bridge
 revocation/reconnect, coalesced background refreshes, hung-query timeout/retry,

@@ -83,6 +83,8 @@ export function composeTerminals(plan: RoutePlan, data?: TerminalProceduresData,
         const from = children[segment.from]!, to = children[segment.to]!;
         procedureLegs.push({ from, to, owners: [owner], geometry: segment.coordinates,
           ...(kind === 'approach' ? { approachPhase: segment.phase } : {}),
+          ...(preview.extension && segment.from === 0 && segment.phase === 'approach'
+            ? { finalExtensionStart: preview.extension[0]! } : {}),
           midpoint: geographicMidpoint(from.feature.geometry.coordinates, to.feature.geometry.coordinates),
           distanceNm: segment.coordinates.slice(1).reduce((sum, p, i) => sum + distanceNm(segment.coordinates[i]!, p), 0) });
       }

@@ -87,6 +87,7 @@ for (const layout of layouts) {
     const page = await context.newPage();
     try {
       await open(page, layout.theme, layout.spacing);
+      await page.locator('.profile-disclosure[open] > summary').click();
       const issues = page.getByRole('region', { name: 'Altitude planning issues' });
       await expect(issues).toContainText('1 altitude setting no longer matches this route.');
       await fits(issues);
@@ -114,7 +115,7 @@ for (const layout of layouts) {
       await expect(header).not.toContainText('refresh failed');
       await expect(details).not.toContainText(failure);
 
-      await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+      await page.locator('.profile-disclosure:not([open]) > summary').click();
       const terrain = page.getByRole('group', { name: 'Terrain status' });
       await expect(terrain).toContainText('Sampled terrain maxima');
       await profileLegendFits(page);
@@ -214,7 +215,6 @@ for (const layout of layouts) {
       await expect(aircraft).toBeHidden();
       await expect(aircraftButton).toBeFocused();
       if (phone) {
-        await page.getByRole('button', { name: 'Expand altitude profile' }).tap();
         await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
         const graph = page.locator('.route-profile-chart > svg');
         await graph.tap({ position: { x: 100, y: 55 } });
@@ -225,3 +225,38 @@ for (const layout of layouts) {
     } finally { await context.close(); }
   });
 }
+
+test('an equivalent reference refresh preserves in-progress crossing edits', async ({ page }) => {
+  await open(page, 'dark', false, true);
+  await page.getByRole('button', { name: 'Edit altitude at 370000N1210000W', exact: true }).click();
+  const limit = page.getByLabel('Crossing maximum ft MSL');
+  await limit.fill('10500');
+  await page.evaluate(() => window.dispatchEvent(new Event('route-fixture-refresh')));
+  await expect(page.getByRole('button', { name: 'Clear unmatched', includeHidden: true })).toBeEnabled();
+  await expect(limit).toHaveValue('10500');
+  await page.getByRole('button', { name: 'Apply', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit altitude at 370000N1210000W', exact: true }).click();
+  await expect(limit).toHaveValue('10500');
+});
+
+test('a different saved aircraft with the same ID stays distinct from the route snapshot', async ({ page }) => {
+  await open(page, 'dark', false);
+  const key = 'zlayer-plugin:routes:aircraft';
+  await page.evaluate(key => {
+    const { profile } = JSON.parse(localStorage.getItem('zlayer-plugin:routes:draft')!);
+    localStorage.setItem(key, JSON.stringify({ version: 1, aircraft: [{ ...profile.aircraft, name: 'New', cruiseTasKt: 160 }] }));
+  }, key);
+  await page.getByRole('button', { name: 'Aircraft Performance', exact: true }).click();
+  const choices = page.getByLabel('Saved aircraft', { exact: true }), speed = page.getByLabel('Cruise speed KTAS');
+  await expect(choices).toHaveValue('snapshot');
+  await expect(speed).toHaveValue('120');
+  await choices.selectOption({ label: 'New' });
+  await expect(speed).toHaveValue('160');
+  await choices.selectOption({ label: 'Route aircraft snapshot' });
+  await expect(speed).toHaveValue('120');
+  await page.getByRole('button', { name: 'Save copy & use' }).click();
+  await expect(choices).toHaveCount(0);
+  const library = await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).aircraft, key);
+  expect(library).toMatchObject([{ id: 'test', cruiseTasKt: 160 }, { cruiseTasKt: 120 }]);
+  expect(library[1].id).not.toBe('test');
+});

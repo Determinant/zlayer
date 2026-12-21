@@ -33,7 +33,10 @@ export function AhrsPanel({ layer, route, revision }: { layer: AhrsLayer; route:
     focusPanelTab(target);
   };
   return <>
-    <ToolPanel className="map-edge-ahrs" beforeStow={(next, proceed) => { setStow({ next, proceed }); return false; }}
+    <ToolPanel className="map-edge-ahrs" beforeStow={(next, proceed) => {
+      if (layer.simulated.getSnapshot()) return true;
+      setStow({ next, proceed }); return false;
+    }}
       icon={<><circle cx="12" cy="12" r="9" /><path d="M3 12h5l2 2h4l2-2h5M12 3v3m-4 2h8" /></>}>
       {visible => <AhrsBody layer={layer} route={route} revision={revision} visible={visible} />}
     </ToolPanel>

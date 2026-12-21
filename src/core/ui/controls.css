@@ -1,45 +1,54 @@
 /* Opt-in styles for native controls. Keep state selectors at class specificity
  * so feature layout rules work in both eager and lazy stylesheets. */
+/* Set the complete type and spacing for each size. Controls may appear in
+ * headings, tables or metadata with a different weight or text treatment. */
+.ui-button, .ui-input, .ui-switch, .ui-disclosure > summary {
+  --control-height: var(--ui-control-height);
+  min-height: var(--control-height);
+  font: 400 var(--ui-text-action)/1.4 var(--font-ui);
+  letter-spacing: normal;
+  text-transform: none;
+}
+.ui-button, .ui-switch { min-width: var(--ui-control-height); }
+.ui-button { padding: 8px 12px; }
+.ui-input { padding: 9px 10px; font-size: var(--ui-text-large); }
+.ui-switch { padding: 8px 4px; }
+.ui-disclosure > summary { padding-block: 6px; font-size: var(--ui-text-large); font-weight: 700; }
+
+.ui-button--compact, .ui-input--compact, .ui-switch--compact, .ui-disclosure--compact > summary {
+  --control-height: var(--ui-control-height-compact);
+  font-size: var(--ui-text-compact);
+  line-height: var(--ui-line-height);
+}
+.ui-button--compact { padding: 5px 8px; }
+.ui-input--compact { padding: 3px 6px; font-size: var(--input-font-size); }
+.ui-switch--compact { padding: var(--ui-space-related); }
+.ui-disclosure--compact > summary { padding-block: var(--ui-space-related); font-weight: 400; }
+
 .ui-button {
-  min-width: var(--touch-target); max-width: 100%; min-height: max(44px, var(--touch-target));
-  padding: 8px 12px; border: 1px solid var(--border-control); border-radius: 6px;
-  color: var(--text-control); background: var(--surface-control); font: inherit; font-size: var(--ui-text-body); line-height: 1.4;
-  cursor: pointer;
+  max-width: 100%; border: 1px solid var(--border-control); border-radius: 6px;
+  color: var(--text-control); background: var(--surface-control); cursor: pointer;
+}
+.ui-button--icon {
+  display: inline-grid; place-items: center; flex-shrink: 0;
+  min-width: 0; width: var(--control-height); height: var(--control-height); padding: 0;
 }
 .ui-button--quiet { border-color: transparent; background: transparent; }
 .ui-button:where(:hover:not(:disabled)) { background: var(--surface-hover); }
-.ui-button--primary { color: var(--text-on-accent); background: var(--surface-action); border-color: var(--border-8ad7cb); font-weight: 700; }
-.ui-button--primary:where(:hover:not(:disabled)) { background: var(--fixed-a3e6db); }
+.ui-button--primary { color: var(--text-on-accent); background: var(--surface-action); border-color: transparent; font-weight: 700; }
+.ui-button--primary:where(:hover:not(:disabled)) { background: var(--surface-action-hover); }
 .ui-button--danger { color: var(--text-ffd0ca); background: var(--surface-46292d); border-color: var(--border-a45656); }
 .ui-button--danger:where(:hover:not(:disabled)) { background: var(--surface-60343b); }
 .ui-button:where([aria-pressed="true"], [aria-selected="true"]) {
-  color: var(--text-d9fff5); background: var(--surface-selected); border-color: var(--border-4c8e83);
-}
-.ui-button--compact { min-height: max(var(--ui-control-height-compact), var(--touch-target)); padding: 5px 8px; font-size: var(--ui-text-compact); }
-/* Explicit opt-in for dense toolboxes, including touch screens. */
-.ui-button--slim { min-width: 44px; min-height: var(--ui-control-height-compact); padding: 5px 8px; font-size: var(--ui-text-compact); }
-.ui-button--icon {
-  display: inline-grid; place-items: center; flex-shrink: 0;
-  width: 44px; height: 44px; padding: 0;
-}
-.ui-button--icon:where(.ui-button--compact) {
-  width: max(32px, var(--touch-target)); height: max(32px, var(--touch-target));
+  color: var(--text-primary); background: var(--surface-selected); border-color: var(--border-selected);
 }
 
 /* For text, number, search, select and textarea; ranges, checkboxes and radio
  * inputs retain their native or feature-specific presentation. */
 .ui-input {
   color-scheme: inherit;
-  min-width: 0; width: 100%; min-height: max(44px, var(--touch-target)); padding: 10px;
-  border: 1px solid var(--border-control); border-radius: 6px; color: var(--text-control); background: var(--surface-dialog);
-  font: inherit; font-size: max(16px, var(--input-font-size)); line-height: 1.4;
-}
-.ui-input--compact {
-  min-height: max(32px, var(--touch-target)); padding: 5px 8px; font-size: var(--input-font-size);
-}
-/* Dense tools can opt out of the touch height while keeping readable entry text. */
-.ui-input--slim {
-  min-height: var(--ui-control-height-compact); padding: 3px 6px; font-size: var(--input-font-size);
+  min-width: 0; width: 100%;
+  border: 1px solid var(--border-control); border-radius: 6px; color: var(--text-control); background: var(--surface-raised);
 }
 /* WebKit's native selected-value painting can extend beyond a narrow control
  * with enlarged text spacing. Keep that ink inside the field, not its scroller. */
@@ -50,34 +59,39 @@ textarea.ui-input { resize: vertical; }
 }
 .ui-button:where(:disabled), .ui-input:where(:disabled), .ui-switch:where(:disabled) { opacity: .45; cursor: default; }
 
-.ui-tabs, .ui-tab-row { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: var(--overlay-ffffff-a60); }
+.ui-tabs, .ui-tab-row { display: flex; gap: 4px; padding: 3px; border-radius: 7px; background: var(--surface-toolbar); }
 .ui-tabs--rows { display: grid; padding: 0; background: none; }
 :is(.ui-tabs, .ui-tab-row) > .ui-button { flex: 1; font-weight: 700; }
-:is(.ui-tabs, .ui-tab-row) > .ui-button--slim { padding-inline: 4px; }
+:is(.ui-tabs, .ui-tab-row) > .ui-button:where(:not(.ui-button--compact)) { font-size: var(--ui-text-body); }
+:is(.ui-tabs, .ui-tab-row) > .ui-button--compact { padding-inline: var(--ui-space-related); }
 .ui-tabs--scrollable { flex-wrap: nowrap; min-width: 0; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; border-inline: 2px solid transparent; }
 .ui-tabs--scrollable > .ui-button { flex: 0 0 auto; white-space: nowrap; }
 .ui-tabs--scrollable[data-overflow-start="true"] { border-left: 2px solid var(--text-muted); }
 .ui-tabs--scrollable[data-overflow-end="true"] { border-right: 2px solid var(--text-muted); }
 
+.ui-disclosure > summary { align-content: center; color: var(--text-action); cursor: pointer; }
+.ui-disclosure > summary:where(:hover) { text-decoration: underline; }
+.ui-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 3px; }
+.ui-disclosure[open] > summary { margin-bottom: var(--ui-panel-gap); }
+.ui-disclosure--compact[open] > summary { margin-bottom: var(--ui-space-related); }
+
 .ui-progress {
   display: block; width: 100%; height: 5px; flex-shrink: 0; overflow: hidden;
-  appearance: none; border: 0; border-radius: 3px; background: var(--surface-203448); accent-color: var(--accent-61d6c5);
+  appearance: none; border: 0; border-radius: 3px; background: var(--border-subtle); accent-color: var(--text-action);
 }
-.ui-progress::-webkit-progress-bar { background: var(--surface-203448); }
+.ui-progress::-webkit-progress-bar { background: var(--border-subtle); }
 .ui-progress::-webkit-progress-value { background: var(--text-action); border-radius: 3px; }
 .ui-progress::-moz-progress-bar { background: var(--text-action); border-radius: 3px; }
 
-/* Standalone switch button for compact headings; the indicator stays small
- * while the shared touch minimum enlarges the hit target. */
+/* Standalone switches align with adjacent buttons and fields. */
 .ui-switch {
   display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
-  min-width: max(36px, var(--touch-target)); min-height: max(24px, var(--touch-target));
-  padding: 4px; border: 0; border-radius: 6px; background: transparent;
-  color: inherit; font: inherit; vertical-align: middle; cursor: pointer;
+  gap: var(--ui-space-related); border: 0; border-radius: 6px; background: transparent;
+  color: inherit; vertical-align: middle; cursor: pointer;
 }
 .ui-switch:where(:hover:not(:disabled)) { background: var(--overlay-ffffff-a60); }
 
-/* Shared switch indicator; the native button owns its accessible state. */
+/* Inline row indicators share the compact switch dimensions. */
 .switch {
   --switch-width: 27px;
   --switch-height: 16px;
@@ -86,8 +100,13 @@ textarea.ui-input { resize: vertical; }
   width: var(--switch-width);
   height: var(--switch-height);
   border-radius: 999px;
-  background: var(--surface-213247);
+  background: var(--border-subtle);
   transition: background 150ms ease;
+}
+.ui-switch:where(:not(.ui-switch--compact)) > .switch {
+  --switch-width: 44px;
+  --switch-height: 26px;
+  --switch-thumb-size: 20px;
 }
 
 .switch i {
@@ -97,15 +116,15 @@ textarea.ui-input { resize: vertical; }
   width: var(--switch-thumb-size);
   height: var(--switch-thumb-size);
   border-radius: 50%;
-  background: var(--surface-71879a);
+  background: var(--text-muted);
   transition: transform 150ms ease, background 150ms ease;
 }
 
 [role='switch'][aria-checked='true'] .switch {
-  background: var(--overlay-61d6c5-a280);
+  background: var(--surface-action);
 }
 
 [role='switch'][aria-checked='true'] .switch i {
-  background: var(--text-action);
+  background: var(--text-on-accent);
   transform: translateX(calc(var(--switch-width) - var(--switch-thumb-size) - 6px));
 }

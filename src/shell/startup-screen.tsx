@@ -4,7 +4,7 @@ import { startupStepPending, type StartupStep } from '../workspace/startup';
 import './startup-screen.css';
 
 const STEP_LABELS: Record<StartupStep['state'], string> = {
-  waiting: 'Waiting', loading: 'Loading…', rendering: 'Rendering…', ready: 'Ready', cached: 'Cached data', limited: 'Limited data',
+  loading: 'Loading…', rendering: 'Rendering…', ready: 'Ready', limited: 'Limited data',
   unavailable: 'Unavailable',
 };
 const OPENING_STEPS: readonly StartupStep[] = [{ id: 'workspace', label: 'Workspace', state: 'loading' }];
@@ -12,13 +12,12 @@ const OPENING_STEPS: readonly StartupStep[] = [{ id: 'workspace', label: 'Worksp
 export function StartupScreen({ steps = OPENING_STEPS, message, slow = false, onContinue }: {
   steps?: readonly StartupStep[]; message?: string; slow?: boolean; onContinue?: (() => void) | undefined;
 }) {
-  const required = steps.filter(step => step.blocking !== false);
-  const finished = required.filter(step => !startupStepPending(step)).length;
+  const loading = steps.filter(startupStepPending);
+  const finished = steps.length - loading.length;
   const opening = steps.some(step => step.id === 'workspace' && startupStepPending(step));
-  const loading = required.filter(startupStepPending);
   const pluginsLoading = loading.filter(step => step.id !== 'map' && step.id !== 'workspace');
   const status = message ?? (opening ? 'Opening your workspace…' : pluginsLoading.length
-    ? pluginsLoading.length === 1 ? `Loading ${pluginsLoading[0]!.label}…` : `Loading ${pluginsLoading.length} plugins…`
+    ? pluginsLoading.length === 1 ? `Loading ${pluginsLoading[0]!.label}…` : 'Loading map layers…'
     : loading.length ? 'Preparing your map…' : 'Finishing up…');
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -44,15 +43,14 @@ export function StartupScreen({ steps = OPENING_STEPS, message, slow = false, on
     <h1 ref={title} id="startup-title" tabIndex={-1}>ZLayer</h1>
     <p id="startup-status" role="status">{status}</p>
     <div className="startup-progress">
-      <progress className="ui-progress" aria-label="Startup progress" max={required.length} value={opening ? undefined : finished}
-        aria-valuetext={opening ? 'Opening your workspace' : `${finished} of ${required.length} steps finished`} />
+      <progress className="ui-progress" aria-label="Startup progress" max={steps.length} value={opening ? undefined : finished}
+        aria-valuetext={opening ? 'Opening your workspace' : `${finished} of ${steps.length} steps finished`} />
       <ul className="panel-scroll" aria-label="Startup steps" tabIndex={0}>
         {steps.map(step => <li key={step.id} className={`startup-step is-${step.state}`}>
           <span className="startup-step-icon" aria-hidden="true">
             {step.state === 'ready' ? '✓' : step.state === 'limited' || step.state === 'unavailable' ? '!' : ''}
           </span>
-          <span>{step.label}</span><span className="startup-step-state">{step.detail ?? STEP_LABELS[step.state]}
-            {step.blocking === false && startupStepPending(step) && <small>In background</small>}</span>
+          <span>{step.label}</span><span className="startup-step-state">{STEP_LABELS[step.state]}</span>
         </li>)}
       </ul>
     </div>

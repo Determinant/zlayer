@@ -191,7 +191,7 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
     const toggle = page.getByRole('switch', { name: 'GPS aircraft' });
     await expect(toggle).toHaveAttribute('aria-checked', 'true');
     const toggleBox = (await toggle.boundingBox())!;
-    expect(toggleBox.height).toBeGreaterThanOrEqual(44);
+    expect(toggleBox.height).toBeCloseTo(32);
     expect(toggleBox.width).toBeGreaterThanOrEqual(44);
     await toggle.click({ trial: true });
     for (const label of ['Center aircraft', 'Retry GPS']) {
@@ -199,7 +199,7 @@ for (const [width, height] of [[320, 568], [568, 320]] as const) {
       const button = page.getByRole('button', { name: label, exact: true });
       await expect(button).toBeInViewport({ ratio: 1 });
       const box = (await button.boundingBox())!;
-      expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeCloseTo(32);
       expect(box.y + box.height).toBeLessThanOrEqual(map.y + map.height);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       await button.click({ trial: true });

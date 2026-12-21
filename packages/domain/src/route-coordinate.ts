@@ -1,13 +1,7 @@
 import type { GeoPointFeature, PointGeometry } from '@zlayer/contracts';
 import { radialPositionFromFeature, radialPositionFeature } from './radial-position.js';
-
-/** Import supported coordinate text into the existing compact seconds identity. */
-export function normalizeRouteCoordinate(token: string): string | undefined {
-  const match = /^(\d{4}|\d{6})([NS])\/?(\d{5}|\d{7})([EW])$/.exec(token);
-  if (!match || match[1]!.length + 1 !== match[3]!.length) return undefined;
-  const compact = `${match[1]!.padEnd(6, '0')}${match[2]}${match[3]!.padEnd(7, '0')}${match[4]}`;
-  return parseRouteCoordinate(compact) ? compact : undefined;
-}
+import { formatSeconds } from './coordinate-input.js';
+export { normalizeRouteCoordinate } from './coordinate-input.js';
 
 /** Compact degrees/minutes/seconds keeps coordinates intact through route delimiters. */
 export function routeCoordinateFeature(coordinates: PointGeometry['coordinates']): GeoPointFeature {
@@ -15,7 +9,8 @@ export function routeCoordinateFeature(coordinates: PointGeometry['coordinates']
   if (!Number.isFinite(longitude) || !Number.isFinite(latitude) || Math.abs(latitude) > 90) {
     throw new RangeError('Invalid route coordinate');
   }
-  const wrappedLongitude = ((longitude + 180) % 360 + 360) % 360 - 180;
+  const wrappedLongitude = longitude >= -180 && longitude < 180
+    ? longitude : ((longitude + 180) % 360 + 360) % 360 - 180;
   const ident = `${formatAngle(latitude, 2)}${latitude < 0 ? 'S' : 'N'}` +
     `${formatAngle(wrappedLongitude, 3)}${wrappedLongitude < 0 ? 'W' : 'E'}`;
   const feature = parseRouteCoordinate(ident);
@@ -52,9 +47,7 @@ export function restoreRouteCoordinate(feature: GeoPointFeature): GeoPointFeatur
 }
 
 function formatAngle(value: number, degreeDigits: number): string {
-  const seconds = Math.round(Math.abs(value) * 3600);
-  return String(Math.floor(seconds / 3600)).padStart(degreeDigits, '0') +
-    String(Math.floor(seconds / 60) % 60).padStart(2, '0') + String(seconds % 60).padStart(2, '0');
+  return formatSeconds(Math.abs(value) * 3600, degreeDigits);
 }
 
 function parseAngle(degrees: string, minutes: string, seconds: string, limit: number): number | undefined {

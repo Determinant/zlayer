@@ -71,6 +71,28 @@ test('aircraft library checks stale writes, preserves unrelated entries and reje
   assert.throws(() => changeAircraft(aircraft, undefined, saved));
   assert.equal(saved.getItem('zlayer-plugin:routes:aircraft'), '{bad data');
 });
+test('mixed speed references survive aircraft, draft and stash saves and reject ambiguous speeds', () => {
+  const saved = storage();
+  const mixed: AircraftPerformance = { name: 'Mixed', id: 'mixed', cruiseIasKt: 120,
+    climb: { cruise: { tasKt: 90, rateFpm: 600 }, vy: { iasKt: 80, rateFpm: 700 }, vx: { tasKt: 60, rateFpm: 500 } },
+    descent: { tasKt: 110, rateFpm: 500 } };
+  changeAircraft(aircraft, undefined, saved);
+  changeAircraft(mixed, undefined, saved);
+  assert.deepEqual(readAircraft(saved), [aircraft, mixed]);
+  const performance = { tasKt: 84, rateFpm: 550, fuelGph: 12 };
+  const leg = { from: 'KSFO', to: 'KSJC', climb: { mode: 'custom' as const, performance } };
+  const draft = { ...routeDraftFromText('KSFO KSJC'), profile: { ...DEFAULT_ROUTE_PROFILE, aircraft: mixed, legs: [leg] } };
+  changeRouteStash(() => [savedRoute('Mixed speeds', draft)], saved);
+  assert.deepEqual(readRouteStash(saved)[0]!.draft, draft);
+  for (const invalid of [{ ...mixed, cruiseTasKt: 120 }, { ...mixed, cruiseIasKt: '120' },
+    { ...mixed, cruiseIasKt: undefined }, { ...mixed, cruiseIasKt: 501 }, { ...mixed, descent: { ...mixed.descent, iasKt: 110 } },
+    { ...mixed, descent: { tasKt: 401, rateFpm: 1000 } }]) {
+    assert.equal(parseRouteDraft({ ...draft, profile: { ...draft.profile, aircraft: invalid } }), undefined);
+  }
+  assert.equal(parseRouteDraft({ ...draft, profile: { ...draft.profile, legs: [{ ...leg,
+    climb: { mode: 'custom', performance: { ...performance, iasKt: 84 } } }] } }), undefined);
+});
+
 test('optional fuel flows survive aircraft and route saves without materializing inherited values', () => {
   const saved = storage();
   changeAircraft(aircraft, undefined, saved);
@@ -91,7 +113,7 @@ test('optional fuel flows survive aircraft and route saves without materializing
   assert.deepEqual(readRouteStash(saved)[0]!.draft, draft);
   for (const fuel of [-1, MAX_FUEL_FLOW_GPH + 0.01, 1_000_000, NaN, Infinity, '9.5', null]) {
     for (const invalid of [{ ...fueled, cruiseFuelGph: fuel }, { ...fueled, descent: { ...fueled.descent, fuelGph: fuel } },
-      ...(['cruise', 'vy', 'vx'] as const).map(phase => ({ ...fueled,
+      ...(['cruise', 'vy', 'vx'] as const).map((phase): unknown => ({ ...fueled,
         climb: { ...fueled.climb, [phase]: { ...fueled.climb[phase], fuelGph: fuel } } }))]) {
       assert.throws(() => changeAircraft(invalid as AircraftPerformance, fueled, saved), /valid aircraft/);
       assert.equal(parseRouteDraft({ ...draft, profile: { ...draft.profile, aircraft: invalid } }), undefined);

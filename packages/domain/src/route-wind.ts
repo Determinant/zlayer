@@ -4,12 +4,17 @@ export type WindVector = { eastKt: number; northKt: number };
 export type FlightWindPoint = { coordinate: PointGeometry['coordinates']; altitudeFt: number; time: number };
 export type WindTriangle = { heading: number; groundspeedKt: number; tailwindKt: number };
 
-/** Earth-relative wind is a vector TO the east/north. Track and heading are true. */
-export function windTriangle(track: number, tasKt: number, wind: WindVector): WindTriangle | null {
-  if (![track, tasKt, wind.eastKt, wind.northKt].every(Number.isFinite) || tasKt <= 0) return null;
-  const radians = track * Math.PI / 180;
-  const tailwindKt = wind.eastKt * Math.sin(radians) + wind.northKt * Math.cos(radians);
-  const crosswind = wind.eastKt * Math.cos(radians) - wind.northKt * Math.sin(radians);
+export type TrackWind = { tailwindKt: number; crosswind: number };
+
+/** Project the earth-relative vector once for all speeds at the station. */
+export function trackWind(track: number, wind: WindVector): TrackWind {
+  const radians = track * Math.PI / 180, east = Math.sin(radians), north = Math.cos(radians);
+  return { tailwindKt: wind.eastKt * east + wind.northKt * north, crosswind: wind.eastKt * north - wind.northKt * east };
+}
+
+/** The climb and descent solver needs forward progress only. */
+export function windVelocity(tasKt: number, { tailwindKt, crosswind }: TrackWind) {
+  if (!Number.isFinite(tasKt) || tasKt <= 0 || !Number.isFinite(tailwindKt) || !Number.isFinite(crosswind)) return null;
   const alongSquared = tasKt * tasKt - crosswind * crosswind;
   const roundoff = 16 * Number.EPSILON * tasKt * tasKt;
   if (alongSquared < -roundoff) return null;
@@ -18,6 +23,14 @@ export function windTriangle(track: number, tasKt: number, wind: WindVector): Wi
   const along = Math.sqrt(alongSquared <= roundoff ? 0 : alongSquared);
   const groundspeedKt = along + tailwindKt;
   if (groundspeedKt <= 1e-8) return null;
+  return { along, groundspeedKt };
+}
+
+export function windTriangle(track: number, tasKt: number, wind: WindVector): WindTriangle | null {
+  const components = trackWind(track, wind);
+  const velocity = windVelocity(tasKt, components);
+  if (!velocity) return null;
+  const { along, groundspeedKt } = velocity, { crosswind, tailwindKt } = components;
   const heading = track + Math.atan2(-crosswind, along) * 180 / Math.PI;
   return { heading: (heading % 360 + 360) % 360, groundspeedKt, tailwindKt };
 }

@@ -7,7 +7,7 @@
 .route-stash-dialog[open] { display: flex; flex-direction: column; }
 .route-stash-heading {
   display: flex; flex-shrink: 0; align-items: center; justify-content: space-between; gap: 12px;
-  padding: 8px 12px; border-bottom: 1px solid var(--border-253b4e); background: var(--surface-0b1b2b);
+  padding: 8px 12px; border-bottom: 1px solid var(--border-253b4e); background: var(--surface-toolbar);
 }
 
 .route-stash-dialog svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
@@ -41,5 +41,5 @@
 .route-stash-field :is(input, textarea), .route-stash-search-input input { display: block; margin-top: 6px; }
 .route-stash-search-input input { margin-top: 0; }
 
-.route-stash-footer { flex-shrink: 0; padding: 12px 16px; border-top: 1px solid var(--border-253b4e); background: var(--surface-0b1b2b); }
+.route-stash-footer { flex-shrink: 0; padding: 12px 16px; border-top: 1px solid var(--border-253b4e); background: var(--surface-toolbar); }
 .route-stash-dialog .route-stash-error { margin: 12px 0; color: var(--text-ffc4bd); font-size: 14px; }

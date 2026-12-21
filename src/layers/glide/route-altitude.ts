@@ -1,10 +1,10 @@
-import { distanceNm, interpolateProfileAltitude, profileAltitudeAt, type FlightProfile } from '@zlayer/domain';
+import { distanceNm, interpolateProfileAltitude, profileAltitudeAt, profilePathIndex, type FlightProfile } from '@zlayer/domain';
 import { project, nmPerWorldUnit, type Point, type Segment } from '../../core/geo/route-corridor';
 import { GLIDE_CORRIDOR_NM } from './coverage';
 
 /** Split at every geometry vertex and solved vertical-profile breakpoint. Null
  * heights retain unresolved/estimated portions as gaps, not nearby cruise. */
-export type RouteAltitudeSegment = { line: Segment; fromFt: number | null; toFt: number | null };
+export type RouteAltitudeSegment = { line: Segment; fromFt: number | null; toFt: number | null; linear?: true };
 export function routeAltitudeSegments(profile: FlightProfile | undefined): RouteAltitudeSegment[] {
   return profile?.legs.flatMap(leg => {
     const lengths = leg.coordinates.slice(1).map((point, i) => distanceNm(leg.coordinates[i]!, point));
@@ -27,6 +27,7 @@ export function routeAltitudeSegments(profile: FlightProfile | undefined): Route
       while (breakpoint < leg.path.length && leg.path[breakpoint]!.distanceNm < end) breaks.push(leg.path[breakpoint++]!.distanceNm);
       breaks.push(end);
       return breaks.slice(1).map((nm, j) => ({ line: [at(breaks[j]!), at(nm)] as Segment,
+        ...(leg.path[profilePathIndex(leg.path, nm)]?.linear ? { linear: true as const } : {}),
         fromFt: leg.estimated ? null : profileAltitudeAt(leg.path, breaks[j]!),
         toFt: leg.estimated ? null : profileAltitudeAt(leg.path, nm) }));
     });
@@ -103,7 +104,7 @@ export class RouteAltitudeIndex {
       if (segment.fromFt === null || segment.toFt === null) return null;
       const reach = length ? radius / length : 0;
       altitude = Math.min(altitude, interpolateProfileAltitude(segment.fromFt, segment.toFt,
-        t + (segment.toFt >= segment.fromFt ? -reach : reach)));
+        t + (segment.toFt >= segment.fromFt ? -reach : reach), segment.linear));
     }
     return Number.isFinite(altitude) ? altitude : null;
   }

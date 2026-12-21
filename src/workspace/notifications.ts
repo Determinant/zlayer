@@ -33,9 +33,14 @@ export function workspaceNotifications({ connectionFailures, pluginTitle, retryC
   if (workspaceCycleNotice) notices.push({ id: 'cycle', title: 'FAA data cycle', message: workspaceCycleNotice });
   if (!online) notices.push({ id: 'offline', title: 'Offline', tone: 'offline',
     message: 'Saved content remains available. Uncached areas are unavailable; weather may be stale.' });
-  if (chartsSelected && chartCacheState === 'unavailable') notices.push({ id: 'chart-cache', title: 'Charts could not open', tone: 'error',
-    message: 'Retry to open your saved charts. If this continues, close and reopen the app; reconnect if the app needs to finish setup.',
-    action: { label: 'Retry chart cache', run: retryChartCache } });
+  if (chartsSelected && chartCacheState === 'unavailable') {
+    const notice: WorkspaceNotification = { id: 'chart-cache', title: 'Charts could not open', tone: 'error',
+      message: 'The chart cache didn’t start. Retry or reopen ZLayer while online.' };
+    if (!window.isSecureContext) notice.message = 'Charts require HTTPS. For local development, open ZLayer on localhost.';
+    else if (!navigator.serviceWorker) notice.message = 'Service workers are unavailable. Check your browser settings or use another browser.';
+    else notice.action = { label: 'Retry chart cache', run: retryChartCache };
+    notices.push(notice);
+  }
   if (feedIssues?.length) notices.push({ id: 'feeds', title: 'Feed issues',
     message: feedIssues.map(issue => `${issue.product}: ${issue.message}`).join(' '),
     action: { label: 'Reload feeds', run: () => window.location.reload() } });

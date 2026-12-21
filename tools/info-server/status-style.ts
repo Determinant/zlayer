@@ -12,7 +12,5 @@ export function loadStatusStyles(): string {
     const data = readFileSync(require.resolve(`@fontsource/b612/files/b612-latin-${weight}-normal.woff2`)).toString('base64');
     return `@font-face{font-family:B612;font-style:normal;font-weight:${weight};font-display:swap;src:url(data:font/woff2;base64,${data}) format('woff2')}`;
   }).join('\n');
-  const core = css(new URL('../../src/core/ui/styles.css', import.meta.url))
-    .replace(/:root\[data-theme="light"\] \{([^}]+)\}/, '@media(prefers-color-scheme:light){:root{$1}}');
-  return fonts + '\n' + core;
+  return fonts + '\n' + css(new URL('../../src/core/ui/styles.css', import.meta.url));
 }

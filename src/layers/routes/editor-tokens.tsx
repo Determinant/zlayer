@@ -1,5 +1,5 @@
 import { forwardRef, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { routePointLabel, type RouteApproach, type RouteTerminal, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
+import { normalizeRouteCoordinate, routePointLabel, type RouteApproach, type RouteTerminal, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
 import { routeTokenStateClass } from './waypoint-style';
 import { formatWaypointLabel } from '../../core/format/coordinates';
 import type { DragVisual } from './use-editor-gestures';
@@ -23,6 +23,19 @@ export const RouteEntry = forwardRef<HTMLInputElement, RouteEntryProps>(function
       className="route-entry"
       value={value}
       onChange={(event) => onChange(event.target.value)}
+      onPaste={event => {
+        const text = event.clipboardData.getData('text/plain');
+        const { selectionStart, selectionEnd } = event.currentTarget;
+        const coordinate = selectionStart === 0 && selectionEnd === value.length && normalizeRouteCoordinate(text.trim());
+        if (coordinate) {
+          event.preventDefault();
+          onChange(coordinate + ' ');
+        } else if (/[\r\n]/.test(text)) {
+          // A single-line input would silently concatenate adjacent waypoints.
+          event.preventDefault();
+          onChange(value.slice(0, selectionStart!) + text.replace(/[\r\n]+/g, ' ') + value.slice(selectionEnd!));
+        }
+      }}
       onKeyDown={onKeyDown}
       onBlur={onBlur}
       aria-label={ariaLabel}
@@ -95,7 +108,7 @@ export function RouteToken({
     : '';
   return (
     <li className={`${dropClass}${approach || departure || arrival ? ' route-approach-bundle' : ''}${departure ? ' has-departure' : ''}${approach || arrival ? ' has-approach' : ''}${isDragging ? ' is-entry-dragging' : ''}`}
-      style={isDragging ? { transform: `translate3d(${drag.offsetX}px, 0, 0)` } : undefined}
+      style={isDragging ? { transform: `translate3d(${drag.offsetX}px, ${drag.offsetY}px, 0)` } : undefined}
       data-route-entry={entryId}>
       {(approach || departure || arrival) && <span className="route-approach-outline" aria-hidden="true" />}
       {arrival && <>

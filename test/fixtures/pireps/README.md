@@ -34,9 +34,12 @@ or headers; eight referenced unavailable navigation identities. All 337 still
 plotted with valid source positions or bounded recovery. These are dated comparison
 results, not a promise that all future free text can be recovered.
 
-`2026-10-13-gfk.xml` retains the original GFK member from the published
-`https://zlayer.tedyin.com/api/weather/pireps.json` response whose source-check time
-was October 13, 2026 at 22:34:29 UTC. It carries `no_time_stamp`, structured
+The October 2026 ZLayer captures used `/api/weather/pireps.json` on
+`zlayer.tedyin.com`. The [live PIREP feed](https://zlayer.fly/info-server/api/weather/pireps.json)
+now runs on `zlayer.fly`.
+
+`2026-10-13-gfk.xml` retains the original GFK member from the response checked
+October 13, 2026 at 22:34:29 UTC. It carries `no_time_stamp`, structured
 observation time 21:20Z and receipt 21:20:10.884Z, but its raw report says `/TM 2210`.
 The conflicting times are deliberate source evidence, not corrected fixture data.
 `test/pirep-time.test.ts` covers PWA recovery from that raw time and preserves the
@@ -70,8 +73,7 @@ complete original XML, times, cloud layer and quality flag.
 
 `2026-10-15-unplotted.json` retains the six original XML members that remained
 unplotted after decoding and location recovery against the complete October 1
-navigation edition. It is a subset of the public
-`https://zlayer.tedyin.com/api/weather/pireps.json` response checked October 15 at
+navigation edition. It is a subset of the public PIREP response checked October 15 at
 16:58:32 UTC, with the response's source identity and check time retained.
 The original response contained 2,387 members; its byte SHA-256 was
 `8c858cc6290422c1e6b2932a735f467595dc8d82a00b5397a6df930408fca338`.

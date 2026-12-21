@@ -5,7 +5,8 @@ import codedTerminal from '../fixtures/coded-terminal-procedures.json';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
-import { installRouteLayers, syncRoute } from '../../src/layers/routes/renderer';
+import { installRouteLayers } from '../../src/layers/routes/map-layers';
+import { syncRoute } from '../../src/layers/routes/renderer';
 import { installNavigationLayers, syncNavigationData } from '../../src/layers/navigation/renderer';
 import { ROUTE_LINE_ANCHOR } from '../../src/core/map/layer';
 import type { RoutePlan } from '@zlayer/domain';
@@ -40,8 +41,7 @@ import type { RouteMapPreview } from '../../src/layers/routes/map-preview';
 import { createGpsService } from '../../src/core/gps/service';
 import { useDirectTo } from '../../src/layers/routes/use-direct-to';
 import { useRouteDraft } from '../../src/layers/routes/use-draft';
-import { appendRouteText, insertRouteTextBefore, moveRouteEntry, removeRouteEntry, replaceRouteText,
-  routeDraftFromText, setRouteApproach, setRouteDeparture, setRouteArrival } from '../../src/layers/routes/draft';
+import { routeDraftFromText } from '../../src/layers/routes/draft';
 import '../../src/styles.css';
 import '../../src/shell/map-edge-tools.css';
 import '@fontsource/b612/400.css';
@@ -122,7 +122,7 @@ if (!localStorage.getItem('zlayer-plugin:routes:draft')) localStorage.setItem('z
 
 function Fixture() {
   const showMap = new URLSearchParams(location.search).has('map');
-  const [draft, setDraft] = useRouteDraft();
+  const [draft, setDraft, conflict] = useRouteDraft();
   const [profilePlugins] = useState(() => {
     const registry = new PluginRegistry<WorkspacePluginApis>(), routes = createRoutesPlugin(), terrain = createTerrainPlugin();
     const wind = new URLSearchParams(location.search).has('wind-probe') ? createWindProbe() : undefined;
@@ -196,18 +196,10 @@ function Fixture() {
       onProfileFocus={profilePlugins.routes.profileFocus.publish}
       onFlightProfile={profilePlugins.routes.flightProfile.publish}
       onDirectTo={directTo} onIdentify={identify}
-      onApproachChange={(entry, approach) => setDraft(current => setRouteApproach(current, entry, approach))}
-      onDepartureChange={(entry, departure) => setDraft(current => setRouteDeparture(current, entry, departure))}
-      onArrivalChange={(entry, arrival) => setDraft(current => setRouteArrival(current, entry, arrival))}
       onRecommendationPreview={setPreview}
       onApproachPreview={setPreview}
       onOpenPlate={selection => setPlate(selection.procedure.name)}
-      onUseRoute={setDraft} onEditDraft={setDraft} onClear={() => setDraft(routeDraftFromText(''))} onFit={() => {}}
-      onAppendInput={input => setDraft(current => appendRouteText(current, input))}
-      onInsertInput={(index, input) => setDraft(current => insertRouteTextBefore(current, index, input))}
-      onReplaceInput={(entryId, input) => setDraft(current => replaceRouteText(current, entryId, input))}
-      onRemoveEntry={index => setDraft(current => removeRouteEntry(current, index))}
-      onMoveEntry={(from, to) => setDraft(current => moveRouteEntry(current, from, to))} />
+      update={setDraft} conflict={conflict} onFit={() => {}} />
     <section className="workspace"><div className="map-stage">
       {showMap && <RouteFixtureMap plan={plan} preview={preview} profileFocus={profilePlugins.routes.profileFocus} />}
       {!showMap && <section style={{ padding: '120px 16px 16px' }}>

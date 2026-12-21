@@ -1,5 +1,5 @@
 import { addProtocol, removeProtocol, type ErrorEvent, type Map as MapLibreMap } from 'maplibre-gl';
-import type { RoutePlan } from '@zlayer/domain';
+import type { FlightProfile, RoutePlan } from '@zlayer/domain';
 import { WorkerClient } from '../../core/data/worker-client';
 import { createFrameTask } from '../../core/graphics/frame-task';
 import { observeOfflineInventory } from '../../offline/inventory-events';
@@ -7,7 +7,8 @@ import { removeLayerResources, type MapLayerModule } from '../../core/map/layer'
 import { contourInterval, MIN_TERRAIN_ZOOM, terrainTileZoom } from './detail';
 import { DEFAULT_ELEVATION_URL } from './elevation';
 import { routeSegments, segmentsForTile, type Segment, type Tile } from './geometry';
-import { installTerrain, syncTerrainLabels, syncTerrainContours, syncTerrainCorridor, syncTerrainAltitude, TERRAIN_LAYERS, TERRAIN_SOURCES, TERRAIN_SOURCE } from './renderer';
+import { installRouteFill, installTerrain, syncTerrainLabels, syncTerrainContours, syncTerrainCorridor, syncTerrainAltitude, TERRAIN_LAYERS, TERRAIN_SOURCES, TERRAIN_SOURCE } from './renderer';
+import { labelAltitude, profileForTile, routeAltitudeSegments, type RouteAltitudeSegment } from './route-altitude';
 import type { TerrainCoverage, TerrainStatus, TerrainWorker } from './types';
 import { VIEWPORT_MIN_ZOOM } from './viewport';
 import { TerrainVectorCache, type TerrainVectors } from './vector-cache';
@@ -19,7 +20,8 @@ import type { FeatureCollection } from 'geojson';
 import { createSourceSubmission } from '../../core/map/source-submission';
 import { TERRAIN_LABEL_SOURCE, TERRAIN_CONTOUR_SOURCE, TERRAIN_CORRIDOR_SOURCE } from './renderer';
 
-type TerrainInput = { routes: readonly RoutePlan[]; enabled: boolean; altitude?: number | null; catalog?: CatalogReadSource; coverage?: TerrainCoverage };
+type TerrainInput = { routes: readonly RoutePlan[]; enabled: boolean; altitude?: number | null; catalog?: CatalogReadSource; coverage?: TerrainCoverage;
+  profile?: FlightProfile | undefined };
 let nextProtocol = 0;
 
 export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = () => {}): MapLayerModule<TerrainInput> {
@@ -30,6 +32,8 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
   let stopObservingInventory: (() => void) | undefined;
   let input: TerrainInput = { routes: [], enabled: true };
   let segments: Segment[] = [];
+  let profile: RouteAltitudeSegment[] | undefined;
+  let profileKey: string | undefined;
   let sources = terrainSources(undefined);
   let sourceKey = terrainSourceKey(sources, location.href);
   let key = '', revision = 0, nextRequest = 0;
@@ -119,7 +123,7 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
   const colors = createFrameTask(() => {
     if (!map) return;
     appliedAltitude = input.altitude ?? null; appliedInterval = interval;
-    syncTerrainAltitude(map, appliedAltitude, interval, mode());
+    syncTerrainAltitude(map, appliedAltitude, interval, mode(), !!profile);
   });
   const syncColors = () => {
     if (!map) return;
@@ -128,6 +132,10 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
     // Coalesce slider events to at most one palette/layout update per frame.
     colors.schedule();
   };
+  const syncLabels = () => {
+    if (map && published) syncTerrainLabels(map, published.flatMap(tile => tile.labels), submit,
+      profile && labelAltitude(profile, segments));
+  };
   const syncVectors = () => {
     if (!map || mode() === 'viewport') return;
     const visible = tiles.visible();
@@ -135,7 +143,7 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
     // identical geometry, including when an obsolete zoom's tile finishes loading.
     if (published?.length === visible.length && visible.every((tile, index) => tile === published![index])) return;
     published = visible;
-    syncTerrainLabels(map, visible.flatMap(tile => tile.labels), submit);
+    syncLabels();
     contours.request(visible, segments, lines => {
       if (map) syncTerrainContours(map, lines, submit);
     });
@@ -186,6 +194,11 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
     // of zoom lets MapLibre reuse overview/detail tiles on repeat zoom gestures.
     const nextCorridorKey = JSON.stringify(nextSegments);
     const nextKey = `${mode()}/${input.enabled}/${nextCorridorKey}`;
+    const nextProfile = nextSegments.length && input.altitude != null && input.profile
+      ? routeAltitudeSegments(input.profile) : undefined;
+    const nextProfileKey = JSON.stringify(nextProfile);
+    const profileChanged = profileKey !== nextProfileKey;
+    profile = nextProfile; profileKey = nextProfileKey;
     if (nextKey !== key) {
       key = nextKey; revision++; cancel(); contours.clear(); segments = nextSegments;
       corridorKey = nextCorridorKey; corridor.resetFailure(); workerError = undefined;
@@ -198,10 +211,18 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
         disposeVectorSources();
         removeLayerResources(map, TERRAIN_LAYERS, TERRAIN_SOURCES);
         installVectorSources();
-        installTerrain(map, url(), mode(), corridor.data(corridorKey));
+        installTerrain(map, url(), mode(), corridor.data(corridorKey), !!profile);
         appliedAltitude = undefined; appliedInterval = undefined;
         for (const id of TERRAIN_LAYERS) if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', enabled() ? 'visible' : 'none');
       }
+    } else if (profileChanged && map) {
+      // Flight edits change the pixel comparison, never the DEM, contour
+      // geometry or corridor. Retire only the raster and its in-flight jobs.
+      revision++; cancel(); pending = 0;
+      removeLayerResources(map, [TERRAIN_LAYERS[0]!], [TERRAIN_SOURCE]);
+      installRouteFill(map, url(), TERRAIN_LAYERS[1], !!profile);
+      syncLabels();
+      colors.flush();
     }
     refreshView();
   };
@@ -227,12 +248,14 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
     try {
       target = worker();
       const packages = packagesForTerrainTile(sources, tile, location.href);
-      const result = await target.call(remote => remote.render({ id, tile, segments: nearby, tileUrl, packages, coverage: requestedMode }));
+      const fillOnly = requestedMode === 'route' && tiles.has(tileKey) && !failedTiles.has(tileKey);
+      const result = await target.call(remote => remote.render({ id, tile, segments: nearby, tileUrl, packages, coverage: requestedMode,
+        ...(profile ? { profile: profileForTile(tile, profile) } : {}), fillOnly }));
       if (controller.signal.aborted || generation !== revision || !map) {
         result.data?.close(); return { data: null };
       }
       if (result.incomplete) failedTiles.add(tileKey); else failedTiles.delete(tileKey);
-      if (requestedMode === 'viewport') return { data: result.data };
+      if (requestedMode === 'viewport' || fillOnly) return { data: result.data };
       tiles.put(tileKey, { labels: result.labels, lines: result.lines, borders: result.borders ?? [] });
       if (!vectorTimer) vectorTimer = setTimeout(() => {
         vectorTimer = undefined;
@@ -303,15 +326,16 @@ export function createTerrainLayer(onStatus: (status: TerrainStatus) => void = (
       }
       const geometryChanged = sourceChanged || next.coverage !== input.coverage || next.enabled !== input.enabled || next.routes.length !== input.routes.length
         || next.routes.some((route, index) => route !== input.routes[index]);
+      const profileChanged = next.profile !== input.profile || (!!next.profile && (next.altitude == null) !== (input.altitude == null));
       input = next;
-      if (geometryChanged) refresh(); else syncColors();
+      if (geometryChanged || profileChanged) refresh(); else syncColors();
     },
     unmount() {
       disposeVectorSources();
       corridor.clear(); contours.clear(); corridorKey = ''; workerError = undefined;
       revision++; cancel(); client?.dispose(); client = undefined;
       clearTimeout(vectorTimer); vectorTimer = undefined; tiles.clear(); coverage.clear(); coverageKey = ''; published = undefined;
-      colors.cancel(); appliedAltitude = undefined; appliedInterval = undefined;
+      colors.cancel(); appliedAltitude = undefined; appliedInterval = undefined; profile = undefined; profileKey = undefined;
       window.removeEventListener('online', retry);
       stopObservingInventory?.(); stopObservingInventory = undefined;
       if (map) {

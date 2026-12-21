@@ -9,8 +9,7 @@ import { useRouteDraft } from './use-draft';
 import { useRoutePlan } from './use-plan';
 import type { RouteAirportStations } from './use-references';
 import { useDirectTo } from './use-direct-to';
-import { appendRouteText, EMPTY_ROUTE_DRAFT, insertRouteFeature, insertRouteTextBefore, moveRouteEntry,
-  removeRouteEntry, replaceRouteFeature, replaceRouteText, setRouteApproach, setRouteDeparture, setRouteArrival } from './draft';
+import { EMPTY_ROUTE_DRAFT, insertRouteFeature, removeRouteEntry, replaceRouteFeature } from './draft';
 
 /** Own route intent, transient previews and edits together. Unloading stops plan
  * demand and clears previews without replacing the saved draft. */
@@ -19,7 +18,7 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled, air
   airportStations?: RouteAirportStations;
   gps: Pick<GpsService, 'subscribe' | 'getSnapshot'>; directToEnabled: boolean;
 }) {
-  const [draft, update] = useRouteDraft();
+  const [draft, update, conflict] = useRouteDraft();
   const onCruiseAltitudeChange = useCallback((cruiseAltitudeFt: number) => update(current => ({ ...current,
     profile: { ...(current.profile ?? DEFAULT_ROUTE_PROFILE), cruiseAltitudeFt },
   })), [update]);
@@ -41,17 +40,8 @@ export function useRouteController({ catalog, enabled, gps, directToEnabled, air
   }), [update]);
   const barProps = {
     plan: route.plan, navigationData: route.data, status: route.status, pending: route.pending, airportStations,
-    onUseRoute: update, onEditDraft: update, onDirectTo: directTo,
-    onApproachChange: (entry, selection) => update(current => setRouteApproach(current, entry, selection)),
-    onDepartureChange: (entry, selection) => update(current => setRouteDeparture(current, entry, selection)),
-    onArrivalChange: (entry, selection) => update(current => setRouteArrival(current, entry, selection)),
+    update, conflict, onDirectTo: directTo, onFit: () => setFocusNonce(current => current + 1),
     onRecommendationPreview: setRecommendations, onApproachPreview: setApproach,
-    onAppendInput: input => update(current => appendRouteText(current, input)),
-    onInsertInput: (id, input) => update(current => insertRouteTextBefore(current, id, input)),
-    onReplaceInput: (id, input) => update(current => replaceRouteText(current, id, input)),
-    onRemoveEntry: actions.remove,
-    onMoveEntry: (from, to) => update(current => moveRouteEntry(current, from, to)),
-    onClear: () => update(EMPTY_ROUTE_DRAFT), onFit: () => setFocusNonce(current => current + 1),
   } satisfies Omit<ComponentProps<typeof RouteBar>, 'catalog' | 'onOpenPlate'>;
   return { ...route, hasEntries: draft.entries.length > 0, preview, confirmation, barProps,
     featureRoute: { plan: route.plan, update, onDirectTo: directTo, navigationData: route.data, catalog, onIdentificationPreview: setApproach },

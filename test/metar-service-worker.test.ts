@@ -22,6 +22,12 @@ test('production service worker preserves METAR failures for product retry and s
     t.after(() => original ? Object.defineProperty(globalThis, name, original) : Reflect.deleteProperty(globalThis, name));
   }
   await import('../src/service-worker');
+  for (const path of ['/info-server/healthz', '/info-server/api', '/info-server/api/weather/tafs.json?ids=KSFO',
+    '/info-server/api/notams/tfrs']) {
+    const request = new Request('https://app.test' + path);
+    Object.defineProperty(request, 'mode', { value: 'navigate' });
+    handleFetch({ request, respondWith() { assert.fail('App shell intercepted ' + path); } });
+  }
   // Product caches remain authoritative even if browser settings replace the
   // caller's no-store mode. Never turn an upstream error into a cached success.
   let interceptedWeather = false;

@@ -1,11 +1,16 @@
 import { type RouteDraft, type RouteEntry, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
 import { entryForRoutePoint, sameRouteDraft } from './draft';
 
-/** Published items which supply this point, or depend on it as an endpoint. */
-export function routeItemsForPoint(plan: RoutePlan, point: RouteWaypoint): RouteEntry[] {
+export function publishedTokens(plan: RoutePlan) {
   const tec = new Set(plan.tecRoutes.map(item => item.tokenIndex));
   const airways = new Set(plan.airways.map(item => item.tokenIndex).filter(index => !tec.has(index)));
   const published = new Set([...tec, ...airways, ...plan.procedures.filter(item => !plan.entries[item.tokenIndex]?.departure && !plan.entries[item.tokenIndex]?.arrival).map(item => item.tokenIndex)]);
+  return { airways, published };
+}
+
+/** Published items which supply this point, or depend on it as an endpoint. */
+export function routeItemsForPoint(plan: RoutePlan, point: RouteWaypoint): RouteEntry[] {
+  const { airways, published } = publishedTokens(plan);
   return [...published].sort((a, b) => a - b).filter(index => {
     let first = index, last = index;
     // An inferred airway junction depends on the whole adjacent airway chain.

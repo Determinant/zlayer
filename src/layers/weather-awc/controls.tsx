@@ -49,7 +49,7 @@ function WeatherFilters({ controller }: { controller: WeatherController }) {
         <span>{label}</span>
       </label>)}
     </div>
-    {p.awcGairmet && <details className="ui-disclosure awc-hazards"><summary>G-AIRMET hazards</summary>
+    {p.awcGairmet && <details className="ui-disclosure ui-disclosure--compact awc-hazards"><summary>G-AIRMET hazards</summary>
       <div className="awc-filter-grid" role="group" aria-label="G-AIRMET hazards">
         {HAZARD_FILTERS.map(([key, label]) => <label key={key} className={`awc-filter${key === 'awcWind' ? ' awc-filter--wide' : ''}`}>
           <input type="checkbox" checked={p[key]} onChange={e => controller.change({ [key]: e.currentTarget.checked })} />
@@ -85,7 +85,7 @@ function ProductStatus({ state, product, shown }: { state: WeatherState; product
           : partial ? 'No verified active advisories · Coverage incomplete'
             : selected > state.now ? 'No issued advisories cover this time' : stale ? 'No active advisories in saved data' : 'No active advisories'}</small>
     {record.error && <small className="awc-error">{record.error}</small>}
-    {partial && <details className="ui-disclosure awc-bulletin"><summary>Review unavailable source entries ({record.snapshot!.issues!.length})</summary>
+    {partial && <details className="ui-disclosure ui-disclosure--compact awc-bulletin"><summary>Review unavailable source entries ({record.snapshot!.issues!.length})</summary>
       {record.snapshot!.issues!.map(issue => <div key={issue.id}>
         <strong>{issue.issuer} · {issue.identifier}</strong>
         <p>{{ 'invalid-feature': 'Unsupported source entry', 'invalid-geometry': 'Boundary unavailable',
@@ -123,10 +123,10 @@ function AdvisoryControls({ controller }: { controller: WeatherController }) {
     </p>)}
     {state.advisoryDisplay.error && <div className="awc-error" role="status">
       <span>{state.advisoryDisplay.error}</span>{' '}
-      <button type="button" className="ui-button ui-button--slim" onClick={() => controller.retryAdvisories()}>Retry advisories</button>
+      <button type="button" className="ui-button ui-button--compact" onClick={() => controller.retryAdvisories()}>Retry advisories</button>
     </div>}
     <small>Right-click or long-press an advisory, then choose Inspect weather.</small>
-    <details className="ui-disclosure awc-source-status"><summary>{degraded ? 'Cached / unavailable · ' : ''}Products &amp; source status</summary>
+    <details className="ui-disclosure ui-disclosure--compact awc-source-status"><summary>{degraded ? 'Cached / unavailable · ' : ''}Products &amp; source status</summary>
       {(p.awcGairmet || p.awcFreezing) && <ProductStatus state={state} product="gairmet" shown={counts.gairmet} />}
       {(p.awcSigmet || p.awcConvective) && <ProductStatus state={state} product="sigmet" shown={counts.sigmet} />}
       {p.awcCwa && <ProductStatus state={state} product="cwa" shown={counts.cwa} />}
@@ -174,14 +174,14 @@ function WeatherToolboxContent({ controller, panel }: { controller: WeatherContr
   }, [panel.open, focusAltitude, category]);
   return <section ref={content} className="ui-toolbox awc-toolbox" aria-label="AWC Weather toolbox">
       <div className="awc-toolbox-heading"><h3 className="ui-toolbox-title">AWC Weather</h3><span>{category === 'pireps' ? 'AWC reports' : category === 'progs' ? 'Global pressure' : 'CONUS'}</span>
-        <button className="ui-switch" type="button" role="switch" aria-label="Show AWC weather"
+        <button className="ui-switch ui-switch--compact" type="button" role="switch" aria-label="Show AWC weather"
           aria-checked={p.awcEnabled} onClick={() => controller.change({ awcEnabled: !p.awcEnabled })}>
           <span className="switch" aria-hidden="true"><i /></span>
         </button>
       </div>
       {!p.awcEnabled ? <p>Turn on AWC weather to view forecasts and choose products.</p> : <>
         <WeatherTimeline controller={controller} />
-        <TabList id={tabsId} size="slim" rowSize={4} className="awc-product-tabs" label="AWC weather products"
+        <TabList id={tabsId} size="compact" rowSize={4} className="awc-product-tabs" label="AWC weather products"
           tabs={WEATHER_TABS.map(tab => ({ ...tab, active: active[tab.value], description: active[tab.value] ? 'Map overlay enabled' : 'Map overlay off' }))}
           value={category} onChange={setCategory} />
         <div className="awc-tab-content panel-scroll" tabIndex={0} {...tabPanelProps(tabsId, 'advisories', category)}>
@@ -237,7 +237,7 @@ export function WeatherDetails({ controller, revision }: { controller: WeatherCo
             {status.age !== undefined && status.age >= 0 && ` · ${formatAge(status.age)} ago`}</p>
           {record.error && <p className="awc-error">{record.error}</p>}
           {status.partial && <p className="awc-error">Other source entries are unavailable; coverage is incomplete.</p>}
-          {a.text && <details className="ui-disclosure awc-bulletin"><summary>{a.product === 'gairmet' ? 'Source text' : 'Full bulletin'}</summary>
+          {a.text && <details className="ui-disclosure ui-disclosure--compact awc-bulletin"><summary>{a.product === 'gairmet' ? 'Source text' : 'Full bulletin'}</summary>
             <pre>{a.text}</pre>
           </details>}
         </article>;

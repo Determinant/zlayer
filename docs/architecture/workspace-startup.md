@@ -30,43 +30,35 @@ its original source identities, Settings remains usable, and feed failures appea
 as notices alongside the saved edition. Background file checks can report missing
 downloads without revoking the surviving saved workspace.
 
-Once required data and its first settled map render are complete, startup enters a
-one-way finishing phase. Completed initial steps and their progress stay fixed;
-background weather preparation, refreshes and resulting map redraws cannot restart
-them. Background rows continue reporting live progress. The responsive-frame check
-still runs before uncovering the workspace, and long frames restart that check
-without returning the splash to a loading phase or extending its 1.5-second deadline.
-The deadline uses a timer independently of animation callbacks; suspended callbacks
-do not prevent release once timers run. Completion and unmount cancel both.
+Once the map and required data settle, the splash freezes its completed steps.
+A redraw cannot rewind progress. A long frame restarts the responsive-frame
+check without extending its 1.5-second deadline. The deadline also runs if
+animation callbacks stop. Completion and unmount cancel both checks.
 
-The loading screen shows a progress bar and named steps for the workspace,
-startup work from enabled plugins using their registered names, and the first map
-render. The bar is
-indeterminate while restoring the workspace context; afterward it counts finished
-steps, not bytes or elapsed time. Navigation, a restored route, an on-map approach,
-selected charts, terrain and obstructions appear only when relevant to startup.
-Each row distinguishes loading, rendering, ready, cached data, limited data or
-unavailable. Layers without requested work omit their rows; terrain and obstruction
-`idle`/`zoom` states do not add a "not needed" placeholder. Charts remain
-**Rendering…** after cache preparation until the map has rendered; a ready cache
-alone must not display **Ready**.
-The map step reports rendering independently of plugin data acquisition; both must
-settle before the finishing phase.
-The step list is capped at eight ordinary rows and shrinks to fit shorter windows.
-It uses the shared panel scrollbar and supports keyboard scrolling; the progress
-bar and recovery action stay outside the list. Multiple pending plugins use a
-compact summary so a growing list cannot expand the heading indefinitely.
+## What loads after opening
 
-Plugin readiness is feature-specific. Initial visible map content waits for data
-and rendering, while METAR/TAF and sensor UI can be usable with a local loading or
-waiting state. AWC responses, GPS acquisition, and AHRS sensor readings do not
-hold the splash. Requested weather acquisition, preparation and rendering,
-including Progs coverage, appear as background rows as described in
-[startup status](../features/shared-ui.md#startup-status).
-They do not count toward the required-step progress bar. Detailed weather and
-sensor status remains with the owning UI.
-PIREP limitations reflect issues remaining after PWA recovery, matching the report
-panel. Acquisition and rendering failures retain their own status.
+When the splash closes, enabled map overlays start requesting METARs and AWC
+products. An open airport card starts its METAR, TAF and runway weather requests.
+Choosing **Open workspace** starts the same work early. Report cards and the
+Weather toolbox show loading, offline, freshness and error states. PIREP issues
+reflect the reports still unresolved after client recovery.
+
+Two weather inputs also support navigation. The
+[station catalog](../../src/layers/navigation/README.md#international-airport-weather-stations)
+also supplies airport references for search and route resolution. A restored
+route with an aircraft can request [winds](../../src/layers/routes/winds.md)
+through the planning API before map weather starts. Neither wind samples nor
+GPS fixes or AHRS readings gate entry.
+
+## Progress and recovery
+
+The [splash](../features/shared-ui.md#startup-status) starts with indeterminate
+progress during context restoration, then counts finished steps. A selected
+chart stays **Rendering…** after cache preparation until the first settled map.
+The list shows at most eight ordinary rows and shrinks in shorter windows. It
+uses the shared keyboard-scrollable panel, with progress and recovery controls
+outside the list. Short landscape screens use a smaller brand mark and tighter
+spacing to keep the recovery button in view.
 
 Readiness accepts terminal partial/error data states. After fifteen seconds,
 **Open workspace** lets the user enter while outstanding work continues; before a workspace exists,
@@ -95,12 +87,13 @@ repair, while retaining the reset barrier. See
 
 `test/e2e/startup.spec.ts` exercises indeterminate workspace discovery, named plugin
 progress, disabled plugins, delayed map code/data/tiles, main-thread startup work,
-request failures, pending METAR/TAF responses, AWC preparation/redraws during
-finishing, the fifteen-second escape, restored modal ordering, WebGL failure, and
+request failures, deferred METAR/TAF and AWC requests, progress in the Weather
+toolbox, the fifteen-second escape, restored modal ordering, WebGL failure, and
 failed lazy imports in the configured Chromium suite. These startup specs are not
 part of the configured WebKit graphics matrix. `test/startup-release.test.ts`
 deterministically covers sustained slow frames, suspended animation callbacks,
-pending required work, minimum visibility and cleanup of the release deadline.
+pending required work, redraws during finishing, minimum visibility and cleanup
+of the release deadline.
 Tests inspect phone, landscape and desktop layouts and verify that the map has
 nonzero dimensions while covered. `test/e2e/chart-startup.spec.ts` also holds chart
 archives after cache preparation to verify that startup waits for rendering.

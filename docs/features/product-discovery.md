@@ -41,15 +41,20 @@ offline shell inventory, so it does not add a download requirement to app instal
 
 ## URLs and crawler access
 
-The production origin is `https://zlayer.tedyin.com`. The app and product page each
+The production origin is `https://zlayer.fly`. The app and product page each
 have a self-referencing canonical URL. The host redirects `/about` to `/about/`,
 serves `about/index.html` at that directory, and serves unknown pages as real 404s.
-The service worker bypasses only same-origin `/about` and `/about/...` requests,
-including query strings and missing files, before any cache or reset handling.
-These URLs use ordinary browser/network responses; the public product page is not
-a promised offline resource. Other URLs retain the existing PWA navigation and
-offline-cache behavior, including the app-shell fallback for navigation outside
-`/about/`. The host's 404 contract applies to direct requests without that fallback.
+Page requests to `zlayer.tedyin.com` and `www.zlayer.fly` redirect permanently to
+the primary origin with the path and query intact. Existing installations on the
+former origin can keep using their own cached shell offline. Routes, preferences
+and downloads stay in that origin's browser storage. Install the app and save
+offline regions again on the new origin before relying on offline access.
+
+The service worker leaves same-origin `/about`, `/about/...` and `/info-server/...`
+requests to the network before any cache or reset handling. This includes queries
+and missing files. The public page has no offline guarantee. Other navigations
+retain the PWA's app-shell fallback. Direct requests without that fallback follow
+the host's 404 contract.
 
 Window coordination also stays unchanged. Every open window still counts during
 shell retention and coordinated reset: an older worker may have served an actual

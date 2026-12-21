@@ -40,7 +40,7 @@ export const PirepControls = memo(function PirepControls({ controller }: { contr
   const state = usePirepState(controller), p = state.preferences;
   const issues = state.pireps.resolved?.issues ?? state.pireps.snapshot?.issues ?? [];
   return <div className="awc-pirep-controls">
-    <button type="button" className="ui-button ui-button--quiet ui-button--slim awc-grid-toggle" role="switch" aria-label="Show PIREPs" aria-checked={p.awcPireps}
+    <button type="button" className="ui-button ui-button--quiet ui-button--compact awc-grid-toggle" role="switch" aria-label="Show PIREPs" aria-checked={p.awcPireps}
       onClick={() => controller.change({ awcPireps: !p.awcPireps })}>
       <span>PIREPs / AIREPs</span><span className="switch" aria-hidden="true"><i /></span>
     </button>
@@ -108,7 +108,7 @@ const PirepEntry = memo(function PirepEntry({ controller, report, age, selected,
         {report.decodedLocation && <tr><th scope="row">Location</th><td>{report.decodedLocation}</td></tr>}
       </tbody></table>
       {!!quality.length && <p className="ui-note">Source qualifiers: {quality.map(q => q.replaceAll('_', ' ')).join(', ')}</p>}
-      <details className="ui-disclosure"><summary>Raw report</summary><pre className="awc-pirep-raw">{report.text}</pre></details>
+      <details className="ui-disclosure ui-disclosure--compact"><summary>Raw report</summary><pre className="awc-pirep-raw">{report.text}</pre></details>
     </div>}
   </section>;
 });

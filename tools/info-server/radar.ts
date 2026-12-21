@@ -225,7 +225,10 @@ export function createRadarWarming(cache: WeatherCache, signal: AbortSignal,
         for (const file of value.history ?? []) await cache.check(resource(file));
         for (const site of value.unavailable) unavailable.add(site);
         if (!latest.has('CONUS')) throw new Error('Incomplete saved radar');
-        catalog = value; protect(); nextNational = value.checkedAt + 60_000;
+        catalog = value; protect();
+        // A retained observation can still be fresh while its latest check failed.
+        if (unavailable.has('CONUS')) error = 'National radar refresh failed';
+        nextNational = value.checkedAt + (error ? 30_000 : 60_000);
         if ([...value.files, ...(value.history ?? [])].some(file => !cache.has(resource(file)))) await publish(value.checkedAt);
       } catch { catalog = undefined; latest.clear(); unavailable.clear(); protect(); await cache.discard(radarResource()); }
     },

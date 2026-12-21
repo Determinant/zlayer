@@ -3,7 +3,7 @@ import { AIRPORT_STATIONS_MAX_BYTES, AIRPORT_STATIONS_REFRESH_MS, isAirportStati
 import { requestJson } from '../../core/data/request-json';
 import { pluginStorage } from './storage';
 
-const endpoint = '/api/weather/airport-stations.json';
+const endpoint = '/info-server/api/weather/airport-stations.json';
 export class AirportStationClient {
   private snapshot: AirportStations | undefined;
   constructor(readonly storage = pluginStorage.slot('airport-stations'), readonly url = endpoint, readonly now = Date.now) {}

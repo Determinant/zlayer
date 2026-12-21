@@ -586,6 +586,74 @@ test('phone terrain stays responsive to touch and releases its worker when disab
   } finally { await context.close(); }
 });
 
+test('Route clearance follows the active NavLog with the drawer closed', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({
+    version: 2, entries: [{ id: 'a', text: '334032N1175206W' }, { id: 'b', text: '343746N1180504W' }],
+    profile: { cruiseAltitudeFt: 7500, legs: [], crossings: [], aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120,
+      climb: { cruise: { iasKt: 100, rateFpm: 500 } }, descent: { iasKt: 105, rateFpm: 500 } } },
+  })));
+  await page.goto('/test/browser/routes.html?profile&profile-panel&profile-probe');
+  const legend = page.getByLabel('Route terrain elevation');
+  await legend.getByRole('tab', { name: 'Clearance' }).click();
+  await expect(legend).toContainText('NavLog − terrain');
+  const cruise = legend.getByRole('spinbutton', { name: 'Cruise altitude' });
+  await cruise.fill('9500'); await cruise.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.profileConnections.flight()?.legs[0]?.path[0]?.altitudeFt)).toBe(9500);
+  await expect(legend).toContainText('NavLog − terrain');
+  await page.evaluate(() => window.profileConnections.routes.deactivate());
+  await expect(legend).toContainText('Selected altitude − terrain');
+  await page.evaluate(() => window.profileConnections.routes.activate());
+  await expect(legend).toContainText('NavLog − terrain');
+});
+
+test('Route clearance shades the local NavLog altitude and reuses contours after a flight edit', async ({ page }) => {
+  let reads = 0;
+  await page.route('**/terrain/*/*/*.png', async route => {
+    reads++;
+    await route.fulfill({ contentType: 'image/png', body: terrainPng(10, 0, 0, () => 1000) });
+  });
+  await page.goto('/test/browser/terrain.html?flight');
+  const ready = async () => {
+    await expect(page.locator('output[data-state]')).toHaveAttribute('data-state', 'ready');
+    await expect(page.locator('body')).toHaveAttribute('data-map-idle', 'true');
+    await expect(page.getByTestId('errors')).toBeEmpty();
+  };
+  await ready();
+  const before = reads, contours = await page.locator('body').getAttribute('data-contour-updates');
+  const legend = page.getByLabel('Route terrain elevation');
+  await legend.getByRole('tab', { name: 'Clearance' }).click();
+  const change = async (ft: string) => {
+    const input = legend.getByRole('spinbutton');
+    await input.fill(ft); await input.press('Enter');
+    await expect(input).toHaveValue(ft);
+    await ready();
+  };
+  const red = () => page.evaluate(() => {
+    const { map } = window.terrainMapAudit;
+    const canvas = map.getCanvas(), gl = canvas.getContext('webgl2')!, scale = canvas.width / canvas.clientWidth;
+    return [[-122.25, 37.47], [-121.95, 37.27]].map(coordinate => {
+      const { x, y } = map.project(coordinate as [number, number]);
+      const pixel = new Uint8Array(4);
+      gl.readPixels(Math.floor(x * scale), canvas.height - 1 - Math.floor(y * scale), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+      return pixel[0]! - pixel[1]! > 70;
+    });
+  });
+  await change('9500');
+  await expect.poll(red).toEqual([true, false]);
+  const labels = await page.evaluate(async () => {
+    const source = window.terrainMapAudit.map.getSource('route-terrain-labels') as import('maplibre-gl').GeoJSONSource;
+    const data = await source.getData();
+    return data.type === 'FeatureCollection' ? data.features.map(f => f.properties?.profileFt) : [];
+  });
+  expect(labels).toContain(0);
+  await change('0');
+  await expect.poll(red).toEqual([true, true]);
+  await legend.getByRole('tab', { name: 'Elevation' }).click();
+  await ready();
+  await expect(page.locator('body')).toHaveAttribute('data-contour-updates', contours!);
+  expect(reads).toBe(before);
+});
+
 test('altitude controls change clearance colors while reusing elevation and contour geometry', async ({ page }, testInfo) => {
   const requests: string[] = [];
   const errors: string[] = [];

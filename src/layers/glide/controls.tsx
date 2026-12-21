@@ -55,16 +55,16 @@ export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLanding
   return <section className="ui-toolbox glide-panel" aria-label="Glide Planner"
     onPointerDown={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}>
     <div className="glide-heading"><h3 className="ui-toolbox-title">Glide Planner</h3>
-      <button type="button" className="ui-switch" role="switch" aria-label="Show glide coverage" aria-checked={glideEnabled}
+      <button type="button" className="ui-switch ui-switch--compact" role="switch" aria-label="Show glide coverage" aria-checked={glideEnabled}
         onClick={() => change({ glideEnabled: !glideEnabled })}><span className="switch" aria-hidden="true"><i /></span></button>
     </div>
     <div className="glide-group">
       <div className="glide-row"><label htmlFor={`${id}-airports`}>Airport coverage</label>
-        <button id={`${id}-airports`} type="button" className="ui-switch" role="switch" aria-label="Show airport coverage" aria-checked={glideAirportsEnabled}
+        <button id={`${id}-airports`} type="button" className="ui-switch ui-switch--compact" role="switch" aria-label="Show airport coverage" aria-checked={glideAirportsEnabled}
           onClick={() => change({ glideAirportsEnabled: !glideAirportsEnabled })}><span className="switch" aria-hidden="true"><i /></span></button>
       </div>
       <div className="glide-row"><label htmlFor={`${id}-landings`}>Off-field coverage</label>
-        <button id={`${id}-landings`} type="button" className="ui-switch" role="switch" aria-label="Show off-field coverage" aria-checked={glideLandingsEnabled}
+        <button id={`${id}-landings`} type="button" className="ui-switch ui-switch--compact" role="switch" aria-label="Show off-field coverage" aria-checked={glideLandingsEnabled}
           onClick={() => change({ glideLandingsEnabled: !glideLandingsEnabled })}><span className="switch" aria-hidden="true"><i /></span></button>
       </div>
     </div>
@@ -145,7 +145,7 @@ export function GlideControls({ glideEnabled, glideAirportsEnabled, glideLanding
         {glideLandingsEnabled && 'Inspect landing area shows a detailed candidate’s fit and arrival range.'}
       </p>}
     </section>
-    <details className="ui-disclosure glide-section"><summary>Planning assumptions</summary>
+    <details className="ui-disclosure ui-disclosure--compact glide-section"><summary>Planning assumptions</summary>
       <p>Use your aircraft’s POH glide ratio and a planning margin. The 8:1 default is a conservative starting point for light singles.</p>
       <p>Still air and straight paths. Airport and selected-area coverage reserve 500 ft on arrival; all ranges use 200 ft terrain clearance. Without usable GPS height, coverage follows the calculated NavLog profile at the nearest route position. Overlapping passes use the lower altitude; unresolved sections have no coverage. Manual points use the slider. Terrain gaps cut coverage back. Outlines include a 0.1 NM inset.</p>
       <p>Airport coverage stays within 20 NM of your route and includes private and unpaved land runways. Check runway length, condition, permission and NOTAMs. Wind, turns, obstacles and landing maneuvers are not modeled.</p>

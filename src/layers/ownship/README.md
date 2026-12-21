@@ -6,7 +6,8 @@ The map attachment scopes its GPS demand, subscription, pending frame, source
 listener and map resources independently. Teardown releases GPS and queued work
 even if removal of a map layer or image throws.
 
-Open the left-side **GPS** tab to toggle **GPS aircraft** and allow device location.
+Open the left-side **GPS** tab to toggle **GPS aircraft**. The default source
+requires device location permission. [X-Plane](#x-plane-position) is optional.
 The compact core switch matches Terrain and AWC Weather, without a separate On/Off
 label, and stays available when GPS is off. On maps up to 300 px tall, the switch
 and **Center aircraft** or **Retry GPS** share a row above the status text so
@@ -138,7 +139,7 @@ Without a usable estimate the vector stays straight.
 Stopping, poor accuracy, stale fixes, acquisition errors and suspension clear the
 turn history. This is a GPS tendency display, not an IMU-driven flight-path forecast.
 
-The device's Geolocation API supplies position and, when available, track and
+By default the device's Geolocation API supplies position and, when available, track and
 speed through [core's shared GPS service](../../../docs/architecture/layer-plugins.md#shared-gps-service).
 When velocity is missing, that service estimates it from a short sampling
 window, normally about two seconds (at least one second during startup). This
@@ -161,7 +162,7 @@ or returns to the app. Reacquisition preserves panning in north-up and paused
 track-up, and resumes active track-up following; replacing the map centers the new
 map on its first fresh fix unless it restores a saved north-up camera.
 
-GPS requires HTTPS (localhost also works), location permission, and a device
+Device GPS requires HTTPS (localhost also works), location permission, and a device
 location provider. High accuracy is requested; the browser chooses the provider.
 The layer has no network dependency for location updates, but offline fixes still
 depend on the device's location provider. Map coverage depends on saved data.
@@ -188,7 +189,7 @@ heading references and guidance remain available through GPS loss.
 shared GPS service explicitly. Ownship owns its map demand, centering requests and track
 trend in `layer.ts`; `position.ts` calculates turns and projections, `geometry.ts`
 builds map features, `map.ts` owns MapLibre resources, and `controls.tsx` owns
-controls and status. Core's `gps/service.ts` owns the browser watch, leases,
+controls and status. Core's `gps/service.ts` owns the watch or socket, leases,
 freshness, retries and background suspension; `gps/position.ts` validates and
 normalizes fixes, including marked velocity estimates. The workspace registers
 Ownship in the `ownship` rendering slot above route and navigation labels.
@@ -202,6 +203,24 @@ Ownship tags each centering request as initial or explicit, so camera arbitratio
 does not infer user intent from fix timing or the request counter.
 The map renderer remains lazy loaded. Heading updates reach the camera directly;
 they do not publish Ownship geometry or React status snapshots.
+
+### X-Plane position
+
+Follow the [local bridge setup](../../../docs/development/local-development.md#x-plane-11-bridge)
+and select **Settings → General → Advanced → Position source → X-Plane (localhost)**.
+The header shows **SIM** until you switch back to **Device GPS**. The GPS panel
+distinguishes connecting, waiting for the simulator, live data and stale fixes.
+It reports true ground track, knots and feet MSL. Loss of the bridge triggers
+automatic retries and never switches the aircraft to the device's location.
+
+Core reads the [ForeFlight simulator XGPS format](https://support.foreflight.com/hc/en-us/articles/204115005-Flight-Simulator-GPS-Integration-UDP-Protocol)
+from binary WebSocket messages. Each report supplies longitude, latitude, MSL
+meters, true track in degrees and speed in m/s. Receipt time determines freshness.
+There is no reported accuracy radius, so the aircraft has no accuracy ring.
+Track-up uses simulated ground track without device heading assistance.
+For Loupe Flightdeck, the bridge converts valid GDL90 simulator positions
+to XGPS before delivery. [Simulator attitude](../ahrs/README.md#simulator-instruments)
+uses the same socket. Attitude and traffic messages never refresh the browser's fix.
 
 ### Rendering and battery work
 
@@ -292,8 +311,8 @@ The typed `OwnshipApi.position` store exposes the existing enabled state and GPS
 snapshot through the scoped plugin bridge. Consumers share the map's GPS lifecycle
 and do not acquire a second watch. [Glide](../glide/README.md) uses fresh, accurate
 positions first acquired on screen for its teal planning ring; completed ranges
-remain cached while panning away from that same position. It takes MSL altitude from its
-planning slider, not the browser's raw altitude. Removing Ownship revokes the
+remain cached while panning away from that same position. Glide selects the
+planning height from usable GPS altitude or the route profile. Removing Ownship revokes the
 store connection and clears dependent rings.
 
 Map source updates become rendered only after current worker acceptance. Loss of

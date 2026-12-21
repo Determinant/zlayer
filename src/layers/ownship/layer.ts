@@ -1,11 +1,11 @@
 import { createLayerStore } from '../../core/layers/store';
-import type { GpsService, GpsState } from '../../core/gps/service';
+import type { GpsService, GpsSnapshot, GpsState } from '../../core/gps/service';
 import { GPS_MOTION_ACCURACY_METERS, GPS_MOTION_SAMPLE_MS, GPS_STALE_MS, type GpsFix } from '../../core/gps/position';
 import { estimateTurnRate, MOTION_TIME_EPSILON_SECONDS, smoothMotion, type DisplayMotion } from './position';
 
 export type OwnshipState = GpsState;
-export type OwnshipSnapshot = DisplayMotion & {
-  enabled: boolean; state: OwnshipState; fix: GpsFix | null; centerRequest: number;
+export type OwnshipSnapshot = DisplayMotion & GpsSnapshot & {
+  enabled: boolean; centerRequest: number;
   centerRequestKind: 'initial' | 'explicit';
 };
 
@@ -21,7 +21,8 @@ export function createOwnshipLayer(gps: GpsService) {
 
   const observeGps = () => {
     if (!attached || !store.getSnapshot().enabled) return;
-    const { state, fix } = gps.getSnapshot(), previous = store.getSnapshot();
+    const { state, fix, source = 'device' } = gps.getSnapshot(), previous = store.getSnapshot();
+    if (previous.source && source !== previous.source) centerOnFix = true;
     let { turnRate, displayTrack, centerRequest, centerRequestKind } = previous;
     if (state !== 'tracking' || !fix) {
       resetMotionHistory();
@@ -41,8 +42,8 @@ export function createOwnshipLayer(gps: GpsService) {
         centerRequest++; centerRequestKind = 'initial'; centerOnFix = false;
       }
     }
-    if (state !== previous.state || fix !== previous.fix || turnRate !== previous.turnRate || centerRequest !== previous.centerRequest) {
-      store.publish({ ...previous, state, fix, turnRate, displayTrack, centerRequest, centerRequestKind });
+    if (source !== previous.source || state !== previous.state || fix !== previous.fix || turnRate !== previous.turnRate || centerRequest !== previous.centerRequest) {
+      store.publish({ ...previous, source, state, fix, turnRate, displayTrack, centerRequest, centerRequestKind });
     }
   };
   const syncDemand = () => {

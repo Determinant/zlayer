@@ -38,6 +38,7 @@ test('NavLog follows edits and gaps, stays open on map interaction, and retains 
   const tab = page.getByRole('button', { name: 'Show NavLog', exact: true });
   await expect(tab).toBeInViewport({ ratio: 1 });
   await expect(tab).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('.route-navlog tbody')).toHaveCount(0);
   await tab.focus();
   await page.keyboard.press('Enter');
   await expect(page.getByLabel('NavLog rows', { exact: true })).toBeFocused();

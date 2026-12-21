@@ -1,6 +1,8 @@
 import type { AhrsSnapshot } from './layer';
 
 function attitudeStatus(state: AhrsSnapshot): string {
+  if (state.phase === 'simulator') return state.simulator?.tilt
+    ? 'Receiving X-Plane attitude.' : 'Waiting for X-Plane attitude. GPS alone cannot supply pitch and roll.';
   if (state.attitude?.tiltAiding) {
     return `${state.message ? `${state.message} ` : ''}Calibrated · gravity aiding active${state.gpsLive ? '' : ' · GPS unavailable'}`;
   }

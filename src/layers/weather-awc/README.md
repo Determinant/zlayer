@@ -6,7 +6,9 @@ The independent `weather-awc` plugin supplies G-AIRMETs, domestic/convective SIG
 CWAs and freezing contours, [PIREPs/AIREPs](pireps/README.md), CONUS cloud/freezing/icing/wind/temperature forecasts,
 global GFS pressure, regional WPC charts and NDFD weather coverage through [Progs](progs/README.md), and current/recent
 [NEXRAD/TDWR radar](radar/README.md) with optional storm-motion tracks.
-Map weather starts off. METAR/TAF and navigation remain independent plugins.
+Map weather defaults to off. Saved overlays begin loading when the
+[workspace opens](../../../docs/architecture/workspace-startup.md#what-loads-after-opening).
+The toolbox shows preparation progress. METAR/TAF and navigation remain independent plugins.
 The parent map attachment uses core's `LayerScope` for independent child disposal,
 advisory resources and controller detachment. It revokes parent updates before
 cleanup; a child disposer that throws cannot skip the other products or controller.
@@ -66,8 +68,10 @@ Use core controls, tabs, `ToolPanel`, `DetailPanel`, stowing, focus and keyboard
 behavior. Product-specific layouts, discrete forecast/altitude sliders, legends and
 map rendering stay in this plugin. The timeline and tabs remain above a scrolling
 body. The bottom-anchored toolbox is 656px tall, capped by available map height,
-so its upper edge rises by one 36px row. Product tabs and Prev/Now/Next use core's
-explicit slim option (32px height, at least 44px width), including on touch screens.
+so its upper edge rises by one 36px row. The master switch, product tabs,
+Prev/Now/Next, forecast actions, selects, disclosures and product switches use
+core's [compact controls](../../../docs/features/shared-ui.md#shared-controls)
+with a 32px minimum on every device. Sliders retain their full touch targets.
 The two product rows use separate core tab backgrounds with a 4px gap, matching NOTAM tabs.
 Maps at most 536px tall scroll the whole toolbox. Map Display groups this plugin and
 METAR/TAF under **AWC Weather** without coupling their loading or visibility.
@@ -123,16 +127,19 @@ time gets no invented tick. Next skips elapsed forecast stops; enabled radar add
 retained observation stops before Now. Now remains a separate action and, with
 radar history, a stop between observations and forecasts.
 
-NavLog's **ETD** edits the same time through a UTC date/time field and a separate
-Now button. Typed departures may lie between published stops or outside current
-coverage; they do not add source ticks or get rounded to an hour. Route U/V samples
+NavLog's **ETD** button opens a [departure picker](../routes/profile.md) in
+device-local time with a UTC option. Switching clocks only changes the display.
+**Apply** sends the corresponding UTC instant to Weather. **Now** in the picker
+immediately restores the live clock. Scheduled departures may lie between
+published stops or outside current coverage. They do not add source ticks or
+get rounded to an hour. Route U/V samples
 interpolate between enclosing forecast times, while map/advisory products retain
 their own frame-selection rules and explicit source times. Past ETD input is
-rejected. A typed departure survives catalog and overlay changes, then returns to
+rejected. A scheduled departure survives catalog and overlay changes, then returns to
 Now when it elapses, including with overlays off or after app suspension.
 Only future timeline selections set a flight departure. A pinned frame that
 has elapsed or a historical radar observation stays selected on the map while
-NavLog uses Now.
+NavLog and the ruler use Now.
 
 G-AIRMET uses the last 0/3/6/9/12-hour snapshot at or before selection, within its
 package and less than one three-hour cadence old. It never shows a future snapshot
@@ -169,7 +176,7 @@ one complete [AWC bulk cache](https://aviationweather.gov/data/cache/gairmets.ca
 for all 0/3/6/9/12-hour leads. TANGO, ZULU and SIERRA can update independently;
 the [October 21 capture](../../../test/fixtures/gairmet-cycle-overlap-2026-10-21/provenance.json)
 contains 161 valid records across two cycles. The canonical
-`/api/weather/advisories/gairmet-v3.json` endpoint uses schema 3 for overlaps,
+`/info-server/api/weather/advisories/gairmet-v3.json` endpoint uses schema 3 for overlaps,
 with sorted `cycleTimes` and the union of each cycle's five `frameTimes`.
 Every member retains its actual `forecastHour`, `validFrom` and original XML.
 Selection follows the preceding frame independently within each cycle's horizon.
@@ -426,7 +433,7 @@ Progs and navigation layer order, and late completions cannot revive old output.
 Source-check, issue and valid times remain distinct. Cache hits cannot advance the
 source check. Errors, restored-only snapshots, clock rollback and checks older than
 ten minutes show cached/unverified state. Offline data keeps its original times.
-The service worker bypasses `/api/weather/` and `cache: no-store` requests so a
+The service worker bypasses `/info-server/api/weather/` and `cache: no-store` requests so a
 failed live check cannot silently become a successful cached response.
 
 Core storage slots retain the last validated snapshot for each advisory family,
@@ -452,17 +459,21 @@ optional selected-and-adjacent-hours setting.
 
 ## Development and production delivery
 
-Both use same-origin `/api/weather/`. `npm run dev` proxies to
-`https://zlayer.tedyin.com`; it starts no local info backend. Production forwards
-that API to the info service behind an HTTPS reverse proxy. Direct AWC/NOAA proxy routes are removed,
-and older apps must update for the native-pressure wind API.
+Weather requests use `/info-server/api/weather/` on the app origin. Saved
+catalogs and files keep their original `/api/weather/` keys. Only the
+[network request](../../core/data/info-server.ts) changes, so an upgrade on
+the same origin can still open previously downloaded weather.
+
+`npm run dev` forwards requests to `https://zlayer.fly` by default. Production
+uses an HTTPS reverse proxy to reach the info service. Direct AWC/NOAA proxy
+routes are retired. Older apps must update for the native-pressure wind API.
 
 The server normalizes advisories and prepares native HRRR/IFI fields once through
 its shared cache. The PWA validates, interpolates wind altitude, renders, inspects
 and saves offline using core APIs. Catalogs are published only after every listed artifact is saved. HTTP forecast
 reads never acquire sources or run conversion. Feed overrides remain
 for archived data and fixtures. See [local development](../../../docs/development/local-development.md#data-and-proxies)
-and the [server deployment guide](../../../tools/info-server/README.md#deployment).
+and the [server deployment guide](../../../tools/info-server/deployment.md).
 
 The dated JSON artifacts under [`validation/`](validation/) retain source-access
 research, independent GRIB values, horizon samples and earlier encoding/timeline/

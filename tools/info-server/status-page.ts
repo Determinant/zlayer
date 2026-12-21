@@ -45,7 +45,6 @@ main,#connection{padding:var(--ui-panel-padding);border:1px solid var(--border-s
 footer{align-items:flex-start;flex-wrap:wrap;margin-top:var(--ui-panel-gap)}footer a{min-height:32px;display:inline-flex;align-items:center}
 #connection{margin:0}[hidden]{display:none!important}noscript p{margin:0 0 var(--ui-panel-gap)}
 @media(max-width:480px){body{margin:12px auto}}
-@media(prefers-color-scheme:light){:root{color-scheme:light}}
 `;
 
 // Refresh server-rendered HTML so the page never duplicates readiness policy.
@@ -66,7 +65,7 @@ export const statusRefreshScript = `
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch('/api/weather/healthz', { headers: { Accept: 'text/html' }, cache: 'no-store', signal: controller.signal });
+      const response = await fetch('/info-server/healthz', { headers: { Accept: 'text/html' }, cache: 'no-store', signal: controller.signal });
       if (!response.ok || !response.headers.get('content-type')?.startsWith('text/html')) throw new Error('Unavailable');
       const page = new DOMParser().parseFromString(await response.text(), 'text/html');
       const snapshot = page.getElementById('snapshot');
@@ -105,12 +104,17 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
   const { blocking, historicalWarnings: historical, metadata } = notamHealthCounts(notams);
   const rows = Object.entries(readiness.sources).map(([product, value]) => {
     const applies = (problem: { product: string }) => problem.product === product || problem.product.startsWith(product + '.');
-    const blocked = readiness.problems.some(applies);
-    const warning = readiness.warnings.some(applies);
-    const state = !value.available ? 'Unavailable' : !value.fresh ? 'Stale' : value.error || blocked ? 'Attention' : warning ? 'Warning' : 'Ready';
-    const color = !value.available || !value.fresh || value.error || blocked ? 'bad' : warning ? 'warn' : 'good';
-    const reason = (value: string) => product === 'notams' && value === 'unresolved-records'
-      ? `${blocking} unresolved NOTAM ${blocking === 1 ? 'record' : 'records'} affecting supported queries` : value;
+    const warnings = readiness.warnings.filter(applies);
+    const errorIsWarning = warnings.some(w => w.product === product && w.reason === value.error);
+    const blocked = readiness.problems.some(applies) || (value.error && !errorIsWarning);
+    const [state, color] = !value.available ? ['Unavailable', 'bad'] : !value.fresh ? ['Stale', 'bad']
+      : blocked ? ['Attention', 'bad'] : warnings.length ? ['Warning', 'warn'] : ['Ready', 'good'];
+    const reason = (code: string) => {
+      if (product === 'tfrs' && code === 'incomplete-details' && errorIsWarning) return 'FAA validity dates disagree';
+      if (product === 'notams' && code === 'unresolved-records')
+        return `${blocking} unresolved NOTAM ${blocking === 1 ? 'record' : 'records'} affecting supported queries`;
+      return code;
+    };
     const details = [...new Set([...(value.error ? [reason(value.error)] : []), ...(value.errorDetail ? [value.errorDetail] : []),
       ...(value.freshness ?? []).filter(check => !check.fresh).map(check => `${check.clock}: ${check.timestamp === null ? 'missing timestamp' : new Date(check.timestamp).toISOString()}${check.maxAgeMs ? ` (limit ${check.maxAgeMs / 60_000} min)` : ' (horizon expired)'}`), ...problems.filter(applies).map(problem =>
       problem.product === product ? reason(problem.reason) : `${label(problem.product)}: ${problem.reason}`),
@@ -124,9 +128,10 @@ export function renderStatusPage(readiness: Readiness, notams: NotamFeedStatus, 
   }).join('');
   const conflicts = notams.enabled ? `${blocking} blocking NOTAM issues${metadata ? ` · ${metadata} metadata ${metadata === 1 ? 'discrepancy' : 'discrepancies'}` : ''}${historical ? ` · ${historical} historical issues` : ''}` : 'NOTAM collection disabled';
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="color-scheme" content="dark">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex"><title>${title} | ZLayer</title><style>${style}</style></head>
-<body><header><div><h1 class="ui-panel-title">Info server</h1><span class="ui-meta">ZLayer</span></div><nav aria-label="Status links"><a class="ui-button ui-button--compact" href="/api/weather/healthz?format=json">JSON</a><a class="ui-button ui-button--compact" href="/api/weather/healthz">Refresh</a></nav></header>
+<body><header><div><h1 class="ui-panel-title">Info server</h1><span class="ui-meta">ZLayer</span></div><nav aria-label="Status links"><a class="ui-button ui-button--compact" href="/info-server/api">JSON</a><a class="ui-button ui-button--compact" href="/info-server/healthz">Refresh</a></nav></header>
 <p id="connection" class="ui-note" role="status" hidden></p><noscript><p class="ui-note">Automatic refresh requires JavaScript. Use Refresh for a current snapshot.</p></noscript>
 <main id="snapshot" data-info-status="1" data-info-version="${pageVersion}"><section class="summary" aria-label="Overall status"><h2 class="ui-panel-title ${kind}">${title}</h2>
 <p class="ui-meta">${conflicts}</p></section><table class="ui-data-table" aria-label="Source status"><thead><tr><th scope="col">Source</th><th scope="col">Status</th><th scope="col">Checked</th></tr></thead>

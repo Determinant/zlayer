@@ -45,8 +45,7 @@ function gamutMapped(L: number, a: number, b: number): Triple {
   return fromLab([L, 0, 0]).map(value => clamp(value)) as unknown as Triple;
 }
 
-/** Dark seeds are exact compatibility values; light is derived by semantic role.
- * Surface depth reverses, text gets a bounded dark tone, accents retain hue.
+/** Derive light tones for unpaired seeds. Text gets a bounded dark tone, accents retain hue.
  * Opaque light panels also isolate text from arbitrary chart backgrounds.
  */
 export function lightColor(dark: string, role: ColorRole): string {

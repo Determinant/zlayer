@@ -1,6 +1,6 @@
 import { distanceNm, featureIdent, normalizeRouteCoordinate, parseRadialDefinition, parseRouteCoordinate, preferredRouteText,
   routeCoordinateFeature, routeTokenForFeature, type RoutePlan, type RouteWaypoint } from '@zlayer/domain';
-import { pointReplacementProblem } from './identification';
+import { pointReplacementProblem, replacementIndex } from './identification';
 
 export type RouteExportFormat = 'skyvector' | 'foreflight' | 'icao';
 export const ROUTE_EXPORT_FORMATS: ReadonlyArray<{ id: RouteExportFormat; label: string; description: string }> = [
@@ -12,11 +12,16 @@ export const ROUTE_EXPORT_FORMATS: ReadonlyArray<{ id: RouteExportFormat; label:
 /** TEC designators are local shorthand; export their published route instead. */
 export function routeExportText(plan: RoutePlan, format: RouteExportFormat = 'skyvector'): string {
   const tecByToken = new Map(plan.tecRoutes.map(tec => [tec.tokenIndex, tec.route]));
-  const airportNames = new Map(plan.waypoints.filter(point => point.layer === 'airports' && point.edit)
-    .map(point => [point.edit!.entryId, routeTokenForFeature(point.feature)]));
+  const replacements = replacementIndex(plan);
+  const editable = new Map<string, RouteWaypoint>(), firstByToken = new Map<number, RouteWaypoint>();
+  for (const point of plan.waypoints) {
+    if (point.edit && !editable.has(point.edit.entryId)) editable.set(point.edit.entryId, point);
+    if (point.tokenIndex !== undefined && !firstByToken.has(point.tokenIndex)) firstByToken.set(point.tokenIndex, point);
+  }
   return plan.entries.map((entry, index) => {
     // Shorthand and pins may force an airport alias that means a NAVAID on its own.
-    const text = airportNames.get(entry.id) || entry.text;
+    const point = editable.get(entry.id);
+    const text = point?.layer === 'airports' ? routeTokenForFeature(point.feature) || entry.text : entry.text;
     if (entry.departure || entry.arrival) return [
       ...(entry.arrival ? [plan.entries[index - 1]?.text === entry.arrival.transition ? '' : entry.arrival.transition, entry.arrival.ident] : []),
       text,
@@ -24,12 +29,11 @@ export function routeExportText(plan: RoutePlan, format: RouteExportFormat = 'sk
     ].filter(Boolean).join(' ');
     const tec = tecByToken.get(index);
     if (!tec) {
-      const point = plan.waypoints.find(value => value.edit?.entryId === entry.id);
-      return point && (point.identification || point.radialPosition) && !pointReplacementProblem(plan, point)
+      return point && (point.identification || point.radialPosition) && !pointReplacementProblem(plan, point, replacements)
         ? routePointExport(point, format).text : text;
     }
-    const origin = plan.waypoints.find(point => point.tokenIndex === index - 1)?.feature;
-    const destination = plan.waypoints.find(point => point.tokenIndex === index + 1)?.feature;
+    const origin = firstByToken.get(index - 1)?.feature;
+    const destination = firstByToken.get(index + 1)?.feature;
     const expanded = origin && destination ? preferredRouteText(tec, { origin, destination }) : undefined;
     return expanded ? expanded.split(' ').slice(1, -1).join(' ') : entry.text;
   }).filter(Boolean).join(' ').split(' ').map(token => exportCoordinate(token, format)).join(' ');
@@ -54,13 +58,15 @@ export function routePointExport(point: RouteWaypoint, format: RouteExportFormat
 }
 
 export function routeExportNotes(plan: RoutePlan, format: RouteExportFormat): string[] {
+  const replacements = replacementIndex(plan), resolved = new Set<string>();
   const notes = plan.waypoints.flatMap(point => {
+    if (point.edit) resolved.add(point.edit.entryId);
     if (!point.identification && !point.radialPosition) return [];
-    if (pointReplacementProblem(plan, point)) return ['Published route identifiers are retained to preserve route constraints.'];
+    if (pointReplacementProblem(plan, point, replacements)) return ['Published route identifiers are retained to preserve route constraints.'];
     const note = routePointExport(point, format).note;
     return note ? [note] : [];
   });
-  if (plan.entries.some(entry => parseRadialDefinition(entry.text) && !plan.waypoints.some(point => point.edit?.entryId === entry.id))) {
+  if (plan.entries.some(entry => parseRadialDefinition(entry.text) && !resolved.has(entry.id))) {
     notes.push('Unresolved radial positions are retained as entered; verify them before using this export.');
   }
   if (plan.profile) notes.push('Route text omits altitude settings.');

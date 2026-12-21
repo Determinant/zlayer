@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { decode } from 'fast-png';
 import { prepareGlobalPressure } from '../../tools/info-server/pressure-worker';
 import { digest } from '../../tools/info-server/upstream';
 import { pressureFixture } from '../fixtures/global-pressure';
@@ -484,27 +485,26 @@ for (const [width, height] of [[393, 852], [320, 568], [852, 393]] as const) {
       await page.locator('.awc-progs-controls .awc-source-status > summary').click();
       await body.evaluate(e => { e.scrollTop = 0; });
       await page.locator('.awc-tab-content:not([hidden])').evaluate(e => { e.scrollTop = 0; });
-      const screenshot = await page.screenshot({ path: testInfo.outputPath('progs-phone.png'), animations: 'disabled' });
-      const thumb = await page.evaluate(async png => {
+      // Read the screenshot directly. A canvas round trip can alter individual channels.
+      const png = decode(await page.screenshot({ path: testInfo.outputPath('progs-phone.png'), animations: 'disabled' }));
+      const thumb = await page.evaluate(() => {
         const slider = document.querySelector<HTMLInputElement>('.awc-time-slider')!, box = slider.getBoundingClientRect();
         const padding = parseFloat(getComputedStyle(slider).paddingBottom);
         const x = box.x + 8 + (Number(slider.value) - Number(slider.min)) / (Number(slider.max) - Number(slider.min)) * (box.width - 16);
         const y = box.y + (box.height - padding) / 2;
         const tick = document.querySelector('.awc-time-mark[data-selected] > i')!.getBoundingClientRect();
-        const bitmap = await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob());
-        const canvas = document.createElement('canvas'); canvas.width = bitmap.width; canvas.height = bitmap.height;
-        const ctx = canvas.getContext('2d')!; ctx.drawImage(bitmap, 0, 0); bitmap.close();
-        const scale = canvas.width / innerWidth, pixels = [];
-        // These interior thumb pixels overlap the colored selected tick below
-        // the track; the tick must not paint over the circular handle.
-        for (const dx of [-1, 0, 1]) for (const dy of [5, 6]) {
-          pixels.push([...ctx.getImageData(Math.round((x + dx) * scale), Math.round((y + dy) * scale), 1, 1).data].slice(0, 3));
-        }
-        return { overlap: tick.top < y + 5 && tick.bottom > y + 6, pixels };
-      }, screenshot.toString('base64'));
+        return { x, y, viewportWidth: innerWidth, overlap: tick.top < y + 5 && tick.bottom > y + 6 };
+      });
       expect(thumb.overlap).toBe(true);
-      expect(thumb.pixels).toEqual(Array.from({ length: 6 }, () => [133, 230, 219]));
-      await page.addStyleTag({ content: '.awc-product-tabs > button { font-size:18px; letter-spacing:.12em; line-height:1.5; }' });
+      // The selected tick overlaps these interior pixels and must stay behind the handle.
+      const scale = png.width / thumb.viewportWidth;
+      for (const dx of [-1, 0, 1]) for (const dy of [5, 6]) {
+        const x = Math.round((thumb.x + dx) * scale), y = Math.round((thumb.y + dy) * scale);
+        const offset = (y * png.width + x) * png.channels;
+        expect([...png.data.slice(offset, offset + 3)]).toEqual([133, 230, 219]);
+      }
+      await page.addStyleTag({ content: '.awc-product-tabs [role="tab"] { font-size:18px; letter-spacing:.12em; line-height:1.5; }' });
+      await expect(tabs.getByRole('tab').first()).toHaveCSS('font-size', '18px');
       expect(await tabs.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
     });
   });

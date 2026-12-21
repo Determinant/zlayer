@@ -1,6 +1,6 @@
 import { selectLayerStore } from '../../core/layers/store';
 import { ahrsControlStatus } from './control-status';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { RoutePlan } from '@zlayer/domain';
 import { useLayerSnapshot } from '../../core/layers/use-snapshot';
 import { usePersistentRecord } from '../../core/ui/use-persistent-state';
@@ -52,7 +52,8 @@ export function AhrsTool({ layer, route, revision, visible = true }: {
   }, [layer]);
   const active = visible && pageVisible;
   const magneticModel = useMagneticModel(revision, active, fetchMagneticModel);
-  useEffect(() => layer.setVisible(active), [layer, active]);
+  const simulated = useLayerSnapshot(layer.simulated);
+  useLayoutEffect(() => layer.setVisible(active), [layer, active, simulated]);
   const source = useMemo(() => selectLayerStore({ getSnapshot: layer.getSnapshot,
     subscribe: (listener: () => void) => active ? layer.subscribe(listener) : () => {},
   }, ahrsControlStatus), [layer, active]);
@@ -66,11 +67,12 @@ export function AhrsTool({ layer, route, revision, visible = true }: {
   const fullScreenButton = useRef<HTMLButtonElement>(null);
   const testDisplay = useRef<HTMLDivElement>(null);
   useEffect(() => { if (!active) setTesting(false); }, [active]);
+  useEffect(() => { setTesting(false); setConfirming(false); setHeading(''); }, [simulated]);
   useEffect(() => { if (testing) testDisplay.current?.scrollIntoView({ block: 'start' }); }, [testing]);
   useEffect(() => () => layer.stop(), [layer]);
   const setup = confirming || state.phase === 'idle' || state.phase === 'error';
   const calibrating = state.phase === 'calibrating' || state.phase === 'requesting';
-  const keepAwake = active && (testing || calibrating || state.phase === 'ready');
+  const keepAwake = active && (testing || simulated || calibrating || state.phase === 'ready');
   useEffect(() => {
     if (!keepAwake || !navigator.wakeLock) return;
     let cancelled = false, lock: WakeLockSentinel | undefined;
@@ -91,25 +93,28 @@ export function AhrsTool({ layer, route, revision, visible = true }: {
   return <PanelSurface expanded={expanded} onExitFullScreen={() => setFullScreen(false)} fullScreenButton={fullScreenButton}
     className="ahrs-window" role={expanded ? 'dialog' : 'presentation'} aria-label={expanded ? 'AHRS full screen' : undefined}>
     <section className="ui-toolbox ahrs-tool" aria-label="AHRS toolbox">
-      <header className="ahrs-heading"><h3 className="ui-toolbox-title">Attitude</h3>
+      <header className="ahrs-heading"><h3 className="ui-toolbox-title">{simulated ? 'SIM · AHRS' : 'Attitude'}</h3>
         <div className="ahrs-heading-actions">
-          <AhrsRecorderControl layer={layer} visible={active} onStart={() => {
+          <AhrsRecorderControl layer={layer} visible={active} simulated={simulated} onStart={() => {
             setTesting(false);
             return layer.startRecording({ userAgent: navigator.userAgent,
               appScript: document.querySelector<HTMLScriptElement>('script[type="module"]')?.src ?? null });
           }} />
           <FullScreenButton expanded={expanded} button={fullScreenButton} onClick={() => setFullScreen(value => !value)}
-            className="ui-button ui-button--compact ui-button--icon ahrs-header-button" iconSize={expanded ? 20 : 14} />
+            className="ui-button ui-button--icon ahrs-header-button" iconSize={expanded ? 20 : 14} />
         </div>
         <span className={`ahrs-gps${testing ? ' is-test' : state.gpsUsable ? ' is-live' : ''}`}><i />{testing ? 'TEST' : state.gpsLive ? state.gpsUsable ? 'GPS live' : 'GPS · low speed' : 'No GPS'}</span>
       </header>
       <div className="ahrs-content panel-scroll">
         <div hidden={testing} className="ahrs-display">
-          <AhrsInstruments layer={layer} active={active && !testing} route={route}
+          <AhrsInstruments key={simulated ? 'sim' : 'device'} layer={layer} active={active && !testing} route={route}
             magneticModel={magneticModel} diagnostics />
         </div>
         {testing && <div ref={testDisplay}><InstrumentTest active={active} magneticModel={magneticModel} /></div>}
-        {setup ? <form className="ahrs-setup" onSubmit={event => {
+        {simulated ? <div className="ahrs-actions">
+          <p role="status">{state.attitudeMessage}</p>
+          {!state.gpsLive && <div><button type="button" className="ui-button ui-button--compact" onClick={layer.retryGps}>Retry bridge</button></div>}
+        </div> : setup ? <form className="ahrs-setup" onSubmit={event => {
           event.preventDefault(); setConfirming(false); setTesting(false);
           void layer.calibrate(mount, heading.trim() === '' ? undefined : Number(heading));
         }}>
@@ -119,7 +124,7 @@ export function AhrsTool({ layer, route, revision, visible = true }: {
           <label className="ui-field">Device mount<select className="ui-input ui-input--compact" value={mount} onChange={event => setMount(event.target.value as Mount)}>
             <option value="upright">Upright · screen facing you</option><option value="flat">Flat · top edge forward</option>
           </select></label>
-          <details className="ui-disclosure"><summary>True heading (optional)</summary>
+          <details className="ui-disclosure ui-disclosure--compact"><summary>True heading (optional)</summary>
             <p>A known true heading initializes direction once during calibration. Otherwise, moving GPS supplies an estimated heading carried by the gyros. Changing flight motion can refine heading; REL is used only until a geographic reference is available.</p>
             <label className="ui-field">True heading · degrees<input className="ui-input ui-input--compact" type="number" min="0" max="359.9" step="any" inputMode="decimal"
               value={heading} onChange={event => setHeading(event.target.value)} placeholder="Use GPS when available" /></label>
@@ -144,9 +149,9 @@ export function AhrsTool({ layer, route, revision, visible = true }: {
             {!state.gpsLive && <button className="ui-button ui-button--compact" type="button" onClick={layer.retryGps}>Retry GPS</button>}
             <button className="ui-button ui-button--compact" type="button" onClick={() => { setTesting(false); layer.stop(); }}>Stop</button></div>
         </div>}
-        <button type="button" className="ui-button ui-button--quiet ui-button--compact ahrs-secondary ahrs-test-toggle" aria-pressed={testing} onClick={() => setTesting(value => !value)}>
+        {!simulated && <button type="button" className="ui-button ui-button--quiet ui-button--compact ahrs-secondary ahrs-test-toggle" aria-pressed={testing} onClick={() => setTesting(value => !value)}>
           {testing ? 'Stop test' : 'Test'}
-        </button>
+        </button>}
       </div>
       <footer className="ui-meta ahrs-footnote">Experimental attitude · not flight validated</footer>
     </section>

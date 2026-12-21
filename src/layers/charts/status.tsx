@@ -8,8 +8,7 @@ export type ChartStatusInput = {
 export function ChartStatus({ chartSelection, chartCacheState, activeChartTitle, activeChartCount,
   savedEditions, savedEditionDetails, routingRevision }: ChartStatusInput) {
   return <div className="map-badge" aria-label="Chart status">
-    <span>{chartSelection.base ? chartCacheState === 'preparing' ? 'CACHE'
-      : chartCacheState === 'ready' ? 'MBTILES' : 'OFFLINE' : 'WEBGL'}</span>
+    <span>{chartSelection.base ? chartCacheState === 'ready' ? 'MBTILES' : 'CACHE' : 'WEBGL'}</span>
     <strong>{chartSelection.base && chartCacheState === 'preparing' ? 'Preparing whole-file chart cache…'
       : chartSelection.base && chartCacheState === 'unavailable' ? 'Whole-file chart cache unavailable'
       : chartSelection.base ? `${activeChartTitle} · ${activeChartCount} charts` : 'Base map'}</strong>

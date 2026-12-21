@@ -101,6 +101,8 @@ export type RouteLeg = {
   distanceNm: number;
   approachPhase?: 'approach' | 'missed';
   geometry?: PointGeometry['coordinates'][];
+  /** Start of the displayed VTF extension for this specific FAF occurrence. Excluded from leg distance. */
+  finalExtensionStart?: PointGeometry['coordinates'];
 };
 export type RouteIssue = AirwayRouteIssue | ProcedureRouteIssue | TecRouteIssue | {
   tokenIndex: number;

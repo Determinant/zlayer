@@ -9,7 +9,7 @@ const report = fixture.reports.find((value: { icaoId: string }) => value.icaoId 
 
 test('deployment check exercises the same-origin TAF route and validates a real forecast', async () => {
   await checkTafApi(origin, async (input, init) => {
-    assert.equal(String(input), `${origin}/api/weather/tafs.json?ids=KSFO&format=json`);
+    assert.equal(String(input), `${origin}/info-server/api/weather/tafs.json?ids=KSFO&format=json`);
     assert.equal(init?.cache, 'no-store');
     assert.ok(init?.signal instanceof AbortSignal);
     return Response.json([report]);

@@ -349,7 +349,7 @@ Persistence is a retention request, not reserved disk space. Quotas are estimate
 can exceed free device space. Quota/write failures leave the job incomplete and
 retryable; no “Saved” claim is made for files that only reached memory. Browser/user
 site-data deletion can still erase everything. Storage is scoped to the app's origin:
-downloads on localhost or another hostname do not migrate to `zlayer.tedyin.com`.
+downloads on localhost or another hostname do not migrate to `zlayer.fly`.
 
 References: [WebKit storage policy](https://webkit.org/blog/14403/updates-to-storage-policy/),
 [PWA offline data](https://web.dev/learn/pwa/offline-data), and

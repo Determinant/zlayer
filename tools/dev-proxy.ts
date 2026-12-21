@@ -1,11 +1,14 @@
 import type { ProxyOptions } from 'vite';
 
 // Preserve the selected backend in dev sessions started before the server rename.
-const infoOrigin = process.env.INFO_API_ORIGIN || process.env.WEATHER_API_ORIGIN || 'https://zlayer.tedyin.com';
+const infoOrigin = process.env.INFO_API_ORIGIN || process.env.WEATHER_API_ORIGIN || 'https://zlayer.fly';
 
 // Local development only; production publishes the static app in dist/.
 export const developmentProxy = {
   // Reuse production's prepared data. Override only when developing the backend.
+  '/info-server/': {
+    target: infoOrigin, changeOrigin: true, proxyTimeout: 60_000,
+  },
   '/api/weather/': {
     target: infoOrigin, changeOrigin: true, proxyTimeout: 60_000,
   },

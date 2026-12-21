@@ -32,40 +32,62 @@ meaning until edited or reset. The editor identifies those saved settings.
 Conflicts remain visible while the graph is collapsed.
 The altitude button fills its cell. Waypoint rows remain 32px high. The existing
 **Leg** and **Total** columns share compact [time, distance and fuel values](#time-and-fuel).
-On narrow screens,
-the table scrolls horizontally; heading, GS and metric values stay on one line.
-The profile and footer stay within the viewport while the table moves. The
-aircraft button shows only the shared settings icon when the profile is at most
-720px wide. At 640px and below, Profile and aircraft settings share the first
-row. Cruise and ETD inputs align side by side below, with labels above them;
-Now sits beside the ETD label. These choices follow the panel's
-available width, including on tablets. NavLog reserves at least 220px of height
-when space allows, bounded by the live workspace height. Its content scrolls
+On narrow screens the table scrolls horizontally. Heading, GS and metric values
+stay on one line.
+The profile and footer stay within the viewport while the table moves.
+Cruise, ETD and aircraft settings share one row above the graph. At panel widths
+of 720px or less, the aircraft button shows only the settings icon. At 560px or
+less, the Cruise and ETD labels move above their controls and the weather status
+moves below ETD. NavLog reserves at least 220px of height when space allows,
+bounded by the live workspace height. Its content scrolls
 vertically in short landscape windows and when the keyboard reduces that space.
 
 Terrain, airspace and TFR queries share one horizontal path identity. They
 start on demand with the profile open. Stowing the drawer suspends these
 queries and preserves the mounted plot for reopening.
 
-**Profile** above the table expands the graph; it starts collapsed and remembers
-the choice. The default cruise altitude, ETD and aircraft settings stay accessible
-while collapsed. The aircraft button shares the application's settings glyph.
-**ETD** accepts a UTC date and 24-hour time as `YYYY-MM-DD HH:mm`; Enter or leaving the field
-applies it. Invalid or past input shows an error without changing the flight.
-The separate **Now** button resets to the current instant and resumes the live
-clock. Typed departures return to Now when they elapse, including after app
-suspension. The controls align with Cruise. **UTC · Synced with Weather** means
-changing ETD updates Weather's timeline and selecting a future frame sets ETD.
-When a pinned frame elapses or the pilot browses past observations, Weather keeps
-its selection and **UTC · Weather history · ETD Now** appears below the controls.
-A typed time survives field changes and unavailable forecast data, and
-route winds interpolate within coverage. Unloading AWC disables the controls with
-**Enable AWC Weather**.
+The **Profile** disclosure sits directly above the graph. Its compact summary
+aligns with the NavLog heading at the shared 12px inset. Click the row or use
+Enter or Space to toggle it. It starts expanded and remembers the pilot’s choice.
+Without an aircraft, gray dashes still show cruise targets for each leg. A
+calculated flight path requires aircraft performance.
+The default cruise altitude, ETD and aircraft settings stay accessible
+while collapsed and before the first waypoint. This lets the
+[ruler](../ruler/README.md#optional-cruise-estimate) use the same settings
+without a route. The profile disclosure and graph wait for a resolved waypoint.
+
+## Departure time
+
+The **ETD** button shows UTC as `YYYY-MM-DD HH:mm`. Select it to open
+**Departure**. The picker starts in **Local** using the device time zone.
+Switching between **Local** and **UTC** converts a valid draft without changing
+the departure instant. The preview shows both clocks and includes both dates
+when they differ. The browser controls the date and time field formats.
+
+- **Apply** sends the selected minute to the flight and Weather as a UTC instant.
+  Invalid, skipped or past times show an error and leave the flight unchanged.
+  When clocks move back, check the zone and UTC preview. Select **UTC** to
+  choose either occurrence of a repeated local time.
+- **Now** immediately closes the dialog and resumes the live clock. Scheduled
+  departures also return to Now when they elapse, including after app suspension.
+- **Cancel** and Escape discard edits.
+
+**UTC · Synced with Weather** means changing ETD updates Weather's timeline
+and selecting a future frame sets ETD. When a pinned frame elapses or the pilot
+browses past observations, Weather keeps its selection and **UTC · Weather
+history · ETD Now** appears below the button. A scheduled time survives field
+changes and unavailable forecast data, and route winds interpolate within
+coverage. Unloading AWC disables the button with **Enable AWC Weather**.
+
+## Cruise altitude and comparisons
+
 When Terrain uses **Route + Clearance**, its **Cruise altitude** control and the
 NavLog edit the same route-owned default cruise altitude through the plugin
 bridge. Entering that mode reads the current route value; it never replaces the
-route with a previously selected terrain altitude. Terrain's map coloring uses
-that same value. The linked control accepts the route's −1,500–18,000 ft range
+route with a previously selected terrain altitude. On the active route the map
+uses the local NavLog flight altitude wherever the profile has a solved path.
+Without an aircraft or during a route preview it uses the default cruise target.
+The linked control accepts the route's −1,500–18,000 ft range
 and preserves fractional input. Viewport clearance keeps Terrain's independent
 altitude, and Elevation mode has no altitude comparison. If Routes is unloaded,
 Terrain returns to its independent control; reconnecting uses the current route.
@@ -76,14 +98,21 @@ target still in use.
 With an aircraft selected, **Compare cruise targets** in the expanded profile
 shows the current route and supported targets 2,000 ft above and below it. Each
 alternative runs the same calculation with the same aircraft, pilot constraints,
-leg overrides and departure selection. Check the wind status, elapsed minutes,
-fuel and first planning issue for each. Opening the comparison starts its
-forecast requests. Closing it, the graph or NavLog cancels preview demand.
+leg overrides and actual departure instant. The current target reuses the
+main solution. The preview waits for a successful main refresh and checks
+the [forecast run](winds.md#cruise-comparisons) before offering **Use**. Each row shows elapsed
+minutes, fuel, wind status, the percentage of trip time with wind coverage
+when known, and the first planning issue. Different coverage percentages
+trigger a warning because the estimates use different amounts of still air.
+The compact panel uses 12px type for
+altitude, minutes and fuel, with 11px metadata for wind status and issues.
+Opening the comparison starts its forecast requests. Closing the comparison,
+the graph or NavLog cancels preview demand.
 Only **Use** changes the default cruise target. These comparisons provide no
 directional, regulatory or terrain screening.
 Dialogs use core's native modal lifecycle and shared buttons/fields. Escape
 closes the editor first and returns to the still-open NavLog.
-The toolbar and editors use slim 32px controls, including on touch screens. The
+The toolbar and editors use compact 32px controls, including on touch screens. The
 altitude editor keeps Reset, Cancel and Apply in one footer row.
 The title and action row stay visible while the form body scrolls on short screens.
 Long fix names and help text wrap. Aircraft storage/save errors sit above the
@@ -91,7 +120,7 @@ actions, preserve the entered values, and remain visible without scrolling to
 the end of the form. Performance assumptions use a native disclosure; fuel
 inheritance guidance stays beside the performance fields.
 Editor guidance uses 12px supporting text; units and secondary metadata use 11px.
-Disclosures use the shared slim summary, with the same density in source notes,
+Disclosures use the shared compact summary, with the same density in source notes,
 failure details and aircraft assumptions. Profile status, selection and warning
 blocks align to the NavLog's 12px horizontal inset. Plot axes and the terrain
 legend use 10px text; airspace and clearance labels use 11px.
@@ -107,12 +136,14 @@ Width, Zoom and Terrain share a compact label-column width so the first legend
 swatch and both slider tracks start at the same horizontal position, including
 on phones. The selected terrain range appears after its slider.
 The graph supports horizontal **1–32× zoom** using its compact slider, −/+
-buttons, mouse wheel or a two-finger pinch. Drag with a mouse or one finger to
-pan. Horizontal wheel scrolling (or Shift+wheel) also pans; **Fit** restores the
+buttons, mouse wheel or a two-finger pinch. Drag sideways with a mouse or one
+finger to pan the zoomed graph. A one-finger swipe up or down on the graph
+scrolls NavLog with native momentum and keeps the displayed distance range in place.
+Horizontal wheel scrolling (or Shift+wheel) also pans. **Fit** restores the
 whole route. With the graph focused, +/− zoom, arrow keys pan and Home fits.
-Wheel and pinch zoom around the pointer or fingers. Plot content clips at the
+Wheel and pinch zoom around the pointer or fingers. Panning and zooming affect
+only the graph. The surrounding NavLog remains scrollable. Plot content clips at the
 axes, and fix labels remain spaced by their displayed positions.
-Gestures are confined to the graph; the surrounding NavLog remains scrollable.
 Zoom does not edit the route or resample terrain. It retains the existing bin
 resolution, survives altitude/corridor changes, and resets when route geometry
 changes. View position is not persisted.
@@ -134,9 +165,9 @@ distances, without changing the route's measured legs.
 The optional plugin bridge exposes the completed solution as the read-only
 `RoutesApi.flightProfile` store. The always-mounted RouteBar publishes the same
 wind-adjusted profile used by NavLog, including when its panel or graph is closed.
-Glide consumes this store for local route altitude without another profile or wind
-calculation. Background refreshes retain the completed solution; route edits and
-provider changes follow the same invalidation rules as the displayed flight.
+Glide and Terrain consume this store for local route altitude without another
+profile or wind calculation. Background refreshes retain the completed solution.
+Route edits and provider changes follow the same invalidation rules as the displayed flight.
 Consumers share the domain's altitude interpolation and preserve unsolved gaps.
 
 - Initial climb and final descent at ground operations remain automatic.
@@ -153,9 +184,10 @@ Consumers share the domain's altitude interpolation and preserve unsolved gaps.
   crossings, the planner flags the range unless a field operation or hard
   limit precludes level flight. No published MEA or terrain guarantee is implied.
 - The Cruise climb mode uses the aircraft's cruise-climb performance. Vy and Vx read the
-  corresponding preset from the aircraft snapshot. Custom stores KIAS and
-  ft/min for this leg. The editor shows the active speed and rate and expands
-  numeric inputs only for Custom. A missing preset remains an explicit issue.
+  corresponding preset from the aircraft snapshot. Custom starts with the selected
+  preset's speed, unit and rate when available. It stores KIAS or KTAS and
+  ft/min for this leg. The editor shows the active speed, unit and rate and expands
+  editable fields only for Custom. A missing preset remains an explicit issue.
   Choosing Cruise clears the climb override unless a legacy route-wide
   Vy/Vx selection still applies.
 - Selected SIDs identify departure airports; if none are selected, only the first
@@ -224,19 +256,22 @@ Consumers share the domain's altitude interpolation and preserve unsolved gaps.
   restrictions and ambiguous repeated fixes remain unchecked. The procedure
   note stays visible with the graph collapsed. Always consult the procedure chart.
 - Supported planning altitudes are −1,500 through 18,000 ft MSL. The selected
-  climb preset and descent preset supply constant vertical rates and indicated
-  speeds. An ISA density estimate at the aircraft's current altitude converts
-  low-speed IAS≈CAS to planning TAS; with no wind this is the assumed groundspeed.
-  Gradient is `60 × rateFpm / planningTas`. Weight, temperature and changes in
-  aircraft performance with altitude are not inferred. Cruise TAS and fuel-flow
+  climb and descent presets supply constant vertical rates. Each phase including
+  cruise holds its selected speed constant in the chosen unit. KIAS uses an ISA
+  density estimate at the aircraft's current altitude to convert low-speed
+  IAS≈CAS to planning TAS. KTAS supplies TAS directly. With no wind TAS is the
+  assumed groundspeed. Gradient is `60 × rateFpm / TAS`. Weight, actual temperature
+  and changes in aircraft performance with altitude are not inferred. Cruise speed and fuel-flow
   inputs also drive the [time and fuel calculation](#time-and-fuel).
 
-The still-air solver uses the integral of TAS/IAS over height as its internal
-coordinate. A constant IAS and vertical rate then give a constant distance
-gradient, preserving the existing forward/backward envelope calculation without
-another iterative solver. Authored bounds enter and leave as MSL feet. The graph
-samples the resulting curved climbs/descents at intervals no larger than 100 ft
-of height; flight calculations interpolate in the integral coordinate.
+The solver keeps crossing bounds in MSL feet. For each direction independently,
+it integrates TAS/IAS over height for KIAS and uses ordinary feet for KTAS.
+These coordinates give constant still-air gradients at the entered vertical
+rate. The forward and backward envelopes meet directly when both phases use
+the same unit. For a mixed-unit peak or valley the solver locates the intersection
+by bisection in distance, comparing both altitudes in feet. The graph samples
+at intervals no larger than 100 ft of height. Flight calculations and map
+consumers interpolate each segment in its own coordinate.
 
 The graph shows calculated paths, gray dashed cruise targets and sampled terrain
 maxima. **TOC** and **TOD** mark the top of climb and top of descent on the solved
@@ -268,10 +303,10 @@ The first row has no incoming leg and starts cumulative values at zero.
 [forecast winds](winds.md). Both the graph and table use that same solution.
 The altitude solver and both consumption paths share `profilePhasePerformance`
 for climb selection, phase speed/rate and fuel fallback.
-Climbing and descending segments convert their selected indicated speeds to TAS
-at the aircraft's altitude. Vertical-phase time is `abs(height change) / rateFpm`,
-preserving the entered rate in both still air and wind. Level segments use entered
-cruise TAS; their time is `60 × distanceNm / GS`, in minutes. Fuel is time multiplied
+Vertical-phase time is `abs(height change) / rateFpm`, preserving the entered
+rate in both still air and wind. Level segments use cruise TAS at the solved
+altitude, even when different from the default target. Their time is
+`60 × distanceNm / GS`, in minutes. Fuel is time multiplied
 by the phase's GPH divided by 60. Named climb presets and descent use their own
 fuel overrides, falling back to cruise GPH; a custom climb likewise uses cruise
 GPH unless its saved performance explicitly supplies a flow. Zero is a valid flow.
@@ -308,10 +343,15 @@ wind availability. Unknown or partial route totals retain their existing rules.
 The **Aircraft Performance** dialog identifies each saved preset with **Profile
 Name**, allowing multiple performance profiles for the same aircraft.
 
-The performance table starts with **Cruise speed** (KTAS), followed by Cruise
-climb, Descent, Vy and Vx (KIAS with ft/min). Its **Fuel · GPH** column uses US
-gallons per hour. Cruise fuel flow is the default for all phases. Each other row
-can override it; a blank field inherits the current cruise value, shown as its
+Each speed has its own KIAS or KTAS selector. **Cruise speed** defaults to
+KTAS. Cruise climb, Descent, Vy and Vx default to KIAS with rates in ft/min.
+Changing the unit keeps the entered number. A vertical phase spans multiple
+altitudes, so no single conversion preserves its entire speed profile.
+Choosing a unit alone leaves an empty optional preset unconfigured.
+
+The **Fuel · GPH** column uses US gallons per hour. Cruise fuel flow is the
+default for all phases. Each other row can override it. A blank field
+inherits the current cruise value, shown as its
 placeholder. Changing cruise fuel updates inherited values without replacing
 explicit overrides. All fuel fields are optional. If both a phase override and
 cruise fuel are absent, that phase's fuel flow remains unknown, not zero.
@@ -367,7 +407,11 @@ Existing `at` entries retain their point-only meaning. A crossing floor uses
 Only `between` adds a required `maximumAltitudeFt` at or above `altitudeFt`.
 Each leg override has optional `altitudeFt`, `minimumAltitudeFt`, `maximumAltitudeFt`
 and `climb` fields, with at least one present. `climb` contains a preset `mode` or
-`{ mode: 'custom', performance: { iasKt, rateFpm } }`. Old altitude-only overrides
+a custom value such as `{ mode: 'custom', performance: { tasKt, rateFpm } }`.
+Cruise requires exactly one of `cruiseTasKt` or `cruiseIasKt` (20–500 kt).
+Each configured climb, descent or custom performance requires exactly one
+of `iasKt` or `tasKt` (20–400 kt). This keeps the units of older aircraft,
+drafts and stash snapshots explicit without rewriting their values. Old altitude-only overrides
 remain valid. Both leg bounds use the supported altitude range and inverted
 ranges are rejected. The same validated object is
 retained by Route Stash and ordinary draft edits and normalization.
@@ -387,6 +431,10 @@ a different point or reversed edge. Profile reports unchecked settings during
 reference loading, retries, partial failures and unresolved routing. **Clear unmatched**
 becomes available only after a successful, settled reference load with all entries
 resolved. The action rechecks draft identity before deleting settings.
+An open altitude editor follows the selected occurrence across equivalent
+reference reloads and wind updates. If that occurrence, the incoming leg,
+its constraints or the aircraft changes, the editor preserves the entered
+values and blocks Apply and Reset until reopened.
 Expansion that creates new entry identities can
 leave unmatched settings; it never guesses a mapping. A fresh route import or
 clear starts a new plan.
@@ -395,8 +443,11 @@ Aircraft live in the Routes-owned `aircraft` storage slot as a validated version
 library. Save/delete performs a locked read/change/write and checks the expected
 previous record. Storage failures do not report success or overwrite unreadable
 records. New, Duplicate, Save & use, and Delete operate locally. Saved routes
-retain their aircraft snapshot even after a library edit or deletion; selecting
-and saving another aircraft explicitly updates the route.
+retain their aircraft snapshot even after a library edit or deletion.
+The selector lists **Route aircraft snapshot** separately. If its ID now
+belongs to a different library version, **Save copy & use** keeps that version
+intact and attaches a new aircraft to the route. Selecting a saved aircraft
+explicitly loads its current library values.
 
 ## Terrain bridge
 
@@ -420,9 +471,10 @@ line breaks wherever its own corridor is incomplete, while unknown full-width
 coverage retains its hatch. The graph includes a compact **Width** legend with
 spaced swatch/percentage pairs for **100%**, **50%** and **25%** of the corridor.
 These maximum-height corridors can differ from the map's interpolated contours.
-In Route + Clearance, the map compares the shared default cruise altitude;
-this profile uses calculated flight altitude along the route, including climb,
-descent and overrides. Higher sampling
+In [Route + Clearance](../terrain/README.md#selected-altitude-and-clearance),
+the map and graph share the calculated climb, descent and overrides. Map colors
+compare the local altitude with the upper edge of each contour band. The graph
+subtracts the sampled maxima in its selected corridor. Higher sampling
 detail reduces off-corridor peak contamination, but cell and distance-bin
 footprints still limit the location of a reported maximum.
 
@@ -494,7 +546,9 @@ cases verify that automatic fixes change neither the path, consumption nor
 cruise warnings. The KOAK–ALTAM–MOD–KMPI–CAINS–coordinate–KMMH regression
 uses fixed reference geometry with 500 ft/min climb/descent and an assumed
 80 KIAS climb / 100 KIAS descent; it verifies the low ALTAM crossing and recovery
-from an arrival above field elevation. Consumption tests cover phase speeds,
+from an arrival above field elevation. Mixed-unit cases check peak and valley
+intersections, cruise at a constrained level, and wind-adjusted distances.
+Consumption tests cover phase speeds,
 fuel inheritance and zero flows, missing data and unrounded cumulative totals. Procedure
 cases cover fixed arcs, VTF, open maneuver prefixes, runway versus non-runway MAP
 endpoints, one level hold circuit, and preservation of measured route distance.

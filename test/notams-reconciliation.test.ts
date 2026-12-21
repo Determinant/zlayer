@@ -16,6 +16,7 @@ import { createNotamResponder } from '../tools/info-server/notams/http';
 import { aixm } from './fixtures/notams';
 import associationCapture from './fixtures/notams-association-2026-10-09.json';
 import representationCapture from './fixtures/notams-representations-2026-10-09.json';
+import odpCapture from './fixtures/notams-odp-2026-12-19.json';
 import scheduleCapture from './fixtures/notams-schedule-2026-10-13.json';
 import { NotamIndex } from '../tools/info-server/notams/index';
 import { createInfoServer } from '../tools/info-server/server';
@@ -42,7 +43,7 @@ assert.ok(isRecord(evidence) && typeof evidence.checkedAt === 'number' &&
   Array.isArray(evidence.issues) && evidence.issues.every(isNotamSourceIssue));
 const miami = evidence.issues.find(i => i.locations.includes('MIA'))!;
 const joh = evidence.issues.find(i => i.locations.includes('JOH'))!;
-const newerRepresentations = representationCapture.issues.map((raw): NotamSourceIssue => {
+const newerRepresentations = [...representationCapture.issues, ...odpCapture.issues].map((raw): NotamSourceIssue => {
   const issue: unknown = raw; assert.ok(isNotamSourceIssue(issue)); return issue;
 });
 const scheduleIssues = scheduleCapture.issues.map((raw): NotamSourceIssue => {
@@ -52,7 +53,7 @@ const issues = [...new Map(snapshots.flatMap(s => s.issues ?? []).map(issue => [
   ...representationIssues, ...cancellations.issues, ...schedules.issues, miami,
   ...newerRepresentations, ...scheduleIssues];
 const now = Math.max(...snapshots.map(s => s.feed.checkedAt!), renderings.checkedAt, cancellations.checkedAt, schedules.checkedAt,
-  evidence.checkedAt, Date.parse(representationCapture.capturedAt), Date.parse(scheduleCapture.capturedAt));
+  evidence.checkedAt, Date.parse(representationCapture.capturedAt), Date.parse(scheduleCapture.capturedAt), odpCapture.checkedAt);
 function changed(record: NotamRecord, fields: Partial<NotamRecord>) {
   const { revision: _revision, ...facts } = { ...record, ...fields };
   return recordWithRevision(facts);
@@ -128,7 +129,7 @@ test('association disputes qualify filing-scope content without asserting an air
 });
 
 test('captured source pairs reconcile in both arrival orders without losing raw translations or source time', () => {
-  assert.equal(issues.length, 30);
+  assert.equal(issues.length, 31);
   for (const issue of issues) for (const variants of [issue.variants, [...issue.variants].reverse()]) {
     let collection = collectNotamRecords({ records: [] }, [variants[0]!]);
     collection = collectNotamRecords(collection, variants.slice(1));

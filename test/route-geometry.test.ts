@@ -6,13 +6,15 @@ import type { LayerSpecification } from 'maplibre-gl';
 import type { FeatureCollectionResponse } from '@zlayer/contracts';
 import { createRouteResolver, distanceNm, greatCircleCoordinates, routeLegCoordinates, routeCoordinateFeature, routeDraftFromText, routeDraftText } from '@zlayer/domain';
 import { fitRoute } from '../src/layers/routes/map-camera';
-import { navLogRows } from '../src/layers/routes/navlog-rows';
+import { navLogRows } from './helpers/navlog';
 import { unproject } from '../src/layers/terrain/geometry';
 import { insertRouteFeature } from '../src/layers/routes/draft';
 import { createRouteRemovalResolver } from './helpers/route-removal';
 import { unwrapRouteCoordinates } from '../src/layers/routes/geometry';
 import { routeEditProperties, routeEditTarget } from '../src/layers/routes/editing';
-import { installRouteLayers, syncRoute, ROUTE_SOURCE_ID, ROUTE_DRAG_SOURCE_ID, RECOMMENDATION_SOURCE_ID } from '../src/layers/routes/renderer';
+import { installRouteLayers, ROUTE_DRAG_SOURCE_ID, RECOMMENDATION_SOURCE_ID } from '../src/layers/routes/map-layers';
+import { syncRoute } from '../src/layers/routes/renderer';
+import { ROUTE_SOURCE_ID } from '../src/layers/routes/map-contract';
 import { routeSegments } from '../src/layers/terrain/geometry';
 import type { FeatureCollection } from 'geojson';
 

@@ -140,22 +140,19 @@ function icaoPart(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: s
   const reference = change === 'N' || conversion && change === 'R' && /^\d{2}\/\d{3}$/.test(id) && cursor.atField('Q)')
     ? '' : cursor.word(identity);
   if (reference === undefined) return fail('header');
-  const fields = icaoFields(cursor, allowMissingEnd, change === 'C' ? cancellationBody : undefined);
+  if (!cursor.takeField('Q)')) return fail('field-order');
+  const q = cursor.word(/^[A-Z0-9/]+$/)?.split('/');
+  if (q?.length !== 8) return fail('header');
+  const fields = icaoFields(cursor, q, allowMissingEnd, change === 'C' ? cancellationBody : undefined);
   return fields.ok ? { ok: true, value: { ...fields.value, identity: id, change, reference } } : fields;
 }
 
-function icaoFields(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?: string): RepresentationResult<IcaoFields> {
-  let state: 'q' | 'locations' | 'start' | 'end' | 'schedule' | 'body' | 'lower' | 'upper' | 'done' = 'q';
-  const result: IcaoFields = { q: [], locations: [], start: '', end: '',
+function icaoFields(cursor: Cursor, q: string[], allowMissingEnd: boolean, cancellationBody?: string): RepresentationResult<IcaoFields> {
+  let state: 'locations' | 'start' | 'end' | 'schedule' | 'body' | 'lower' | 'upper' | 'done' = 'locations';
+  const result: IcaoFields = { q, locations: [], start: '', end: '',
     schedule: '', body: '', lower: '', upper: '', segments: [] };
   while (state !== 'done') {
     switch (state) {
-      case 'q': {
-        if (!cursor.takeField('Q)')) return fail('field-order');
-        const q = cursor.word(/^[A-Z0-9/]+$/)?.split('/');
-        if (!q || q.length !== 8) return fail('header');
-        result.q = q; state = 'locations'; break;
-      }
       case 'locations': {
         if (!cursor.takeField('A)')) return fail('field-order');
         while (!cursor.atField('B)') && cursor.peek() !== 'PART') {
@@ -236,15 +233,24 @@ function icaoFields(cursor: Cursor, allowMissingEnd: boolean, cancellationBody?:
 
 /** FDC conversions may start at Q), without an ICAO notice number. This is
  * field evidence only: callers must bind it to a complete native notice. */
-export function parseFdcIcaoFields(source: string): RepresentationResult<Omit<IcaoFields, 'part'> & { representation: Representation }> {
+export function parseFdcIcaoFields(source: string, options: { allowOdpPlaceholder?: boolean } = {}):
+  RepresentationResult<Omit<IcaoFields, 'part'> & { representation: Representation }> {
   const representation = noticeRepresentation(source, true);
   if (!representation) return fail('limit');
-  const cursor = new Cursor(representation), result = icaoFields(cursor, false);
+  const cursor = new Cursor(representation);
+  if (!cursor.takeField('Q)')) return fail('field-order');
+  // One ODP rendering supplies a literal placeholder in place of code/traffic.
+  // Keep its seven fields verbatim. Only A through E can corroborate the notice.
+  const q = cursor.word(/^\S+$/)?.split('/');
+  if (!q) return fail('header');
+  const qualifiers = options.allowOdpPlaceholder && q.length === 7
+    ? [/^[A-Z]{4}$/, /^undefined$/, /^NBO$/, /^A$/, /^000$/, /^999$/, /^\d{4}[NS]\d{5}[EW]\d{3}$/]
+    : [/^[A-Z]{4}$/, /^Q[A-Z]{4}$/, /^(?:I|V|IV)$/, /^[NBOMK]{1,3}$/, /^[AEW]{1,3}$/,
+      /^\d{3}$/, /^\d{3}$/, /^\d{4}[NS]\d{5}[EW]\d{3}$/];
+  if (q.length !== qualifiers.length || !qualifiers.every((pattern, i) => pattern.test(q[i]!))) return fail('header');
+  const result = icaoFields(cursor, q, false);
   if (!result.ok) return result;
   if (!cursor.done || result.value.part) return fail('multipart');
-  const qualifiers = [/^[A-Z]{4}$/, /^Q[A-Z]{4}$/, /^(?:I|V|IV)$/, /^[NBOMK]{1,3}$/, /^[AEW]{1,3}$/,
-    /^\d{3}$/, /^\d{3}$/, /^\d{4}[NS]\d{5}[EW]\d{3}$/];
-  if (!qualifiers.every((pattern, index) => pattern.test(result.value.q[index]!))) return fail('header');
   const { part: _part, ...fields } = result.value;
   return { ok: true, value: { ...fields, representation } };
 }

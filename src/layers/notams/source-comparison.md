@@ -552,6 +552,17 @@ permitting arbitrary word removal. Every remaining word must agree; no frequency
 restriction, suffix, altitude limit or unrecognized prefix is discarded. The
 complete native body and all original translations remain intact.
 
+An AIRSPACE conversion may also repeat the native body's exact terminal altitude
+range in F/G, as captured in the [December 16 HRV issue](../../../test/fixtures/notams-hrv-limits-2026-12-16.json).
+Both fields must be present and match the literal lower/upper bounds, units and
+datum in that range. Supported bounds are `SFC` below, `UNL` above, two- or
+three-digit flight levels, or integer feet with explicit `AGL`/`MSL`. The complete
+E body still passes the same comparison. No unit conversion, inherited datum,
+Q-level substitution or search for scattered altitude values is permitted.
+Partial, differing or unbound F/G remain unresolved. This extends the domestic
+scope witness only; it retains all original text and does not validate the
+notice's operational accuracy or change the ICAO-identity path.
+
 Every retained conversion must meet these checks, except the captured legacy
 domestic NOTAMR conversion: its exact
 native notice number, station, interval and NAV body, and the same Q FIR, must
@@ -595,7 +606,7 @@ The scope evaluation returns either the proved supplied codes and witness, or
 the first failed check for each attempted witness. The merge consumes those same
 values; diagnostics do not rerun a weaker interpretation. Health includes this
 explanation for differing supplied associations alongside the independent text
-proof and differing fields. The [maintenance guide](../../../tools/info-server/maintenance.md)
+proof and differing fields. The [maintenance guide](../../../tools/info-server/maintenance.md#reading-a-source-comparison)
 documents the bounded diagnostic shape and interpretation.
 
 ### Comparison and retention
@@ -641,7 +652,7 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Purpose | Supplied `M → B → BO → NBO` upgrade chain | Record-bound complete notice; compare against the highest supplied purpose, retain every raw variant; missing/unknown values cannot be ranked |
 | Distribution annotation | Two exact terminal USNOF disclaimer forms described below | Active INTL NOTAMN; full enclosing notice/body agreement; originals retained |
 | Quality warnings and operational prose | Full content remains significant | `NOTAM SUBJECT TO QUERY`, exceptions, limitations and unfamiliar annotations are not ignorable formatting |
-| FDC ODP continuation | Existing complete native notice plus agreeing ICAO conversion | `source-text.ts` consumes every token; only the evidenced repeated footer/airport-heading boundary can vary |
+| FDC ODP continuation | Complete native notice plus agreeing ICAO airport, interval and body | [Continuation comparison](README.md#collection-and-delivery) consumes every token. Only exact footer/heading pairs or heading-only repeats after a period can vary. The observed Q placeholder is limited to the latter form. |
 | Unknown representation | No inferred equivalence | Keep bounded evidence and report `unproven`; known differing fields report `contradictory` |
 
 The existing [collection contract](README.md#collection-and-delivery) additionally

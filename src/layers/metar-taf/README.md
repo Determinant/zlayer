@@ -19,11 +19,10 @@ visibility, loading and cache ownership. The advisory toolbox lives in the left
 tab above Terrain; enabling advisories does not enable airport reports or change
 their clocks. Unimplemented catalog weather products are not shown as controls.
 
-The plugin is named **METAR/TAF** in the plugin list and startup status. Visible map
-report state and active airport report cards publish their own loading, cached,
-ready or unavailable status; card stowing/unmounting releases that demand. Startup
-shows this work as background activity, so slow observations or forecasts do not
-hold an otherwise usable workspace.
+**METAR/TAF** starts map and restored airport requests when the
+[workspace opens](../../../docs/architecture/workspace-startup.md#what-loads-after-opening).
+The map control and report cards show their own loading, cached, ready or
+unavailable state. Stowing or unmounting a card releases its demand.
 
 Navigation contributes airport data and visibility to map weather when available.
 Without navigation enabled, weather stays enabled but has no airport map demand or
@@ -80,7 +79,7 @@ when revisiting a view. Queries omit `hours`: requesting two hours of history
 downloads redundant observations and can reach AWC's 400-report limit in dense
 views. The two-hour map-color age limit remains independent of acquisition.
 The server also shares fresh station checks across overlapping viewers' lists;
-see its [cache contract](../../../tools/info-server/README.md#source-and-cache-contract).
+see its [cache contract](../../../tools/info-server/weather.md#reports-and-stations).
 Overlapping map/card station demand joins pending batches;
 one consumer cancelling does not abort another, and the last consumer cancels
 its work. The client admits at most two station batches across all consumers.
@@ -212,7 +211,7 @@ or the transient bounded response parse.
 ## Source access and report presentation
 
 Blank `VITE_ZLAYERS_METAR_URL` and `VITE_ZLAYERS_TAF_URL` use the same-origin
-`/api/weather/metars.geojson` and `/api/weather/tafs.json` routes. The
+`/info-server/api/weather/metars.geojson` and `/info-server/api/weather/tafs.json` routes. The
 [TypeScript info server](../../../tools/info-server/README.md) reads AWC, shares
 queries across viewers and keeps requested reports warm. Map and card
 requests use the same AWC source. The gateway preserves full coded reports and

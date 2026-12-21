@@ -20,11 +20,12 @@ export function tfrFeatures(state: TfrState): Collection {
   const features: Collection['features'] = [];
   for (const n of state.snapshot?.notices ?? []) for (const a of n.areas) {
     const timing = tfrTiming(n,a,state.now);
-    if (!timing || !a.geometry) continue;
+    const geometry = a.geometry ?? a.textGeometry;
+    if (!timing || !geometry) continue;
     // Colors follow the retained schedule; detail age and refresh failures are
     // qualified separately in the details panel and source review.
     const status = timing.status;
-    features.push({ type: 'Feature', id: `${n.id}:${a.id}`, geometry: a.geometry,
+    features.push({ type: 'Feature', id: `${n.id}:${a.id}`, geometry,
       properties: { noticeId: n.id, areaId: a.id, status, color: status === 'upcoming' ? UPCOMING : ACTIVE } });
   }
   return { type: 'FeatureCollection', features };
@@ -53,8 +54,9 @@ export function createTfrMapLayer(onShown: (notices: readonly TfrNotice[]) => vo
   let retry: ReturnType<typeof setTimeout> | undefined, retried = false;
   const reportShown = () => {
     const ids = new Set(collection.features.map(f => String(f.id)));
+    // A text-derived outline cannot replace the full prose in airport or regional readers.
     onShown(ready ? (snapshot?.notices ?? []).filter(n => n.areas.length > 0 &&
-      !snapshot?.issues?.some(issue => issue.id === n.id) && n.areas.every(a => ids.has(`${n.id}:${a.id}`))) : []);
+      !snapshot?.issues?.some(issue => issue.id === n.id) && n.areas.every(a => a.geometry && ids.has(`${n.id}:${a.id}`))) : []);
   };
   const visible = (show: boolean) => {
     if (ready !== show) {

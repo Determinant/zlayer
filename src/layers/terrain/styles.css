@@ -1,4 +1,4 @@
-.terrain-swatch { width: 32px; text-align: center; font-size: 26px; color: #ffd42a; }
+.terrain-swatch { width: 32px; text-align: center; font-size: 26px; color: var(--accent-terrain); }
 .terrain-section .section-title { position: relative; align-items: center; margin-bottom: 8px; }
 .terrain-section .section-title h3 { margin-bottom: 0; }
 .terrain-section-meta { display: flex; align-items: center; gap: 5px; }
@@ -8,7 +8,7 @@
 .terrain-info-trigger:hover, .terrain-info-trigger[aria-expanded="true"] { color: var(--text-85e6db); background: var(--overlay-75d8cd-a100); }
 .terrain-info-trigger:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .terrain-info-trigger svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-.terrain-help { position: absolute; z-index: 2; top: 100%; left: 0; right: 0; padding: 12px; border: 1px solid var(--border-385061); border-radius: 8px; color: var(--text-c9dce8); background: var(--surface-102332); box-shadow: 0 6px 20px var(--shadow-000000-a300); font-size: var(--ui-text-meta); line-height: 1.5; }
+.terrain-help { position: absolute; z-index: 2; top: 100%; left: 0; right: 0; padding: 12px; border: 1px solid var(--border-385061); border-radius: 8px; color: var(--text-c9dce8); background: var(--surface-panel); box-shadow: 0 6px 20px var(--shadow-000000-a300); font-size: var(--ui-text-meta); line-height: 1.5; }
 .terrain-help p { margin: 0; }
 .terrain-help p + p { margin-top: 8px; }
 .terrain-legend {
@@ -33,7 +33,7 @@
 .terrain-altitude-heading { margin-top: 3px; flex-wrap: wrap; }
 .terrain-altitude-heading label { color: var(--text-muted); font-size: var(--ui-text-compact); }
 .terrain-altitude-value { display: flex; flex-shrink: 0; align-items: center; gap: 4px; }
-.terrain-altitude-input { flex-shrink: 0; width: calc(5ch + 16px); padding: 4px 6px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; }
+.terrain-altitude-input { flex-shrink: 0; width: calc(5ch + 16px); font-size: 18px; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; appearance: textfield; }
 .terrain-altitude-input::-webkit-inner-spin-button, .terrain-altitude-input::-webkit-outer-spin-button { margin: 0; appearance: none; }
 .terrain-altitude-value > span { color: var(--text-9db1be); font-size: var(--ui-text-meta); white-space: nowrap; }
 .terrain-altitude-slider { width: 100%; height: max(32px, var(--touch-target)); margin: 0; padding: 0; accent-color: var(--accent-75d8cd); cursor: ew-resize; touch-action: none; }

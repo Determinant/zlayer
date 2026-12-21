@@ -14,8 +14,8 @@ const duration = (info: RecordingInfo) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
-export function AhrsRecorderControl({ layer, visible, onStart }: {
-  layer: AhrsLayer; visible: boolean; onStart(): Promise<void>;
+export function AhrsRecorderControl({ layer, visible, simulated, onStart }: {
+  layer: AhrsLayer; visible: boolean; simulated: boolean; onStart(): Promise<void>;
 }) {
   const state = useLayerSnapshot(layer.recorder);
   const [open, setOpen] = useState(false);
@@ -83,7 +83,7 @@ export function AhrsRecorderControl({ layer, visible, onStart }: {
     } finally { setDeleting(null); }
   };
   return <div ref={root} className="ahrs-recorder">
-    <button ref={button} type="button" className={`ui-button ahrs-header-button ahrs-recorder-button${running ? ' is-recording' : ''}${state.error ? ' has-error' : ''}`}
+    <button ref={button} type="button" className={`ui-button ui-button--icon ahrs-header-button ahrs-recorder-button${running ? ' is-recording' : ''}${state.error ? ' has-error' : ''}`}
       aria-label={running ? 'Recording · open recorder' : state.error ? 'Recorder needs attention' : 'AHRS recorder'}
       title={running ? 'Recording' : 'Record AHRS'} aria-expanded={open} aria-controls={id}
       onClick={() => setOpen(value => !value)}>
@@ -96,14 +96,16 @@ export function AhrsRecorderControl({ layer, visible, onStart }: {
     </button>
     {open && <div id={id} className="ui-panel-content ahrs-recorder-menu" role="region" aria-label="AHRS recordings">
       <strong className="ui-panel-title">AHRS recorder</strong>
-      <p className="ui-note">Motion, GPS, attitude and uncertainty. Saved on this device.</p>
-      <button type="button" className="ui-button ui-button--compact ahrs-record-action" disabled={busy}
-        onClick={() => { if (running) void layer.recorder.stop(); else void onStart(); }}>
-        {state.phase === 'starting' ? 'Starting…' : state.phase === 'saving' ? 'Saving…' : running ? 'Stop recording' : 'Start recording'}
-      </button>
-      <p className="ui-note ahrs-recorder-status" role="status">{running
-        ? 'Recording · keep ZLayer in the foreground.'
-        : 'Start before calibration to capture the complete session.'}</p>
+      {simulated ? <p className="ui-note">Recording is available with Device GPS. Saved recordings remain available here.</p> : <>
+        <p className="ui-note">Motion, GPS, attitude and uncertainty. Saved on this device.</p>
+        <button type="button" className="ui-button ui-button--compact ahrs-record-action" disabled={busy}
+          onClick={() => { if (running) void layer.recorder.stop(); else void onStart(); }}>
+          {state.phase === 'starting' ? 'Starting…' : state.phase === 'saving' ? 'Saving…' : running ? 'Stop recording' : 'Start recording'}
+        </button>
+        <p className="ui-note ahrs-recorder-status" role="status">{running
+          ? 'Recording · keep ZLayer in the foreground.'
+          : 'Start before calibration to capture the complete session.'}</p>
+      </>}
       {(state.error || error) && <p className="ui-note" role="alert">{error || state.error}</p>}
       <h4 className="ui-section-title">Saved recordings</h4>
       {downloading && <button className="ui-button ui-button--compact" type="button" onClick={() => downloadController.current?.abort()}>Cancel download</button>}

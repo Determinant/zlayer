@@ -32,13 +32,13 @@ export function ProgsControls({ controller }: { controller: WeatherController })
     state.now < coverageState.snapshot.checkedAt || state.now - coverageState.snapshot.checkedAt > 10 * 60_000;
   return <div className="awc-progs-controls">
     <button type="button" role="switch" aria-checked={state.preferences.awcProgs}
-      className="ui-button ui-button--quiet ui-button--slim awc-progs-toggle" onClick={() => controller.change({ awcProgs: !state.preferences.awcProgs })}>
+      className="ui-button ui-button--quiet ui-button--compact awc-progs-toggle" onClick={() => controller.change({ awcProgs: !state.preferences.awcProgs })}>
       <span>Surface analysis / progs</span><span className="switch" aria-hidden="true"><i /></span>
     </button>
     <small>Now shows the latest WPC analysis and the current GFS forecast. Use the timeline to look ahead.</small>
     {state.preferences.awcProgs && <>
       <button type="button" role="switch" aria-checked={state.preferences.awcProgsIsobars}
-        className="ui-button ui-button--quiet ui-button--slim awc-progs-toggle" onClick={() => controller.change({ awcProgsIsobars: !state.preferences.awcProgsIsobars })}>
+        className="ui-button ui-button--quiet ui-button--compact awc-progs-toggle" onClick={() => controller.change({ awcProgsIsobars: !state.preferences.awcProgsIsobars })}>
         <span>Isobars</span><span className="switch" aria-hidden="true"><i /></span>
       </button>
       {global && <div className="awc-coverage-status" role="status" data-product="global-pressure">
@@ -52,7 +52,7 @@ export function ProgsControls({ controller }: { controller: WeatherController })
         {(shown.error || pressure.error) && <small className="awc-error">{shown.error || pressure.error}</small>}
       </div>}
       <button type="button" role="switch" aria-checked={state.preferences.awcProgsCoverage}
-        className="ui-button ui-button--quiet ui-button--slim awc-progs-toggle" onClick={() => controller.change({ awcProgsCoverage: !state.preferences.awcProgsCoverage })}>
+        className="ui-button ui-button--quiet ui-button--compact awc-progs-toggle" onClick={() => controller.change({ awcProgsCoverage: !state.preferences.awcProgsCoverage })}>
         <span>Precipitation / weather</span><span className="switch" aria-hidden="true"><i /></span>
       </button>
       {state.preferences.awcProgsCoverage && <>
@@ -66,7 +66,7 @@ export function ProgsControls({ controller }: { controller: WeatherController })
           {coverageState.snapshot && <small>{coverageState.loading ? 'Refreshing…' : coverageStale ? 'Cached / unverified' : 'Checked'}</small>}
           {(display.error || coverageState.error) && <small className="awc-error">{display.error || coverageState.error}</small>}
         </div>
-        <details className="ui-disclosure awc-coverage-legend"><summary>Weather coverage legend</summary>
+        <details className="ui-disclosure ui-disclosure--compact awc-coverage-legend"><summary>Weather coverage legend</summary>
           <table><thead><tr><th>Precipitation</th><th>Chance</th><th>Likely</th></tr></thead><tbody>
             {([['Rain', '#009641', '#065d2c'], ['Snow', '#0570b0', '#081d58'], ['Mix', '#b66dff', '#490092'], ['Ice', '#ff72b9', '#e40072']] as const)
               .map(([name, chance, likely]) => <tr key={name}><th>{name}</th><td><i style={{ backgroundColor: chance }} /></td><td><i style={{ backgroundColor: likely }} /></td></tr>)}
@@ -86,7 +86,7 @@ export function ProgsControls({ controller }: { controller: WeatherController })
       </div>
       {state.progsRenderError && <div className="awc-error" role="status">{state.progsRenderError}</div>}
       {(global && (shown.error || pressure.error) || state.progsRenderError || state.preferences.awcProgsCoverage && (display.error || coverageState.error) || SURFACE_PRODUCTS.some(p => state.progs[p].error)) &&
-        <button type="button" className="ui-button ui-button--slim" onClick={() => controller.retryProgs()}>Retry surface weather</button>}
+        <button type="button" className="ui-button ui-button--compact" onClick={() => controller.retryProgs()}>Retry surface weather</button>}
       <div className="awc-surface-legend" aria-label="Surface weather legend">
         {(['COLD', 'WARM', 'STNRY', 'OCFNT', 'TROF', 'DRYLINE', 'SQUALL'] as const).map(kind => <span key={kind}>
           <BoundaryLegend kind={kind} />{SURFACE_LABELS[kind]}
@@ -95,7 +95,7 @@ export function ProgsControls({ controller }: { controller: WeatherController })
         {state.preferences.awcProgsIsobars && <span><svg viewBox="0 0 54 24" aria-hidden="true"><path d="M0 18Q27 0 54 18" fill="none" stroke={SURFACE_COLORS.ISOBAR} /></svg>Isobars · hPa</span>}
       </div>
       <small>Global GFS pressure and regional WPC fronts appear together automatically. WPC pressure remains available when the global frame cannot be displayed. Each source keeps its own valid time. Dashed fronts indicate formation or weakening.</small>
-      <details className="ui-disclosure awc-source-status"><summary>Progs source status</summary>
+      <details className="ui-disclosure ui-disclosure--compact awc-source-status"><summary>Progs source status</summary>
         {SURFACE_PRODUCTS.map(p => {
           const value = state.progs[p], status = surfaceStatus(value, state.now);
           return <div key={p} className="awc-product-status" data-product={`progs-${p}`}>
@@ -134,6 +134,6 @@ export function SurfaceDetails({ feature, controller }: { feature: SurfaceFeatur
     <p>{selection.product === 'analysis' ? 'WPC surface analysis' : 'WPC surface forecast'}</p>
     {selection.frame && <p>Valid {formatTimestamp(selection.frame.validTime)}</p>}
     {selection.frame && <p className="awc-advisory-freshness">Reference cycle {formatTimestamp(selection.frame.referenceTime)}</p>}
-    <details className="ui-disclosure awc-bulletin"><summary>Source properties</summary><pre>{JSON.stringify(feature.sourceProperties, null, 2)}</pre></details>
+    <details className="ui-disclosure ui-disclosure--compact awc-bulletin"><summary>Source properties</summary><pre>{JSON.stringify(feature.sourceProperties, null, 2)}</pre></details>
   </article>;
 }

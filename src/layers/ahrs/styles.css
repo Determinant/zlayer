@@ -1,7 +1,7 @@
 .ahrs-tool { width: 342px; max-width: 100%; border-left: 0; }
 .ahrs-heading { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 8px; }
 .ahrs-heading-actions { display: flex; align-items: center; gap: 6px; }
-.ahrs-tool .ahrs-header-button { display: grid; place-items: center; width: 40px; height: 24px; min-height: 24px; padding: 0; border-radius: 4px; }
+.ahrs-window:not(.is-fullscreen) .ahrs-header-button { width: 40px; height: 24px; min-height: 24px; border-radius: 4px; }
 .ahrs-window { position: static; width: auto; height: auto; overflow: visible; }
 .ahrs-window.is-fullscreen {
   z-index: 100; overflow: hidden; pointer-events: auto;
@@ -16,7 +16,7 @@
 }
 .ahrs-window.is-fullscreen .ahrs-heading h3 { font-size: var(--ui-text-body); }
 .ahrs-window.is-fullscreen .ahrs-header-button {
-  width: 44px; height: 44px; min-height: 44px; border-radius: 9px;
+  border-radius: 9px;
 }
 .ahrs-window.is-fullscreen .ahrs-content {
   overflow: auto; overscroll-behavior: contain; min-width: 0; min-height: 0;
@@ -85,6 +85,10 @@
 .ahrs-gps { display: inline-flex; align-items: center; justify-self: end; min-width: 0; gap: 6px; color: var(--text-dca7a7); font-size: var(--ui-text-compact); font-weight: 700; text-align: right; }
 .ahrs-gps i { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .ahrs-gps.is-live { color: var(--text-8ae0c5); }
+.ahrs-sim-speeds {
+  display: flex; justify-content: center; gap: 24px; margin-top: 6px;
+  font-size: var(--ui-text-compact); font-weight: 700; font-variant-numeric: tabular-nums;
+}
 .ahrs-gps.is-test, .ahrs-tool .ahrs-test-banner { color: var(--text-ffdb80); }
 .ahrs-tool .ahrs-test-banner { margin-top: 0; font-size: var(--ui-text-compact); text-align: center; }
 .ahrs-instrument { position: relative; overflow: hidden; border: 1px solid #38505f; border-radius: 4px; background: #07101d; }

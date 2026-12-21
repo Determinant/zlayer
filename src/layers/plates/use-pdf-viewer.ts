@@ -18,6 +18,7 @@ type ViewerState = {
 export function useProcedureDocument(source: ProcedureSelection['document'], savedPage: number | null,
   setPageIndex: (index: number) => void, onFailure: (error: unknown) => void) {
   const [viewer, setViewer] = useState<ViewerState>({});
+  const [attempt, setAttempt] = useState(0);
   const [selectedPageIndex, setSelectedPageIndex] = useState(source.pageIndex);
   const [cacheState, setCacheState] = useState<PlateCacheState>('saving');
   const [downloadProgress, setDownloadProgress] = useState<ProcedureDownloadProgress>();
@@ -34,8 +35,10 @@ export function useProcedureDocument(source: ProcedureSelection['document'], sav
       controller.abort(error);
       onFailure(error);
       setDownloadProgress(undefined);
-      setCacheState(state => state === 'saving' ? 'unavailable' : state);
-      setViewer({ error: error instanceof Error ? error.message : 'Unable to read PDF' });
+      const unreadable = error instanceof DOMException && error.name === 'NotReadableError';
+      setCacheState(state => unreadable ? 'unreadable' : state === 'saving' ? 'unavailable' : state);
+      setViewer({ error: unreadable ? 'The browser could not read the local PDF.'
+        : error instanceof Error ? error.message : 'Unable to read PDF' });
     };
     openProcedurePdf(source, controller.signal, progress => { if (current) setDownloadProgress(progress); })
       .then(async ({ document, cached, signal }) => {
@@ -60,9 +63,9 @@ export function useProcedureDocument(source: ProcedureSelection['document'], sav
       stopObservingPdf();
       controller.abort();
     };
-  }, [source]);
+  }, [source, attempt]);
 
-  return { viewer, selectedPageIndex, cacheState, downloadProgress };
+  return { viewer, selectedPageIndex, cacheState, downloadProgress, retry: () => setAttempt(value => value + 1) };
 }
 
 export type PaintedPage = { document: PDFDocumentProxy; pageIndex: number;

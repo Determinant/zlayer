@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useBackDismiss } from '../../core/ui/pwa-back';
 import type { RouteDraft, RoutePlan } from '@zlayer/domain';
 import type { CatalogResponse } from '@zlayer/contracts';
@@ -28,7 +28,7 @@ export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onL
   const exportRequestRef = useRef(0);
   const sharingRef = useRef<number | undefined>(undefined);
   const id = useId();
-  const text = routeExportText(plan);
+  const text = useMemo(() => open ? routeExportText(plan) : '', [open, plan]);
   const isAppleMobile = typeof navigator !== 'undefined' &&
     (/iPad|iPhone|iPod/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
@@ -159,7 +159,7 @@ export function RouteMenu({ plan, catalog, airportStations, onOpen, onClear, onL
       // share sheet. Outside pointerdowns and focus moving elsewhere dismiss us.
       if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
     }}>
-    <button type="button" className="route-heading" ref={buttonRef} aria-label="Route actions"
+    <button type="button" className="ui-button ui-button--quiet ui-button--compact route-heading" ref={buttonRef} aria-label="Route actions"
       aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined}
       onClick={() => open ? close() : show()}>
       <svg viewBox="0 0 24 24" aria-hidden="true">

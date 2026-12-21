@@ -325,3 +325,51 @@ for (const width of [320, 820]) {
     });
   });
 }
+
+test('another window cannot silently replace an edited active draft', async ({ page, context }) => {
+  const url = '/test/browser/routes.html?open';
+  await page.addInitScript(key => localStorage.setItem(key, JSON.stringify({ version: 2,
+    entries: [{ id: 'a', text: 'KSFO' }, { id: 'b', text: 'KSJC' }] })), draftKey);
+  await page.goto(url);
+  const other = await context.newPage();
+  await other.goto(url);
+  const append = async (tab: Page, text: string) => {
+    await tab.bringToFront();
+    await tab.getByRole('textbox', { name: 'Add route waypoint', exact: true }).fill(text + ' ');
+  };
+  await expect(other.locator('.route-token strong')).toHaveText(['KSFO', 'KSJC']);
+  await append(page, 'KOAK');
+  await append(other, 'KSQL');
+  await expect(other.getByRole('alert')).toContainText('Another window changed the route');
+  expect((await active(page)).at(-1).text).toBe('KOAK');
+  for (const width of [1280, 320]) {
+    await other.setViewportSize({ width, height: 660 });
+    const banner = await other.locator('.route-draft-conflict').boundingBox();
+    const workspace = await other.locator('.workspace').boundingBox();
+    expect(banner!.y + banner!.height).toBeLessThanOrEqual(workspace!.y);
+    expect(banner!.x + banner!.width).toBeLessThanOrEqual(width);
+  }
+  await other.getByRole('button', { name: 'Keep this draft' }).click();
+  expect((await active(page)).at(-1).text).toBe('KSQL');
+  await append(page, 'KNUQ');
+  await page.getByRole('button', { name: 'Load other draft' }).click();
+  await expect(page.locator('.route-token strong')).toHaveText(['KSFO', 'KSJC', 'KSQL']);
+  await expect(page.locator('.route-draft-conflict')).toHaveCount(0);
+});
+
+test('deletion rechecks the displayed stash entry while holding the lock', async ({ page }) => {
+  await page.goto('/test/browser/routes.html');
+  await action(page, 'Save Route');
+  await page.getByRole('textbox', { name: 'Name (optional)', exact: true }).fill('Original');
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Original' })).toBeVisible();
+  // Simulate a write just before the other window's storage notification arrives.
+  await page.evaluate(key => {
+    const stash = JSON.parse(localStorage.getItem(key)!);
+    stash.routes[0].name = 'Revised';
+    localStorage.setItem(key, JSON.stringify(stash));
+  }, stashKey);
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('changed in another window');
+  expect((await saved(page))[0].name).toBe('Revised');
+});

@@ -1,6 +1,7 @@
 import { InvalidDataError, JsonResponseError } from './errors';
 import { discardResponseBody } from '../storage/response';
 import { withAbort } from './abort';
+import { infoRequestUrl } from './info-server';
 
 /** A shared gateway hit retains the time NOAA was checked, not the time we read its cache. */
 export function weatherCheckedAt(response: Response, now: number): number {
@@ -20,7 +21,7 @@ export async function requestJson<T>(url: string, guard: (value: unknown) => val
   const timeout = AbortSignal.timeout(30_000);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   signal.throwIfAborted();
-  const response = await fetch(url, { signal, cache: 'no-store', ...(options.headers ? { headers: options.headers } : {}) });
+  const response = await fetch(infoRequestUrl(url), { signal, cache: 'no-store', ...(options.headers ? { headers: options.headers } : {}) });
   if (!response.ok) {
     discardResponseBody(response);
     throw new JsonResponseError(`${label}: ${response.status} ${response.statusText}`.trim(), response.status);

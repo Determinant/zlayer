@@ -150,13 +150,14 @@ class Routing(unittest.TestCase):
                 for method in ['GET', 'HEAD']:
                     with self.subTest(prefix=prefix, name=name, method=method):
                         self.read(prefix + name, 404, method=method)
-        for prefix in ['/api/weather/', '/api/notams/']:
+        for prefix in ['/api/weather/', '/api/notams/', '/info-server/api/weather/', '/info-server/api/notams/']:
             self.read(prefix + '.secret', 404)
         self.assertEqual(self.upstream.requests, [])
 
     def test_disallowed_methods_never_reach_upstreams(self):
         paths = ['/', '/chart-data/cycles.json', '/assets/app.js', '/source/release.tar.gz',
-                 '/sw.js', '/api/weather/healthz', '/api/notams/healthz',
+                 '/sw.js', '/api/weather/healthz', '/api/notams/healthz', '/info-server/healthz',
+                 '/info-server/api', '/info-server/api/weather/metars.geojson', '/info-server/api/notams/tfrs',
                  '/faa-procedures/2610/TEST.PDF']
         for path in paths:
             for method in ['POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS', 'TRACE']:
@@ -186,8 +187,32 @@ class Routing(unittest.TestCase):
                 self.assertEqual(headers['cache-control'], 'no-store')
         self.assertEqual(self.upstream.requests, [])
 
+    def test_health_redirect_preserves_query_and_does_not_reach_the_upstream(self):
+        for method in ['GET', 'HEAD']:
+            for query in ['', '?format=json', '?a=1&b=2']:
+                headers, _ = self.read('/api/weather/healthz' + query, 308, method=method)
+                self.assertEqual(headers['location'], f'https://{APP}/info-server/healthz' + query)
+        self.assertEqual(self.upstream.requests, [])
+
+    def test_info_server_routes_use_the_existing_upstream(self):
+        routes = {
+            '/info-server/healthz': '/api/weather/healthz',
+            '/info-server/healthz?format=json': '/api/weather/healthz?format=json',
+            '/info-server/api': '/api/weather/healthz?format=json',
+            '/info-server/api/': '/api/weather/healthz?format=json',
+            '/info-server/api/weather/metars.geojson?ids=KSFO%2CKOAK': '/api/weather/metars.geojson?ids=KSFO%2CKOAK',
+            '/info-server/api/notams/airports?faaId=SFO&icaoId=KSFO': '/api/notams/airports?faaId=SFO&icaoId=KSFO',
+        }
+        for method in ['GET', 'HEAD']:
+            for path, target in routes.items():
+                self.read(path, method=method)
+                self.assertEqual(self.upstream.requests[-1], (method, target))
+        for path in ['/info-server/api/other', '/info-server/apiary', '/info-server/healthz-extra']:
+            self.read(path, 404)
+        self.assertEqual(len(self.upstream.requests), 2 * len(routes))
+
     def test_allowed_proxy_reads_preserve_paths_and_queries(self):
-        for path in ['/api/weather/healthz?test=1', '/api/notams/healthz?test=1',
+        for path in ['/api/weather/metars.geojson?ids=KSFO', '/api/notams/healthz?test=1',
                      '/faa-procedures/2610/TEST.PDF?test=1']:
             for method in ['GET', 'HEAD']:
                 with self.subTest(path=path, method=method):

@@ -17,7 +17,7 @@
   --navlog-default-height: clamp(220px, calc(var(--workspace-height) * .55), 350px);
   max-height: min(max(var(--navlog-default-height), var(--navlog-height, 0px)), max(0px, calc(var(--workspace-height) - 52px)));
   overflow: hidden; border: 1px solid var(--border-345168); border-top: 0; border-radius: 0 0 9px 9px;
-  background: var(--surface-101f30); color: var(--text-d6e9f4);
+  background: var(--surface-panel); color: var(--text-d6e9f4);
 }
 .route-navlog.is-open .route-navlog-panel { visibility: visible; transition-delay: 0s; pointer-events: auto; }
 .route-navlog-heading {
@@ -42,7 +42,7 @@
 .navlog-total-column { width: var(--navlog-total-width); }
 .route-navlog th, .route-navlog td { height: 32px; padding: 5px var(--navlog-inset); text-align: right; white-space: nowrap; border-bottom: 1px solid var(--border-97c7e4-a63); }
 .route-navlog th:first-child { text-align: left; }
-.route-navlog thead th { position: sticky; top: 0; z-index: 1; height: 28px; background: var(--surface-132638); color: var(--text-muted); font-size: var(--ui-text-meta); font-weight: 400; }
+.route-navlog thead th { position: sticky; top: 0; z-index: 1; height: 28px; background: var(--surface-toolbar); color: var(--text-muted); font-size: var(--ui-text-meta); font-weight: 400; }
 .route-navlog th.navlog-speed-cell { text-align: center; }
 .route-navlog thead small { font-size: inherit; }
 /* Size from formatted values across rows; separators occupy only their glyph width. */
@@ -53,12 +53,12 @@
 .navlog-time { color: var(--text-primary); }
 .navlog-gallons { color: var(--text-muted); }
 /* Count waypoint rows only, so section headings and gaps don't break the rhythm. */
-.route-navlog-row:nth-child(even of .route-navlog-row) { background: var(--surface-15283a); }
+.route-navlog-row:nth-child(even of .route-navlog-row) { background: var(--surface-raised); }
 .route-navlog-waypoint { display: flex; align-items: baseline; gap: 5px; min-width: 0; overflow: hidden; }
 .route-navlog-waypoint > strong { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
 .route-navlog-waypoint > small { flex-shrink: 0; color: var(--text-muted); font-size: var(--ui-text-meta); font-weight: 400; }
 .route-navlog-waypoint > .navlog-procedure-constraint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.route-navlog-section td { height: 25px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--surface-0c1b29); color: var(--text-9ac5bb); font-size: var(--ui-text-meta); }
+.route-navlog-section td { height: 25px; overflow: hidden; text-overflow: ellipsis; text-align: left; background: var(--surface-toolbar); color: var(--text-9ac5bb); font-size: var(--ui-text-meta); }
 .route-navlog-gap td { height: 25px; text-align: left; color: var(--text-d7b788); font-size: var(--ui-text-meta); }
 .route-navlog-gap span { margin-right: 5px; }
 .route-navlog .is-missed { color: var(--text-a8bbca); }
@@ -74,16 +74,16 @@
 .navlog-source-fields dd { margin: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .route-navlog-bezel {
   position: relative; isolation: isolate; display: block; width: 72px; height: var(--navlog-bezel-height);
-  margin: 0 auto; padding: 4px 22px 0; border: 0; color: var(--text-b4c3cd); background: transparent;
+  margin: 0 auto; padding: 4px 22px 0; border: 0; color: var(--text-secondary); background: transparent;
   cursor: pointer; pointer-events: auto;
 }
 .route-navlog.is-open .route-navlog-bezel { cursor: ns-resize; touch-action: none; user-select: none; }
 .route-navlog-bezel::before {
   content: ''; position: absolute; z-index: -1; top: 0; left: 0; right: 0; height: 24px;
-  border: 1px solid var(--border-d8effa-a180); border-top: 0; border-radius: 0 0 7px 7px; background: var(--surface-07101d-a922);
+  border: 1px solid var(--border-subtle); border-top: 0; border-radius: 0 0 7px 7px; background: var(--surface-control);
 }
 .route-navlog-bezel svg { display: block; position: absolute; top: 4px; left: 24px; width: 24px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
-.route-navlog-bezel:hover, .route-navlog-bezel[aria-expanded="true"] { color: var(--text-85e6db); }
+.route-navlog-bezel:hover, .route-navlog-bezel[aria-expanded="true"] { color: var(--text-action); }
 .route-navlog-bezel:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; border-radius: 0 0 7px 7px; }
 @media (max-width: 600px) {
   .route-navlog { grid-column: 1 / -1; }

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import type { GpsController } from '../core/gps/service';
 import { TabList, tabPanelProps } from '../core/ui/tabs';
 import { formatDate } from '../core/format/time';
 import { usePersistentState } from '../core/ui/use-persistent-state';
@@ -9,7 +10,7 @@ import { ErrorBoundary } from '../core/layers/error-boundary';
 import { AboutLauncher } from './about';
 import { SettingsDialog, SettingsLoading } from './settings-dialog';
 import OfflineSettings from './settings';
-import { ResetSettings } from './reset-settings';
+import { AdvancedSettings } from './advanced-settings';
 import { PwaUpdateSettings, useUpdateNotification } from './pwa-update';
 import { NotificationList } from './notifications';
 import type { WorkspaceNotification } from './use-notifications';
@@ -26,7 +27,8 @@ const SETTINGS_TABS = [
 ] as const;
 type SettingsTab = typeof SETTINGS_TABS[number]['value'];
 
-export function SettingsLauncher({ catalog, cycles, selection, onCycleChange, cycleNotice, plugins, onPluginChange, pluginError, notifications }: {
+export function SettingsLauncher({ gps, catalog, cycles, selection, onCycleChange, cycleNotice, plugins, onPluginChange, pluginError, notifications }: {
+  gps: GpsController;
   notifications: WorkspaceNotification[];
   catalog: CatalogResponse;
   cycles: string[];
@@ -37,6 +39,7 @@ export function SettingsLauncher({ catalog, cycles, selection, onCycleChange, cy
   onPluginChange(id: string, loaded: boolean): void;
   pluginError?: string | undefined;
 }) {
+  const source = useSyncExternalStore(gps.subscribe, () => gps.getSnapshot().source);
   const [visible, setVisible] = usePersistentState('settings-open', false, isBoolean);
   const [opened, setOpened] = useState(visible);
   const [attempt, setAttempt] = useState(0);
@@ -57,6 +60,7 @@ export function SettingsLauncher({ catalog, cycles, selection, onCycleChange, cy
   const updateNotification = useUpdateNotification();
   const retry = () => setAttempt(value => value + 1);
   return <>
+    {source === 'xplane' && <strong className="sim-badge" title="Simulated position from X-Plane">SIM</strong>}
     <button type="button" className="ui-button ui-button--icon settings-button" aria-label="Settings and offline downloads"
       title="Settings and offline downloads" onClick={() => { retry(); setOpened(true); setVisible(true); }}>
       <SettingsIcon />
@@ -83,7 +87,7 @@ export function SettingsLauncher({ catalog, cycles, selection, onCycleChange, cy
           {cycleNotice && <p className="settings-cycle-notice" role="status">{cycleNotice}</p>}
         </section>
         <PwaUpdateSettings />
-        {visible && tab === 'general' && <ResetSettings />}
+        {visible && tab === 'general' && <AdvancedSettings gps={gps} />}
       </div>
       <div className="settings-body panel-scroll" {...tabPanelProps('settings', 'offline', tab)}>
         <ErrorBoundary resetKey={attempt} fallback={error => <div>

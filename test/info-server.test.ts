@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import { mkdtemp, open, readdir, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import fs, { mkdtemp, open, readdir, rm, writeFile, type FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
@@ -89,6 +90,11 @@ test('concurrent HTTP requests share one upstream read; hits retain the source-c
   assert.equal(hit.headers.get('x-weather-checked-at'), responses[0]!.headers.get('x-weather-checked-at'));
   assert.equal(hit.headers.get('cache-control'), 'no-store');
   await hit.arrayBuffer();
+  const weather = app.metrics.status.weather;
+  assert.equal(weather.query!.count, 13);
+  assert.equal(weather.query!.hits + weather.query!.misses, 13);
+  assert.ok(weather.query!.hits && weather.query!.misses);
+  assert.equal(weather.artifact!.count, 0);
   for (const path of ['/weather/noaa/' + icing, '/api/weather/noaa/' + icing, '/weather/awc/gairmet.json']) {
     assert.equal((await fetch(app.origin + path)).status, 404);
   }
@@ -196,6 +202,75 @@ test('disk cache survives restart, detects corrupt bodies, and bounds storage', 
   assert.ok((await readdir(path)).length <= 2);
 });
 
+test('restart uses the matched route limit for wind archives and ignores larger limits in saved metadata', async t => {
+  const options = { directory: await directory(t), maxBytes: 40 * 1024 * 1024, load: async () => assert.fail('Unexpected source read') };
+  const archive = resourceFor(`/api/weather/grids/winds/${WEATHER_NOW}-0-p800-${'a'.repeat(64)}.zwb`);
+  const catalog = resourceFor('/api/weather/grids/winds.json');
+  const body = Buffer.alloc(16 * 1024 * 1024 + 1, 42);
+  const value = { body, checkedAt: Date.now(), sha256: digest(body), status: 200, headers: {} };
+  const cache = new WeatherCache(options); await cache.restore();
+  await cache.put(archive, value);
+  const oversized = body.subarray(0, catalog.maxBytes + 1);
+  await cache.put({ ...catalog, maxBytes: archive.maxBytes }, { ...value, body: oversized, sha256: digest(oversized) });
+  const restored = new WeatherCache(options); await restored.restore({ deferPruning: true });
+  assert.ok(await restored.check(archive));
+  assert.equal(restored.has(catalog), false);
+});
+
+test('transient file errors preserve intact cache entries and allow verification to retry', async t => {
+  const options = { directory: await directory(t), maxBytes: 1024, load: async () => assert.fail('Unexpected source read') };
+  const cache = new WeatherCache(options), resource = resourceFor(metar);
+  await cache.restore(); await cache.put(resource, payload());
+  const handle = await open(join(options.directory, (await readdir(options.directory))[0]!), 'r');
+  const prototype = Object.getPrototypeOf(handle) as FileHandle;
+  await handle.close();
+  const unavailable = () => { throw Object.assign(new Error('Temporary read failure'), { code: 'EIO', syscall: 'read' }); };
+  const stat = t.mock.method(prototype, 'stat', unavailable);
+  await new WeatherCache(options).restore();
+  stat.mock.restore();
+  const restarted = new WeatherCache(options); await restarted.restore();
+  assert.ok(restarted.has(resource));
+  for (const method of ['createReadStream', 'read', 'stat'] as const) {
+    const failure = t.mock.method(prototype, method, unavailable);
+    if (method === 'read') assert.equal(await restarted.read(resource), undefined);
+    else assert.equal(await restarted.check(resource), false);
+    failure.mock.restore();
+    assert.ok(await restarted.check(resource), method);
+  }
+});
+
+test('failed unlink cannot resurrect a rejected source or charge its space to a newer version', async t => {
+  const logs: string[] = [], options = { directory: await directory(t), maxBytes: 1024, maxEntries: 2, log: (s: string) => logs.push(s),
+    load: async () => assert.fail('Unexpected source read') };
+  const cache = new WeatherCache(options), resource = resourceFor(metar), rejected = payload('old');
+  await cache.restore(); await cache.put(resource, rejected);
+  const other = resourceFor(metar.replace('KSFO', 'KSQL')), good = payload('good');
+  await cache.put(other, good);
+  const reader = await cache.open(resource); assert.ok(reader);
+  t.after(() => reader.handle.close());
+  const denied = t.mock.method(fs, 'unlink', async () => { throw Object.assign(new Error('Denied'), { code: 'EACCES', syscall: 'unlink' }); });
+  syncBuiltinESMExports();
+  try {
+    await cache.reject(resource, rejected, new HttpError(502, 'Rejected', 30));
+    assert.equal(cache.has(resource), false);
+    assert.equal(cache.stats.bytes, rejected.body.length + good.body.length, 'unremoved bytes stay charged');
+    assert.equal(cache.stats.pendingRemovals, 1);
+    assert.ok(logs.some(message => message.includes('Denied')));
+    const bytes = Buffer.alloc(reader.length);
+    await reader.handle.read(bytes, 0, bytes.length, reader.offset);
+    assert.deepEqual(bytes, rejected.body, 'readers already holding an offset can finish');
+    await assert.rejects(cache.put(resource, payload('replacement')), { status: 507 });
+    assert.ok(cache.has(other), 'blocked cleanup cannot displace other good entries');
+  } finally { denied.mock.restore(); syncBuiltinESMExports(); }
+  const restarted = new WeatherCache(options); await restarted.restore();
+  assert.equal(restarted.has(resource), false, 'a failed deletion must not undo quarantine');
+  const current = payload('newer');
+  await cache.put(resource, current);
+  assert.equal(cache.stats.bytes, current.body.length + good.body.length);
+  assert.equal(cache.stats.pendingRemovals, 0);
+  assert.equal((await cache.read(resource))?.sha256, current.sha256);
+});
+
 test('warmer presence checks reuse authentication until raw or compressed file metadata changes', async t => {
   const path = await directory(t), resource = resourceFor('/api/weather/advisories/cwa.json');
   const options = { directory: path, maxBytes: 100_000, load: async () => { throw new Error('No upstream acquisition'); } };
@@ -264,7 +339,7 @@ test('server applies entry budgets independently of bytes and reports capacity e
   const health = await (await fetch(`http://127.0.0.1:${address.port}/api/weather/healthz`)).json();
   assert.equal(health.notamSourceIssues, null, 'cold collection cannot claim zero source issues');
   const { products, publicationWait, capacityTrims, ...totals } = health.cache;
-  assert.deepEqual(totals, { entries: 2, bytes: 14, updating: 0, maxBytes: 1024 * 1024, maxEntries: 2,
+  assert.deepEqual(totals, { entries: 2, pendingRemovals: 0, bytes: 14, updating: 0, maxBytes: 1024 * 1024, maxEntries: 2,
     expiredRemovals: 0, capacityEvictions: 1 });
   assert.equal(capacityTrims, 1);
   assert.equal(publicationWait.count, 3); assert.equal(publicationWait.active, 0);
@@ -322,6 +397,8 @@ test('background cache reads reject appended bytes instead of reading an unbound
 
 test('restart rejects damaged cache metadata before accepting a saved response', async t => {
   for (const change of [{ headers: null }, { headers: { 'content-type': 'text/plain\r\ninvalid' } }, { status: 999 },
+    { resource: { ...resourceFor(metar), key: '/api/weather/grids/winds.json' } },
+    { resource: { ...resourceFor('/api/weather/grids/winds.json'), key: '/api/weather/grids/clouds.json' } },
     { resource: { ...resourceFor(metar), ttl: null } }]) {
     const path = await directory(t), { body, ...response } = payload();
     const metadata = Buffer.from(JSON.stringify({ resource: resourceFor(metar), ...response, bytes: body.length, ...change }));

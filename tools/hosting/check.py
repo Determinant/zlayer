@@ -13,7 +13,10 @@ parser.add_argument('--address', required=True)
 parser.add_argument('--https-port', default='443')
 parser.add_argument('--http-port', default='80')
 parser.add_argument('--app-domain', required=True)
+parser.add_argument('--legacy-app-domain', help='Previous app host still used by installed PWAs')
 parser.add_argument('--charts-domain', required=True)
+parser.add_argument('--reader-subdomains', action='store_true',
+                    help='Check chart-host redirects to aim and far subdomains of the app domain')
 parser.add_argument('--mbtiles', help='Published /charts/...mbtiles path for a range check')
 parser.add_argument('--pdf', help='Published /faa-procedures/<cycle>/<filename>.PDF path')
 parser.add_argument('--wasm', help='Published /assets/...wasm path for its MIME and magic-byte check')
@@ -87,7 +90,18 @@ for path in ['/assets/does-not-exist.js',
              '/faa-procedures/invalid/file.PDF', '/faa-procedures/2610/https://example.com/file.PDF']:
     headers, _ = read(app, path, 404)
     require('immutable' not in headers.get('cache-control', ''), f'{path}: missing files must not be immutable')
-read(app, '/api/weather/healthz', 405, method='POST')
+read(app, '/info-server/healthz', 405, method='POST')
+for domain in [app, args.legacy_app_domain]:
+    if not domain:
+        continue
+    for query in ['', '?format=json']:
+        headers, _ = read(domain, '/api/weather/healthz' + query, 308)
+        require(headers.get('location') == f'https://{app}/info-server/healthz{query}', 'Health redirect lost the URL')
+    # Installed PWAs must still get data on their own origin, without following redirects.
+    for path in ['/api/weather/metars.geojson?ids=KSFO', '/api/weather/tafs.json?ids=KSFO', '/api/notams/healthz']:
+        _, data = read(domain, path)
+        json.loads(data)
+    read(domain, '/api/notams/tfrs', method='HEAD')
 
 headers, feed = read(charts, '/charts/cycles.json', headers=['Origin: https://' + app])
 require(headers.get('access-control-allow-origin') == f'https://{app}', 'Chart CORS must allow only the app origin')
@@ -109,17 +123,26 @@ for origin in ['https://untrusted.example', 'null', f'https://{app}.untrusted.ex
             headers, _ = read(domain, path, 403, method=method, headers=['Origin: ' + origin])
             require(headers.get('cache-control') == 'no-store', 'Chart origin rejection must not be cached')
             require(headers.get('access-control-allow-origin') not in ['*', origin], 'Untrusted chart origin allowed')
-for path in ['/', '/charts/', '/aim/', '/far/']:
+for path in ['/', '/charts/']:
     read(charts, path)
     read(charts, path, headers=[f'Origin: https://{charts}'])
 for product in ['aim', 'far']:
-    for filename in ['manifest.webmanifest', 'service-worker.js']:
-        read(charts, f'/{product}/{filename}', method='HEAD', headers=[f'Origin: https://{charts}'])
+    reader = f'{product}.{app}'
+    for filename in ['', 'manifest.webmanifest', 'service-worker.js']:
+        path = f'/{product}/{filename}'
+        method = 'HEAD' if filename else 'GET'
+        headers, _ = read(charts, path, 308 if args.reader_subdomains else 200,
+                          method=method, headers=[f'Origin: https://{charts}'])
+        if args.reader_subdomains:
+            require(headers.get('location') == f'https://{reader}/{filename}', f'Bad reader redirect for {path}')
+            read(reader, '/' + filename, method=method)
+        elif not filename:
+            read(charts, path)
 headers, _ = read(charts, '/charts/does-not-exist.mbtiles', 404,
                   headers=['Origin: https://' + app])
 require(headers.get('access-control-allow-origin') == f'https://{app}', 'Chart errors must remain readable by the app')
 
-headers, health_bytes = read(app, '/api/weather/healthz')
+headers, health_bytes = read(app, '/info-server/healthz')
 health = json.loads(health_bytes)
 require(health.get('ok') is True, 'Info process is not healthy')
 require(headers.get('cache-control') == 'no-store', 'API must not be cached')
@@ -129,14 +152,22 @@ for family, products in [('forecasts', ['clouds', 'icing', 'winds']), ('progs', 
 for product in ['progsCoverage', 'radar', 'radarMotion']:
     require(health[product]['ready'], f'{product} is not ready')
 for product in ['clouds', 'icing', 'winds']:
-    headers, data = read(app, f'/api/weather/grids/{product}.json')
-    require(headers.get('x-weather-catalog') == 'complete-native-v1', f'{product}: identity header')
+    headers, data = read(app, f'/info-server/api/weather/grids/{product}.json')
+    # Match isPublishedNativeCatalog while compatible v1 editions remain readable.
+    require(headers.get('x-weather-catalog') in ('complete-native-v1', 'complete-native-v2'),
+            f'{product}: identity header')
     require(bool(json.loads(data)['frames']), f'{product}: no prepared frames')
-for path in ['/api/weather/metars.geojson?ids=KSFO', '/api/weather/tafs.json?ids=KSFO', '/api/notams/healthz']:
+for path in ['/info-server/api/weather/metars.geojson?ids=KSFO', '/info-server/api/weather/tafs.json?ids=KSFO',
+             '/info-server/api/notams/healthz']:
     _, data = read(app, path)
     json.loads(data)
 require('source' not in health, 'Backend must not advertise implementation source')
-headers, _ = read(app, '/api/weather/healthz', method='HEAD')
+headers, page = read(app, '/info-server/healthz', headers=['Accept: text/html'])
+require(headers.get('content-type', '').startswith('text/html') and b'data-info-status="1"' in page,
+        'Expected the info status page instead of the PWA shell')
+_, status = read(app, '/info-server/api', headers=['Accept: text/html'])
+require(json.loads(status).get('ok') is True, 'API root must return health JSON')
+headers, _ = read(app, '/info-server/healthz', method='HEAD')
 require('rel="source"' not in headers.get('link', ''), 'Backend must not advertise a source Link')
 
 if args.wasm:

@@ -37,8 +37,10 @@ async function stillSaved(client: GridClient, manifest: ForecastManifest, used: 
   return [...used].every(r => r.saved);
 }
 
-function routeColumns(key: string, manifest: ForecastManifest, points: readonly FlightWindPoint[], checkedAt?: number) {
-  const weights = points.map(p => windStencil(manifest.grid, p.coordinate));
+function routeColumns(grid: string, manifest: ForecastManifest, points: readonly FlightWindPoint[], checkedAt?: number) {
+  const coordinates = points.map(p => [...p.coordinate]);
+  const key = JSON.stringify([grid, coordinates]);
+  const weights = coordinates.map(point => windStencil(manifest.grid, point));
   const cells = [...new Set(weights.flatMap(stencil => stencil.map(s => s.cell)))];
   const regions = nativeManifest(manifest) && manifest.windBlocks ? windBlockCells(manifest.grid, cells) : undefined;
   // All bands, including terrain, use the same compact index inside a tile.
@@ -55,6 +57,10 @@ function routeColumns(key: string, manifest: ForecastManifest, points: readonly 
     values.delete(id);
   };
   return { key, cells, regions, stencils, values,
+    matches(next: string, stations: readonly FlightWindPoint[]) {
+      return grid === next && coordinates.length === stations.length && coordinates.every((point, i) =>
+        point[0] === stations[i]!.coordinate[0] && point[1] === stations[i]!.coordinate[1]);
+    },
     refresh(time?: number) {
       if (checkedAt === time) return;
       checkedAt = time;
@@ -73,7 +79,7 @@ function delivery(manifest: ForecastManifest) {
   const groups = nativeManifest(manifest) && manifest.windBlocks ? windBlockGroups(manifest) : [];
   const byFrame = new Map<SourceFrame, WindBlockGroup>();
   for (const group of groups) if (!group.terrain) for (const frame of group.frames) byFrame.set(frame, group);
-  return { manifest, terrain: groups[0], byFrame, hours: windHours(manifest) };
+  return { manifest, terrain: groups[0], byFrame, hours: windHours(manifest), grid: JSON.stringify([manifest.grid, !!groups[0]]) };
 }
 
 export function createRouteWindClient(client: GridClient) {
@@ -81,24 +87,25 @@ export function createRouteWindClient(client: GridClient) {
   let catalog: ReturnType<typeof delivery> | undefined;
   return async (points: readonly FlightWindPoint[], signal: AbortSignal): Promise<RouteWinds> => {
     signal.throwIfAborted();
-    if (points.length > 8192 || points.some(p => ![...p.coordinate, p.altitudeFt, p.time].every(Number.isFinite) ||
+    if (points.length > 8192 || points.some(p => !Number.isFinite(p.coordinate[0]) || !Number.isFinite(p.coordinate[1]) ||
+      !Number.isFinite(p.altitudeFt) || !Number.isFinite(p.time) ||
       p.altitudeFt < -1500 || p.altitudeFt > 18000)) throw new Error('Invalid route wind sample request');
     const online = typeof navigator === 'undefined' || navigator.onLine !== false;
     const record = await client.catalog('winds', signal, online);
     signal.throwIfAborted();
     const manifest = record.manifest;
     if (!manifest) throw new Error(record.error ?? 'Wind forecast unavailable');
+    if (catalog?.manifest !== manifest) catalog = delivery(manifest);
+    const { hours, terrain, byFrame, grid } = catalog;
     const result = (samples: RouteWinds['samples']): RouteWinds => ({ samples, runTime: manifest.runTime,
+      ...(hours.length ? { validTime: { from: hours[0]!.validTime, until: hours.at(-1)!.validTime } } : {}),
       ...(record.checkedAt === undefined ? {} : { checkedAt: record.checkedAt, freshUntil: forecastFreshUntil(record.checkedAt, manifest) }),
       stale: forecastIsStale(record, manifest, Date.now(), !online) });
-    if (catalog?.manifest !== manifest) catalog = delivery(manifest);
-    const { hours, terrain, byFrame } = catalog;
-    const key = JSON.stringify([manifest.grid, !!terrain, points.map(p => p.coordinate)]);
-    if (retained?.key !== key) {
+    if (!retained?.matches(grid, points)) {
       retained?.values.clear();
-      retained = routeColumns(key, manifest, points, record.checkedAt);
+      retained = routeColumns(grid, manifest, points, record.checkedAt);
     }
-    const columns = retained, { cells, regions, values } = columns;
+    const columns = retained, { key, cells, regions, values } = columns;
     const stencils = points.map(({ time }, i) => hours.length && time >= hours[0]!.validTime && time <= hours.at(-1)!.validTime
       ? columns.stencils[i]! : []);
     if (!stencils.some(stencil => stencil.length)) return result(points.map(() => null));

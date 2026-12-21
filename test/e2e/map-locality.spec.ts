@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { decode, encode } from 'fast-png';
 
 declare global {
   interface Window { mapLocality: { uploads: Record<string, number>; draws: number } }
@@ -7,6 +8,42 @@ declare global {
 for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
   test.describe(`${viewport.width}px map viewport`, () => {
     test.use({ viewport });
+
+    test('sectionals remain visible through zoom 18 and restore at that scale', async ({ page, context }, info) => {
+      // Give the imagery a distinct color so only the z0 sectional can
+      // supply the gray pixels at the camera limit.
+      const black = encode({ width: 1, height: 1, data: Uint8Array.of(0, 0, 0, 255) });
+      await context.route('**/basemap.png', route => route.fulfill({ contentType: 'image/png', body: Buffer.from(black) }));
+      await page.addInitScript(() => {
+        if (localStorage.getItem('zlayers-map-view-v1')) return;
+        localStorage.setItem('zlayers-map-view-v1', JSON.stringify({ version: 1, center: [-119.84, 34.43], zoom: 13 }));
+        localStorage.setItem('zlayers-map-preferences-v1', JSON.stringify({
+          version: 2, chartBase: 'vfr-sectional', ownshipEnabled: false, terrainEnabled: false,
+        }));
+        localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({ version: 2,
+          entries: [{ id: 'start', text: 'KSBA' }, { id: 'end', text: 'KSMO' }] }));
+      });
+      await page.goto('/');
+      const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+      const zoom = () => page.evaluate(() => JSON.parse(localStorage.getItem('zlayers-map-view-v1')!).zoom);
+      for (let level = 14; level <= 18; level++) {
+        await zoomIn.click();
+        await expect.poll(zoom).toBe(level);
+      }
+      await expect(zoomIn).toBeDisabled();
+      await page.reload();
+      await expect(zoomIn).toBeDisabled();
+      await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
+      const canvas = page.locator('.maplibregl-canvas');
+      await expect.poll(async () => {
+        const png = decode(await canvas.screenshot());
+        const index = (Math.floor(png.height / 2) * png.width + Math.floor(png.width / 4)) * png.channels;
+        return Math.max(...png.data.slice(index, index + 3).map(channel => Math.abs(channel - 210)));
+      }).toBeLessThanOrEqual(2);
+      await page.screenshot({ path: info.outputPath('sectional-zoom-18.png') });
+      await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+      await expect.poll(zoom).toBe(17);
+    });
 
     test('pan, zoom and shell updates reuse navigation data and let the renderer become idle', async ({ page }, testInfo) => {
       const errors: string[] = [];

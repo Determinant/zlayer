@@ -74,7 +74,7 @@ const SourceEntry = memo(function SourceEntry({ issue }: { issue: PirepSnapshot[
       {!!source.fields.length && <table className="ui-data-table" aria-label="Unverified source fields"><tbody>
         {source.fields.map((field, i) => <tr key={i}><th scope="row">{field.label}</th><td>{field.value}</td></tr>)}
       </tbody></table>}
-      {source.reports.map((report, i) => <details key={i} className="ui-disclosure">
+      {source.reports.map((report, i) => <details key={i} className="ui-disclosure ui-disclosure--compact">
         <summary>Raw report{source.reports.length > 1 ? ` ${i + 1}` : ''}</summary>
         <pre className="awc-pirep-raw">{report}</pre>
       </details>)}
@@ -85,7 +85,7 @@ const SourceEntry = memo(function SourceEntry({ issue }: { issue: PirepSnapshot[
 
 export function PirepSourceEntries({ issues }: { issues: PirepSnapshot['issues'] }) {
   const [open, setOpen] = useState(false);
-  return <details className="ui-disclosure" onToggle={event => setOpen(event.currentTarget.open)}>
+  return <details className="ui-disclosure ui-disclosure--compact" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Reports not plotted</summary>
     {open && issues.map(issue => <SourceEntry key={issue.id} issue={issue} />)}
   </details>;

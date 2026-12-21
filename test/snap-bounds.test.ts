@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { GeoPointFeature } from '@zlayer/contracts';
-import { renderedSnapBounds } from '../src/workspace/map/snap-bounds';
+import { renderedSnapBounds } from '../src/layers/routes/snap-bounds';
 import { routeSnapFeature } from '../src/layers/routes/snapping';
 
 for (const bearing of [0, 45, 90, 135]) test(`snap bounds retain a long label without joining world copies at bearing ${bearing}`, () => {

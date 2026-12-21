@@ -19,11 +19,16 @@ come from each edition's validated manifests.
 
 ## Date discovery and selection
 
-The default **Latest** mode fetches `https://charts.tedyin.com/charts/cycles.json`
-(or `<configured-root>/cycles.json`) without caching on launch and chooses the newest supported date
-with usable chart metadata whose 09:01 UTC effective time has arrived. This
-also applies to cached catalogs on startup; prepublished future dates remain
-available for explicit selection. A 28-day navigation/TPP change notice can use the
+The hosted app reads [cycles.json](https://zlayer.fly/chart-data/cycles.json)
+through its same-origin `/chart-data` route. A production build without a configured
+chart root reads the [publisher's index](https://charts.tedyin.com/charts/cycles.json)
+directly. With a custom root, the index is `<configured-root>/cycles.json`.
+
+On launch, the default **Latest** mode fetches the index without caching and
+chooses the newest supported date with usable chart metadata whose 09:01 UTC
+effective time has arrived. The same rule applies to cached catalogs on startup.
+Users can select prepublished future dates explicitly.
+A 28-day navigation/TPP change notice can use the
 preceding raster publication while it remains within its 56-day interval. Missing
 or incomplete publications that cannot provide those validated products are
 skipped. Dates at or before `2026-07-09` are excluded: that release predates the

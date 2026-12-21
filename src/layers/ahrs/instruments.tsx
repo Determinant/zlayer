@@ -26,7 +26,8 @@ export const AhrsInstruments = memo(function AhrsInstruments({ layer, active, ro
       const state = layer.readDisplaySnapshot();
       const values = display.update(state.gpsLive && state.gpsTime !== null
         ? { time: state.gpsTime, speed: state.speed, altitude: state.altitude, altitudeAccuracy: state.altitudeAccuracy } : null, milliseconds / 1000);
-      setView(previous => previous.state.attitude?.roll === state.attitude?.roll &&
+      setView(previous => previous.state.simulator === state.simulator &&
+        previous.state.attitude?.roll === state.attitude?.roll &&
         previous.state.attitude?.pitch === state.attitude?.pitch &&
         previous.state.attitude?.yaw === state.attitude?.yaw &&
         previous.state.hsiHeading?.degrees === state.hsiHeading?.degrees &&
@@ -58,6 +59,10 @@ export const AhrsInstruments = memo(function AhrsInstruments({ layer, active, ro
   return <>
     <div className="ahrs-primary-display">
       <InstrumentPanel state={view.state} values={view.values} />
+      {view.state.phase === 'simulator' && <div className="ahrs-sim-speeds">
+        <span>IAS {view.state.simulator?.iasKnots ?? '—'} KT</span>
+        <span>TAS {view.state.simulator?.tasKnots ?? '—'} KT</span>
+      </div>}
       {diagnostics && view.state.phase === 'ready' && <AhrsDiagnostics layer={layer} active={active} />}
     </div>
     <Hsi state={view.state} route={route} active={active} magneticModel={magneticModel} />

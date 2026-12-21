@@ -195,7 +195,7 @@ export default function Settings({ catalog: browsing, open }: {
           {!storage?.persistent && <p>Clearing site data or removing the app can erase downloads, even with storage protection.</p>}
         </div>
 
-        <PersistentDetails storageKey="settings-storage-open" className="storage-details">
+        <PersistentDetails storageKey="settings-storage-open" className="ui-disclosure storage-details">
           <summary>Temporary files and storage limits</summary>
           <p>Charts and plates you view without downloading a region, and recently viewed basemap tiles, are stored as temporary files.
             Remove them to free up space; you’ll need an internet connection to view them again.</p>
@@ -222,7 +222,7 @@ export default function Settings({ catalog: browsing, open }: {
         <button className="ui-button" type="button" disabled={loading || active || latest.checking || !online}
           onClick={() => { void latest.refresh().catch(() => {}); }}>{latest.checking ? 'Checking for updates…' : 'Check for updates'}</button>
         {latest.error && <p className="settings-error" role="status">{latest.error}</p>}
-        <PersistentDetails storageKey="settings-region-details-open" className="region-details">
+        <PersistentDetails storageKey="settings-region-details-open" className="ui-disclosure region-details">
           <summary>Coverage, sizes and FAA cycles</summary>
           <p>Includes all published VFR and IFR low/high charts at every zoom, navigation data,
             published terrain at every supported detail level, all applicable plates and Chart Supplements.

@@ -1,4 +1,4 @@
-import { isTfrSnapshot, TFR_MAX_BYTES, TFR_REFRESH_MS, type TfrSnapshot } from '@zlayer/contracts';
+import { decodeTfrSnapshot, isTfrSnapshot, TFR_MAX_BYTES, TFR_REFRESH_MS, type TfrSnapshot } from '@zlayer/contracts';
 import { requestJson } from '../../core/data/request-json';
 import { createLayerStore } from '../../core/layers/store';
 import { OnDemandRefresh } from '../../core/layers/on-demand-refresh';
@@ -10,7 +10,7 @@ export function createTfrClient(dependencies: { now?: () => number; load?: (sign
   storage?: Pick<typeof tfrSnapshot, 'read' | 'update'>; debounceMs?: number } = {}) {
   const now = dependencies.now ?? Date.now, storage = dependencies.storage ?? tfrSnapshot;
   const state = createLayerStore<TfrState>({ now: now(), loading: false });
-  const load = dependencies.load ?? ((signal: AbortSignal) => requestJson('/api/notams/tfrs', isTfrSnapshot, 'TFRs', { signal, maxBytes: TFR_MAX_BYTES }));
+  const load = dependencies.load ?? ((signal: AbortSignal) => requestJson('/info-server/api/notams/tfrs', isTfrSnapshot, 'TFRs', { signal, maxBytes: TFR_MAX_BYTES }));
   let refresh: OnDemandRefresh | undefined, timer: ReturnType<typeof setTimeout> | undefined;
   const validTime = (snapshot: TfrSnapshot) => snapshot.checkedAt <= now() + 30_000 &&
     snapshot.notices.every(n => n.detailCheckedAt === undefined || n.detailCheckedAt <= now() + 30_000) &&
@@ -58,9 +58,10 @@ export function createTfrClient(dependencies: { now?: () => number; load?: (sign
       onState(loading) { state.publish({ ...state.getSnapshot(), loading }); },
       onError() { state.publish({ ...state.getSnapshot(), error: 'Unable to refresh TFRs' }); },
       async refresh(_ids, signal) {
-        const snapshot = await load(signal); signal.throwIfAborted();
-        if (!isTfrSnapshot(snapshot) || !validTime(snapshot) ||
-          !canReplace(snapshot, state.getSnapshot().snapshot)) throw new Error('Invalid TFR snapshot');
+        const document = await load(signal); signal.throwIfAborted();
+        if (!isTfrSnapshot(document)) throw new Error('Invalid TFR snapshot');
+        const snapshot = decodeTfrSnapshot(document);
+        if (!validTime(snapshot) || !canReplace(snapshot, state.getSnapshot().snapshot)) throw new Error('Invalid TFR snapshot');
         state.publish({ snapshot, now: now(), loading: false });
         clock();
         try { await storage.update(saved => validTime(snapshot) && canReplace(snapshot, saved) ? snapshot : saved, signal); }

@@ -81,7 +81,7 @@ export const AhrsDiagnostics = memo(function AhrsDiagnostics({ layer, active }: 
   const live = propagating(state);
   const ground = live ? attitude.groundDiagnostics : undefined;
   const angle = (value: number) => live ? degrees(value) : '—';
-  return <details className="ui-disclosure ahrs-diagnostics">
+  return <details className="ui-disclosure ui-disclosure--compact ahrs-diagnostics">
     <summary><span>Tilt uncertainty</span><strong title="Estimated tilt uncertainty (1σ)">{angle(attitude.tiltStd)}</strong></summary>
     <p className={`ahrs-aiding-status${aided(state) ? ' is-aided' : ''}`}>{aidingStatus(state)}</p>
     <UncertaintyTrend samples={samples} />

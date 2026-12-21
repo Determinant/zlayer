@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateFlightProfile, calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE,
-  profileLegConsumption, profilePointKey, routeDraftFromText, type FlightWindPoint, type WindVector, type RoutePlan } from '../src/index.js';
+import { calculateFlightProfile, calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, planningTas,
+  profileAltitudeAt, profileLegConsumption, profilePointKey, routeDraftFromText, stillAirLegs,
+  type FlightWindPoint, type WindVector, type RoutePlan } from '../src/index.js';
 import { reachedAltitude, verticalDistance } from './flight-reference.js';
 
 const resolve = createRouteResolver([]);
@@ -17,6 +18,96 @@ function solve(plan: RoutePlan, wind: WindVector | null | ((point: FlightWindPoi
   return calculateWindFlight(plan, 0, async points => points.map(sample), new AbortController().signal);
 }
 const near = (actual: number, expected: number, tolerance = 1e-6) => assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);
+
+for (const speed of ['KTAS', 'KIAS']) test(`forecast edges split a ${speed} climb, cruise or descent in strong tailwinds`, async () => {
+  const plan = route('000000N0000000E 000000N0020000E');
+  plan.profile = { ...plan.profile!, cruiseAltitudeFt: 6000, aircraft: speed === 'KIAS' ? aircraft : { ...aircraft,
+    climb: { cruise: { tasKt: 80, rateFpm: 500, fuelGph: 12 } }, descent: { tasKt: 100, rateFpm: 500, fuelGph: 6 } } };
+  const verticalNm = speed === 'KTAS' ? 36 : verticalDistance(0, 6000, 80, 500) + verticalDistance(6000, 0, 100, 500);
+  for (const [start, end] of [[0, 52], [0, 570], [0, 1217], [0, 2494], [200, 205], [700, 2300], [0, 0]] as const) {
+    const validTime = { from: start * 1000, until: end * 1000 };
+    const result = await calculateWindFlight(plan, 0, async points => ({ validTime, samples: points.map(p =>
+      p.time >= validTime.from && p.time <= validTime.until ? { eastKt: 70, northKt: 0 } : null) }), new AbortController().signal);
+    const leg = result.legs[0]!;
+    // Two 12-minute vertical phases leave the remaining distance for cruise.
+    // The tailwind contribution stops at the earlier of forecast end or landing.
+    const still = 1440 + (plan.distanceNm - verticalNm) * 30;
+    const covered = Math.min(end - start, (still - start) * 120 / 190);
+    const seconds = still - covered * 70 / 120;
+    near(leg.minutes! * 60, seconds, .01);
+    near(leg.minutes! * 60 * leg.windCoverage, covered, .01);
+    near(leg.gallons!, 3.6 + (seconds - 1440) * 8 / 3600, .0001);
+  }
+});
+
+test('KIAS cruise follows the solved level while KTAS climb and descent keep constant airspeeds with and without wind', async () => {
+  const plan = route('000000N0000000E 000000N0010000E 000000N0020000E 000000N0030000E');
+  const intent = plan.profile = { ...plan.profile!, cruiseAltitudeFt: 10000, aircraft: {
+    id: 'mixed', name: 'Mixed', cruiseIasKt: 120, cruiseFuelGph: 8,
+    climb: { cruise: { tasKt: 80, rateFpm: 500, fuelGph: 12 } }, descent: { tasKt: 100, rateFpm: 500, fuelGph: 6 },
+  } };
+  const baseline = calculateFlightProfile(plan);
+  for (const tail of [0, -15, 20]) {
+    const cross = tail ? 30 : 0;
+    const gs = (tas: number) => Math.sqrt(tas ** 2 - cross ** 2) + tail;
+    const result = tail ? await solve(plan, { eastKt: tail, northKt: cross })
+      : { profile: baseline, legs: stillAirLegs(baseline, intent) };
+    const first = result.profile.legs[0]!, last = result.profile.legs[2]!;
+    const up = gs(80) / 3, down = gs(100) / 3;
+    near(first.path.at(-2)!.distanceNm, up);
+    near(last.endNm - last.path[1]!.distanceNm, down);
+    near(profileAltitudeAt(first.path, up * .4567)!, 4567);
+    near(profileAltitudeAt(last.path, last.endNm - down * .7654)!, 7654);
+    const level = gs(planningTas(120, 10000));
+    near(result.legs[1]!.groundspeedKt!, level);
+    const hours = (last.endNm - up - down) / level;
+    near(result.legs.reduce((sum, leg) => sum + leg.minutes!, 0), 40 + 60 * hours);
+    near(result.legs.reduce((sum, leg) => sum + leg.gallons!, 0), 6 + 8 * hours);
+    if (!tail) near(profileLegConsumption(first, intent).minutes!, result.legs[0]!.minutes!);
+  }
+  // A hard ceiling can put cruise below the default target.
+  const middle = baseline.legs[1]!;
+  plan.profile = { ...intent, legs: [{ from: profilePointKey(middle.from), to: profilePointKey(middle.to), maximumAltitudeFt: 5000 }] };
+  near((await solve(plan, null)).legs[1]!.groundspeedKt!, planningTas(120, 5000));
+});
+
+test('mixed KTAS and KIAS slopes meet at the reachable peak or valley, including a custom climb', async () => {
+  for (const peak of [true, false]) for (const custom of [true, false]) {
+    const plan = route('000000N0000000E 000000N0002000E');
+    const startFt = peak ? 1000 : 11000;
+    const [from, to] = plan.waypoints.map(profilePointKey);
+    plan.profile = { ...plan.profile!, cruiseAltitudeFt: peak ? 11000 : 1000,
+      crossings: plan.profile!.crossings.map(c => ({ ...c, altitudeFt: startFt })),
+      aircraft: custom ? aircraft : { ...aircraft, descent: { tasKt: 100, rateFpm: 500 } },
+      legs: custom ? [{ from: from!, to: to!, climb: { mode: 'custom', performance: { tasKt: 80, rateFpm: 500 } } }] : [] };
+    for (const tail of [0, 10]) {
+      const profile = tail ? (await solve(plan, { eastKt: tail, northKt: 0 })).profile : calculateFlightProfile(plan);
+      const leg = profile.legs[0]!, turn = leg.path.reduce((a, b) => (a.altitudeFt > b.altitudeFt) === peak ? a : b);
+      const distance = (tas: boolean, speed: number) => tas ? Math.abs(startFt - turn.altitudeFt) / 500 / 60 * (speed + tail)
+        : verticalDistance(startFt, turn.altitudeFt, speed, 500, () => ({ tail, cross: 0 }));
+      const climb = distance(custom, 80), descent = distance(!custom, 100);
+      near(turn.distanceNm, peak ? climb : descent, tail ? .005 : 1e-6);
+      near(leg.endNm - turn.distanceNm, peak ? descent : climb, tail ? .005 : 1e-6);
+    }
+  }
+});
+
+test('a wind retry samples a constant-TAS climb in feet and recovers an unreachable crossing', async () => {
+  const plan = route('000000N0000000E 000000N0000500E');
+  plan.profile = { ...plan.profile!, aircraft: { ...aircraft, climb: { cruise: { tasKt: 90, rateFpm: 500 } } },
+    crossings: plan.profile!.crossings.map((crossing, index) => ({ ...crossing, altitudeFt: index * 2000 })) };
+  const baseline = calculateFlightProfile(plan).legs[0]!;
+  assert.equal(baseline.path.length, 0);
+  near(baseline.performanceGap!.reachableFt, baseline.endNm * 500 * 60 / 90);
+  let first = true;
+  const result = await calculateWindFlight(plan, 0, async points => {
+    if (first) for (const point of points) near(point.altitudeFt, point.coordinate[0] * 12 * 2000);
+    first = false;
+    return points.map(() => ({ eastKt: -20, northKt: 0 }));
+  }, new AbortController().signal);
+  assert.equal(result.profile.points[1]!.altitudeFt, 2000);
+  assert.equal(result.legs[0]!.windCoverage, 1);
+});
 
 test('calm reproduces the shared profile and phase fuel; missing winds remain distinguishable', async () => {
   const plan = route(), still = calculateFlightProfile(plan);

@@ -36,7 +36,8 @@ export function createTfrDetails(store: LayerStore<TfrState>, selection: LayerSt
         <p className="notam-tfr-legend">Red: active or unknown schedule · Yellow: upcoming. Colors follow the saved schedule.</p>
         {areas.map(({ notice, area, timing, issue }) => <section key={`${notice.id}:${area.id}`}>
           <h3>{notice.id} · {notice.type}</h3>
-          <p>{notice.title}</p><p>{area.name} · {area.lower}–{area.upper}</p>
+          <p>{notice.title}</p><p>{area.name && `${area.name} · `}{area.lower}–{area.upper}</p>
+          {area.textGeometry && <p>Boundary and altitude from NOTAM text. No FAA graphic.</p>}
           {issue && <p>{issue.validityConflict ? 'FAA validity dates disagree.' : 'FAA detail refresh failed.'} Showing retained detail.</p>}
           {issue?.validityConflict && <ValidityConflict conflict={issue.validityConflict} now={now} />}
           <small>{notice.detailCheckedAt === undefined ? 'Detail age unconfirmed' : `Detail · ${formatCheckedAt(notice.detailCheckedAt, now)}`}</small>
@@ -53,10 +54,26 @@ export function createTfrDetails(store: LayerStore<TfrState>, selection: LayerSt
   };
 }
 
+function TfrNoticeList({ entries, now, label }: { entries: ReturnType<typeof tfrReviewNotices>; now: number; label: string }) {
+  if (!entries.length) return null;
+  return <details className="notam-raw"><summary>{entries.length} {label}</summary>
+    {entries.map(({ id, title, reasons, notice, issue }) => <section key={id}>
+      <p><a href={`https://tfr.faa.gov/tfr3/?page=detail_${id.replace('/', '_')}`} target="_blank" rel="noopener noreferrer">{id} · {title}</a></p>
+      <p>{reasons.join(' · ')}</p>
+      {issue?.validityConflict && <ValidityConflict conflict={issue.validityConflict} now={now} />}
+      {notice && <>
+        {notice.detailCheckedAt !== undefined && <small>{issue ? 'Retained detail' : 'Detail'} · {formatCheckedAt(notice.detailCheckedAt, now)}</small>}
+        <details className="notam-raw"><summary>{issue ? 'Show retained raw' : 'Show raw'}</summary><pre>{notice.text}</pre></details>
+      </>}
+    </section>)}
+  </details>;
+}
+
 export function createTfrStatus(store: LayerStore<TfrState>) {
   return function TfrStatus() {
     const state = useLayerSnapshot(store), { snapshot, now, error, loading } = state;
-    const reviews = tfrReviewNotices(state);
+    const entries = tfrReviewNotices(state);
+    const reviews = entries.filter(r => !r.unmappedOnly);
     const stale = snapshot && (now < snapshot.checkedAt || now - snapshot.checkedAt >= TFR_STALE_MS || !!error || !!snapshot.error && !tfrSourceConflictsOnly(snapshot, now));
     return <footer className="panel-footer notam-tfr-status">
       <div className="notam-tfr-status-heading">
@@ -64,17 +81,8 @@ export function createTfrStatus(store: LayerStore<TfrState>) {
         <a href="https://tfr.faa.gov/tfr3/" target="_blank" rel="noopener noreferrer" aria-label="FAA TFR index">FAA index</a>
       </div>
       <small>{!snapshot ? loading ? 'Loading' : 'Unavailable' : `${formatCheckedAt(snapshot.checkedAt, now)}${stale ? ' · Check freshness' : ''}`}</small>
-      {reviews.length > 0 && <details className="notam-raw"><summary>{reviews.length} need source review</summary>
-        {reviews.map(({ id, title, reasons, notice, issue }) => <section key={id}>
-          <p><a href={`https://tfr.faa.gov/tfr3/?page=detail_${id.replace('/', '_')}`} target="_blank" rel="noopener noreferrer">{id} · {title}</a></p>
-          <p>{reasons.join(' · ')}</p>
-          {issue?.validityConflict && <ValidityConflict conflict={issue.validityConflict} now={now} />}
-          {notice && <>
-            {notice.detailCheckedAt !== undefined && <small>{issue ? 'Retained detail' : 'Detail'} · {formatCheckedAt(notice.detailCheckedAt, now)}</small>}
-            <details className="notam-raw"><summary>{issue ? 'Show retained raw' : 'Show raw'}</summary><pre>{notice.text}</pre></details>
-          </>}
-        </section>)}
-      </details>}
+      <TfrNoticeList entries={reviews} now={now} label={reviews.length === 1 ? 'needs source review' : 'need source review'} />
+      <TfrNoticeList entries={entries.filter(r => r.unmappedOnly)} now={now} label="unmapped · No FAA graphic" />
     </footer>;
   };
 }

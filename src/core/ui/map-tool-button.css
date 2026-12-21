@@ -6,22 +6,18 @@
   height: 44px;
   padding: 0;
   place-items: center;
-  border: 1px solid var(--border-dcf1fa-a220);
+  border: 1px solid var(--border-subtle);
   border-radius: 10px;
-  color: var(--text-d8eaf3);
-  background: var(--surface-0a1625-a820);
-  box-shadow:
-    0 10px 34px var(--shadow-000000-a340),
-    inset 0 1px var(--shadow-ffffff-a60);
-  -webkit-backdrop-filter: blur(20px) saturate(145%);
-  backdrop-filter: blur(20px) saturate(145%);
+  color: var(--text-control);
+  background: var(--surface-control);
+  box-shadow: 0 8px 24px var(--shadow-000000-a180);
   cursor: pointer;
   transition: background 150ms ease, border-color 150ms ease, transform 150ms ease;
 }
 
 .map-tool-button:hover {
-  border-color: var(--border-77e1d2-a460);
-  background: var(--surface-102235-a920);
+  border-color: var(--border-control);
+  background: var(--surface-hover);
 }
 
 .map-tool-button:active {
@@ -29,15 +25,15 @@
 }
 
 .map-tool-button:focus-visible {
-  outline: 3px solid var(--accent-61d6c5-a250);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -4px;
 }
 
 .map-tool-button[aria-expanded="true"],
 .map-tool-button[aria-pressed="true"] {
-  border-color: var(--border-61d6c5-a540);
-  color: var(--text-7ae6d7);
-  background: var(--surface-102a38-a940);
+  border-color: var(--border-selected);
+  color: var(--text-primary);
+  background: var(--surface-selected);
 }
 
 .map-tool-button svg {

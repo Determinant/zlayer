@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { contrast } from '../../tools/theme/color';
 
 test.beforeEach(async ({ request }) => { await request.post('/__test/reset'); });
 
@@ -9,16 +10,24 @@ test('appearance switches immediately, preserves the map and restores across rel
   const light = page.getByRole('radio', { name: 'Light', exact: true });
   await expect(dark).toBeChecked();
   const canvas = await page.locator('.maplibregl-canvas').elementHandle();
-  const before = await page.locator('.settings-dialog').evaluate(element => {
-    const style = getComputedStyle(element);
-    return { background: style.backgroundColor, color: style.color };
-  });
-  // These are the pre-theme dialog's actual dark colors.
-  expect(before).toEqual({ background: 'rgb(9, 23, 37)', color: 'rgb(220, 236, 245)' });
+  const appearance = () => page.locator('.settings-dialog').evaluate(dialog => ({
+    heading: getComputedStyle(dialog.querySelector('.settings-heading')!).backgroundColor,
+    body: getComputedStyle(dialog).backgroundColor,
+    field: getComputedStyle(dialog.querySelector('.ui-input')!).backgroundColor,
+    ink: getComputedStyle(dialog).color,
+  }));
+  const before = await appearance();
   await light.check();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   expect(await canvas!.evaluate(element => element.isConnected)).toBe(true);
   await expect(page.locator('.ui-input').first()).toHaveCSS('color-scheme', 'light');
+  const after = await appearance();
+  expect(after.body).not.toEqual(before.body);
+  for (const { heading, body, field, ink } of [before, after]) {
+    expect(contrast(ink, body)).toBeGreaterThanOrEqual(7);
+    expect(contrast(heading, body)).toBeGreaterThan(1.05);
+    expect(contrast(body, field)).toBeGreaterThan(1.05);
+  }
   await page.screenshot({ path: testInfo.outputPath('settings-light.png') });
   await page.reload();
   await expect(light).toBeChecked();
@@ -34,8 +43,7 @@ test('appearance switches immediately, preserves the map and restores across rel
   await page.keyboard.press('ArrowRight');
   await expect(dark).toBeChecked();
   await expect(other.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect(page.locator('.settings-dialog')).toHaveCSS('background-color', before.background);
-  await expect(page.locator('.settings-dialog')).toHaveCSS('color', before.color);
+  expect(await appearance()).toEqual(before);
   await page.screenshot({ path: testInfo.outputPath('settings-dark.png') });
   await other.close();
   await light.check();

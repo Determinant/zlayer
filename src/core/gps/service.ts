@@ -1,12 +1,17 @@
 import { createLayerStore } from '../layers/store';
+import { uiRecord, type PersistentRecord } from '../storage/record';
 import { GPS_MOTION_ACCURACY_METERS, GPS_MOTION_SAMPLE_MS, GPS_STALE_MS, readGpsFix, type GpsFix } from './position';
+import { readSimulatorAttitude, readXPlaneFix, XPLANE_URL, type SimulatorAttitude } from './xplane';
 
-export type GpsState = 'off' | 'acquiring' | 'tracking' | 'stale' | 'denied' | 'unavailable' | 'unsupported' | 'insecure' | 'paused';
-export type GpsSnapshot = { state: GpsState; fix: GpsFix | null };
+export type GpsSource = 'device' | 'xplane';
+export type GpsState = 'off' | 'acquiring' | 'waiting' | 'tracking' | 'stale' | 'denied' | 'unavailable' | 'unsupported' | 'insecure' | 'paused';
+export type GpsSnapshot = { state: GpsState; fix: GpsFix | null; source?: GpsSource };
 const RETRY_MS = 5000;
 const ACQUISITION_MS = 15_000;
 const MOTION_WINDOW_MS = 2000;
 type Environment = {
+  preference?: PersistentRecord<GpsSource>;
+  connect?: (url: string) => WebSocket;
   geolocation: () => Pick<Geolocation, 'watchPosition' | 'clearWatch'> | undefined;
   secure: () => boolean;
   visibility: Pick<Document, 'hidden' | 'addEventListener' | 'removeEventListener'> | undefined;
@@ -14,33 +19,37 @@ type Environment = {
   now: () => number;
 };
 
-/** One browser location watch shared by independent consumers. Construction and
- * subscriptions are passive; only acquired leases request location. */
+/** Only leased demand opens the selected watch or simulator connection. */
 export function createGpsService(environment: Environment = {
+  preference: uiRecord<GpsSource>('position-source', 'device', (value): value is GpsSource => value === 'device' || value === 'xplane'),
+  connect: url => new WebSocket(url),
   geolocation: () => navigator.geolocation,
   secure: () => window.isSecureContext,
   visibility: typeof document === 'undefined' ? undefined : document,
   now: () => performance.now() / 1000,
 }) {
-  const store = createLayerStore<GpsSnapshot>({ state: 'off', fix: null });
+  let source = environment.preference?.read() ?? 'device';
+  const store = createLayerStore<GpsSnapshot>({ source, state: 'off', fix: null });
   let consumers = 0;
   let generation = 0;
-  let watch: { api: Pick<Geolocation, 'clearWatch'>; id: number } | undefined;
+  let cancel: (() => void) | undefined;
   // One deadline owns acquisition, fix expiry, or retry; no active watch can
   // wait forever for a browser callback (including its own timeout callback).
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retryPending = false;
   let motionHistory: GpsFix[] = [];
+  let simulatorAttitude: SimulatorAttitude | null = null;
   const needsLocation = () => consumers > 0;
-  const publish = (change: Partial<GpsSnapshot>) => store.publish({ ...store.getSnapshot(), ...change });
+  const publish = (change: Partial<GpsSnapshot>) => store.publish({ ...store.getSnapshot(), ...change, source });
   const clearTimer = () => { clearTimeout(timer); timer = undefined; retryPending = false; };
   const stop = () => {
     generation++;
-    const previous = watch;
-    watch = undefined;
+    const previous = cancel;
+    cancel = undefined;
     clearTimer();
     motionHistory = [];
-    previous?.api.clearWatch(previous.id);
+    simulatorAttitude = null;
+    previous?.();
   };
   const schedule = (session: number, delay: number, action: () => void) => {
     clearTimer();
@@ -60,6 +69,37 @@ export function createGpsService(environment: Environment = {
     }
     publish({ state: store.getSnapshot().fix ? 'stale' : 'unavailable' });
   };
+  const connectSimulator = (session: number) => {
+    if (!environment.connect) { publish({ state: 'unsupported', fix: null }); return; }
+    const socket = environment.connect(XPLANE_URL);
+    cancel = () => socket.close();
+    socket.binaryType = 'arraybuffer';
+    const disconnected = () => {
+      if (session !== generation) return;
+      stop();
+      unavailable(generation);
+    };
+    schedule(session, ACQUISITION_MS, disconnected);
+    socket.onclose = socket.onerror = disconnected;
+    socket.onopen = () => {
+      if (session !== generation) return;
+      clearTimer();
+      if (!store.getSnapshot().fix) publish({ state: 'waiting' });
+    };
+    socket.onmessage = event => {
+      if (session !== generation) return;
+      const time = environment.now();
+      const attitude = readSimulatorAttitude(event.data, time);
+      if (attitude) {
+        simulatorAttitude = attitude;
+        return;
+      }
+      const fix = readXPlaneFix(event.data, { timestamp: Date.now(), time });
+      if (!fix || fix.time <= (store.getSnapshot().fix?.time ?? -Infinity)) return;
+      schedule(session, GPS_STALE_MS, () => publish({ state: 'stale' }));
+      publish({ state: 'tracking', fix });
+    };
+  };
   const start = (retainFix = false) => {
     stop();
     if (!needsLocation()) { publish({ state: 'off', fix: null }); return; }
@@ -67,12 +107,13 @@ export function createGpsService(environment: Environment = {
     if (!environment.secure()) { publish({ state: 'insecure', fix: null }); return; }
     const session = generation;
     try {
-      const api = environment.geolocation();
-      if (!api) { publish({ state: 'unsupported', fix: null }); return; }
       const fix = retainFix ? store.getSnapshot().fix : null;
       publish({ state: fix ? 'stale' : 'acquiring', fix });
       // Subscribers can release the last lease or replace this session.
       if (session !== generation) return;
+      if (source === 'xplane') return connectSimulator(session);
+      const api = environment.geolocation();
+      if (!api) { publish({ state: 'unsupported', fix: null }); return; }
       schedule(session, ACQUISITION_MS, () => unavailable(session));
       const id = api.watchPosition(position => {
         if (session !== generation) return;
@@ -117,7 +158,7 @@ export function createGpsService(environment: Environment = {
           unavailable(session);
         }
       }, { enableHighAccuracy: true, maximumAge: 0, timeout: ACQUISITION_MS });
-      if (session === generation) watch = { api, id };
+      if (session === generation) cancel = () => api.clearWatch(id);
       else api.clearWatch(id);
     } catch {
       if (session !== generation) return;
@@ -128,7 +169,15 @@ export function createGpsService(environment: Environment = {
   const visibilityChanged = () => start();
   return {
     getSnapshot: store.getSnapshot,
+    // Sample on the instrument clock. Attitude never wakes the map or extends a fix.
+    getSimulatorAttitude: () => simulatorAttitude,
     subscribe: store.subscribe,
+    setSource(next: GpsSource) {
+      if (next === source) return;
+      source = next;
+      environment.preference?.write(source);
+      start();
+    },
     /** Keep location active until this consumer releases its lease. */
     acquire() {
       if (++consumers === 1) {
@@ -149,4 +198,5 @@ export function createGpsService(environment: Environment = {
   };
 }
 
-export type GpsService = ReturnType<typeof createGpsService>;
+export type GpsController = ReturnType<typeof createGpsService>;
+export type GpsService = Omit<GpsController, 'setSource' | 'getSimulatorAttitude'>;

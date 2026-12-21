@@ -34,7 +34,7 @@ async function render(request: TerrainRequest): Promise<TerrainResult> {
   } finally { jobs.delete(request.id); }
 }
 
-async function renderTile({ tile, segments, tileUrl, packages, coverage }: TerrainRequest, signal: AbortSignal): Promise<TerrainResult> {
+async function renderTile({ tile, segments, tileUrl, packages, coverage, profile, fillOnly }: TerrainRequest, signal: AbortSignal): Promise<TerrainResult> {
   const viewport = coverage === 'viewport';
   if (!viewport && (tile.z < MIN_TERRAIN_ZOOM || !segmentsForTile(tile, segments).length)) return { data: null, labels: [], lines: [] };
   const detail = terrainDetail(tile.z), { demZoom, gridSize, interval } = detail;
@@ -52,24 +52,26 @@ async function renderTile({ tile, segments, tileUrl, packages, coverage }: Terra
         const nearby = viewport ? [] : segmentsForTile(demTile, segments);
         if (!viewport && !nearby.length) continue;
         const source = packagesForElevationTile(packages ?? [], demTile);
-        const values = await elevation.read(demTile, tileUrl, signal, source);
+        const geographic = !!source[0]?.grid;
+        const values = await elevation.read(demTile, tileUrl, signal, source, !!fillOnly && geographic);
         signal.throwIfAborted();
         let painted: PaintedTile;
         if (viewport) painted = viewportPixels(values, partSize);
         else {
-          const surface = source[0]?.grid ? await elevation.read(demTile, tileUrl, signal, source, true) : values;
+          const surface = geographic && !fillOnly ? await elevation.read(demTile, tileUrl, signal, source, true) : values;
           signal.throwIfAborted();
           const simplified = source[0]?.grid ? interpolateElevation(surface, 256, heightSize) : simplifyElevation(surface, 256, heightSize);
-          // Both coloring modes share the contour surface; the palette compares
-          // against each band's upper elevation. Sampled highs use maxima below.
+          // The same contour surface supplies both modes. Sampled highs use maxima below.
           const heights = interpolateElevation(simplified, heightSize, partSize);
-          painted = paintTerrain(heights, demTile, nearby, interval, partSize);
-          const outlines = terrainIsolines(simplified, heightSize, demTile, nearby, interval, partSize, false);
-          lines.push(...outlines.lines);
-          borders.push(terrainBorder(simplified, heightSize, demTile, interval, partSize));
-          labels.push(...outlines.labels);
-          const high = sampledHigh(values, demTile, segmentsForTile(demTile, nearby, INNER_NM));
-          if (high) labels.push(high);
+          painted = paintTerrain(heights, demTile, nearby, interval, partSize, profile);
+          if (!fillOnly) {
+            const outlines = terrainIsolines(simplified, heightSize, demTile, nearby, interval, partSize, false);
+            lines.push(...outlines.lines);
+            borders.push(terrainBorder(simplified, heightSize, demTile, interval, partSize));
+            labels.push(...outlines.labels);
+            const high = sampledHigh(values, demTile, segmentsForTile(demTile, nearby, INNER_NM));
+            if (high) labels.push(high);
+          }
         }
         incomplete ||= painted.incomplete;
         // Copy numeric pixels directly, with no resampling or alpha composition.

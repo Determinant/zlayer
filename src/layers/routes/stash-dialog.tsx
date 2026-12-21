@@ -108,8 +108,14 @@ export function RouteStashDialog({ initial, catalog, airportStations, onLoad, on
       onClose();
     } catch (error) { fail(error); }
   };
-  const remove = async (id: string) => {
-    if (!await change(routes => routes.filter(route => route.id !== id))) return;
+  const remove = async (expected: SavedRoute) => {
+    if (!await change(routes => {
+      const saved = routes.find(route => route.id === expected.id);
+      if (!saved || JSON.stringify(saved) !== JSON.stringify(expected)) {
+        throw new Error('This saved route changed in another window. Refresh before removing it.');
+      }
+      return routes.filter(route => route !== saved);
+    })) return;
     setMessage('Saved route removed.');
   };
   const move = async (id: string, direction: number) => {
@@ -166,7 +172,7 @@ export function RouteStashDialog({ initial, catalog, airportStations, onLoad, on
                 setName(route.name); setText(routeDraftText(route.draft)); setView({ mode: 'edit', route });
                 setState(current => ({ ...current, error: '' }));
               }}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5 4 4M4 20l4-1L20 7a2.8 2.8 0 0 0-4-4L4 15Z" /></svg></button>
-              <button type="button" className="ui-button ui-button--icon ui-button--danger" aria-label="Remove" title="Remove" disabled={busy} onClick={() => remove(route.id)}>
+              <button type="button" className="ui-button ui-button--icon ui-button--danger" aria-label="Remove" title="Remove" disabled={busy} onClick={() => remove(route)}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 10v7M14 10v7" /></svg>
               </button>
               <div className="route-stash-order">

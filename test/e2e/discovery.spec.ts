@@ -11,9 +11,9 @@ test('public product page is readable without JavaScript and has working discove
     await expect(page.getByRole('heading', { name: 'FAA charts & navigation', exact: true })).toBeVisible();
     await page.getByText('Does it sync my routes between devices?', { exact: true }).click();
     await expect(page.getByText(/There is no account-based cloud sync/)).toBeVisible();
-    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://zlayer.tedyin.com/about/');
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://zlayer.fly/about/');
     const application = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!);
-    expect(application).toMatchObject({ '@type': 'WebApplication', name: 'ZLayer', url: 'https://zlayer.tedyin.com/',
+    expect(application).toMatchObject({ '@type': 'WebApplication', name: 'ZLayer', url: 'https://zlayer.fly/',
       offers: { price: '0', priceCurrency: 'USD' } });
     const preview = await request.get(new URL(application.screenshot).pathname);
     expect(preview.status()).toBe(200);
@@ -21,12 +21,14 @@ test('public product page is readable without JavaScript and has working discove
     const sitemap = await request.get('/sitemap.xml');
     expect(sitemap.status()).toBe(200);
     expect(sitemap.headers()['content-type']).toContain('xml');
-    expect(await sitemap.text()).toContain('<loc>https://zlayer.tedyin.com/about/</loc>');
+    expect(await sitemap.text()).toContain('<loc>https://zlayer.fly/about/</loc>');
     const robots = await request.get('/robots.txt');
     expect(robots.status()).toBe(200);
     expect(robots.headers()['content-type']).toContain('text/plain');
-    expect(await robots.text()).toContain('Sitemap: https://zlayer.tedyin.com/sitemap.xml');
-    await page.getByRole('link', { name: 'Open ZLayer', exact: false }).first().click();
+    expect(await robots.text()).toContain('Sitemap: https://zlayer.fly/sitemap.xml');
+    await page.getByRole('main').getByRole('link', { name: 'Open ZLayer', exact: true }).click();
+    await expect(page).toHaveURL(`${baseURL}/`);
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://zlayer.fly/');
     await expect(page.getByRole('heading', { level: 1 })).toContainText('Free EFB');
     await expect(page.getByRole('link', { name: /explore ZLayer’s features/ })).toBeInViewport();
   } finally { await context.close(); }

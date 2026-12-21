@@ -70,6 +70,9 @@ text/import → draft entries → scoped segments → constrained points → res
 | `packages/domain/src/route-coordinate.ts` | GPS waypoint formatting and coordinate token resolution |
 | `packages/domain/src/radial-position.ts`, `route-identification.ts` | Radial syntax/geometry and snapshot validation; point descriptions, station choices and bounded nearby named candidates |
 | `packages/domain/src/route-sequence.ts` | Shared flight sequence for NavLog and planning connections; excludes airport bundle markers while retaining reached intermediate stops |
+| `packages/domain/src/route-trip.ts` | Measured leg and trip totals, gaps, landing endpoint and profile extent |
+| `src/layers/routes/use-route-flight.ts`, `flight-scheduler.ts` | One planning clock, weather demand, cancellation and the shared primary flight result |
+| `src/layers/routes/navlog-rows.ts` | Drawer row labels, true course and magnetic heading |
 | `packages/domain/src/route-model.ts` | Draft entries, explicit edit targets and resolved plan types; no runtime dependencies |
 | `packages/domain/src/route-draft.ts` | Entry identity, text import/export and boundary adapters |
 | `packages/domain/src/route-source.ts` | Shared scopes, source ownership, point requirements and incoming connections |
@@ -81,8 +84,8 @@ text/import → draft entries → scoped segments → constrained points → res
 | `packages/domain/src/preferred-routes.ts` | Published route imports and typed point constraints |
 | `src/layers/routes/draft.ts` | Atomic edits by entry ID |
 | `src/layers/routes/expansion.ts` | One-level TEC/airway expansion in place, preserving adjacent airway junctions |
-| `src/layers/routes/use-controller.ts` | Route state and actions shared by the route bar, map and feature details |
-| `src/layers/routes/draft-storage.ts`, `use-draft.ts` | Shared draft/stash validation, versioned draft codec and React persistence hook |
+| `src/layers/routes/use-controller.ts` | Draft updates and shared commands for the bar, map and feature details |
+| `src/layers/routes/draft-storage.ts`, `use-draft.ts` | Draft and stash validation, versioned draft codec and stale-window checks |
 | `src/layers/routes/use-plan.ts` | Resolve current references and normalize draft entries after reference loading settles |
 | `src/layers/routes/use-references.ts`, `resources.ts` | Reference demand, incremental merging, resource identity, partial failures and retry lifecycle |
 | `src/layers/routes/editor-tokens.tsx` | Entry/token presentation and accessible action buttons; gestures and picker state stay in the editor |
@@ -92,10 +95,13 @@ text/import → draft entries → scoped segments → constrained points → res
 | `src/layers/routes/procedure-picker.tsx` | Shared picker frame, dismissal, form isolation and plate-opening helpers |
 | `src/layers/routes/suggestions.ts` | Shared resolution for history, preferred/TEC and saved-route recommendations |
 | `src/layers/routes/history/` | Worker client and store, plus history query and draft conversion; offline callers use `client.ts` |
-| `src/layers/routes/editor.tsx`, `use-editor-gestures.ts` | Entry, insertion, token menus, reorder and pointer lifecycle |
+| `src/layers/routes/editor.tsx`, `use-editor-gestures.ts` | Mutually exclusive menus and pickers, reorder and pointer lifecycle |
+| `src/layers/routes/use-editor-input.ts` | Text entry, insertion, replacement and focus by entry ID |
 | `packages/domain/src/route-geometry.ts` | Cached, bounded great-circle paths shared by rendering, fitting and terrain corridors |
-| `src/layers/routes/use-reference-bearing.ts` | On-demand magnetic model for named-reference bearings; cancellation and recovery through route resources |
-| `src/layers/routes/renderer.ts`, `geometry.ts`, `editing.ts` | GeoJSON presentation, dateline handling and edit target identity |
+| `src/layers/routes/use-reference-bearing.ts` | On-demand magnetic reference resolution for both the plan and Advise |
+| `src/layers/routes/map-layers.ts` | MapLibre source and style installation |
+| `src/layers/routes/map-features.ts`, `geometry.ts`, `editing.ts` | GeoJSON construction, dateline handling and edit target identity |
+| `src/layers/routes/renderer.ts` | Map synchronization, preview state and drag handoff |
 | `src/layers/routes/snapping.ts` | Stable snap selection and bounded retention through missing rendered hits |
 | `src/layers/routes/feature-actions.tsx` | Shared detail-panel add/remove controls, derived from the selected feature and current route |
 | `src/workspace/map/gestures.ts` | Shared selection, pointer events, long presses and click suppression |
@@ -111,23 +117,42 @@ consumes the resulting plan rather than interpreting route text again.
 
 ### Drafts and direct edits
 
-- In the route input strip, swipe across any chip to scroll with native momentum
-  on touch devices; drag across a chip or the strip gaps to scroll with a mouse.
-  Click or tap a chip for actions; hold it for 450 ms until it lifts, then drag to reorder.
-  A swipe stays a scroll until release. Dragging near either edge scrolls
-  continuously, and cancellation or a second finger never commits a move.
-  Mouse and touch share the same hold-to-reorder behavior; right-click and keyboard menus also work.
+- The route rests in one horizontally scrollable row. Click or tap the input
+  or a gap, or focus the text field with the keyboard, to wrap the same entries
+  over the map. This leaves the map size and route composition unchanged.
+  Long routes scroll vertically within the available height. The active field
+  stays in view when the on-screen keyboard opens. Click outside or press Escape
+  to return to one row. Reduced motion skips the opening animation.
+- Swipe across a chip for native touch scrolling or drag across chips or gaps
+  with a mouse. A swipe stays a scroll until release. Click or tap a chip for
+  actions, or use right-click or the keyboard. Hold for 450 ms to reorder
+  within or across rows. Dragging near the scrolling edges scrolls continuously.
+  Cancellation or a second finger never commits a move.
 - Input is case-insensitive. Whitespace, dots, commas, slashes, hyphens and `>`
-  separate tokens, except internal coordinate/radial slashes and radial decimal fields;
+  separate tokens outside coordinate pairs and radial definitions.
   `DCT` and `DIRECT` are connectors. Unknown tokens stay visible
   and interrupt resolved legs. Dotted planning connections bridge the known points
   on either side for map and terrain coverage.
-- GPS input accepts compact seconds (`374529N1223030W`), slash-separated seconds
-  (`374529N/1223030W`), and whole minutes (`3745N12231W` or `3745N/12231W`).
-  Both angles must use the same precision and valid hemisphere/range fields.
-  Import normalizes valid coordinates to compact seconds before creating entries;
-  omitted seconds are zero, not recovered precision. Typing the internal slash
-  does not commit a partial point. Invalid or incomplete pairs stay unresolved.
+- Type latitude first, then longitude. Press Enter to finish a point. Pasting
+  a complete pair into an empty entry adds one waypoint immediately. A pasted
+  route can mix coordinates, identifiers and line breaks. Route Stash and
+  map search use the same coordinate formats.
+  - ForeFlight accepts slash-separated degrees (`37.75/-122.5`), decimal
+    minutes (`3745.25N/12230.50W`), seconds (`374529N/1223030W`) and
+    tenths of seconds (`3745294N/12230305W`).
+  - Leidos / 1800WX whole minutes (`3745N12231W`, `4449N/7322W`) allow
+    a two-digit longitude. Compact whole minutes with both directions omitted
+    (`4449/07322` or `44497322`) default to north and west. Use explicit
+    directions for other hemispheres. A single direction letter leaves the
+    pair incomplete. ICAO pairs such as `44N073W` can
+    omit whole minutes. Compact seconds (`374529N1223030W`) also work.
+  - Google Maps accepts decimal degrees (`37.75, -122.5`), decimal minutes
+    (`37 45.25, -122 30.50`) and degrees, minutes and seconds
+    (`37°45′29″N 122°30′30″W`).
+- Both angles must use the same units except for optional ICAO minutes. ZLayer
+  checks ranges and signs before rounding to the nearest whole second for the stored
+  waypoint. Whole minutes acquire zero seconds. Invalid or incomplete pairs
+  stay unresolved.
 - GPS labels in the route input, stash, map and fix headings show degrees and
   minutes, omitting seconds without rounding. Fix info includes a full coordinate
   with seconds. Stored identifiers, positions and
@@ -261,6 +286,12 @@ waypoint to the FAF for terrain coverage; loading VTF does not activate a
 present-position direct-to. Its workflow follows the entry
 selection and final-extension conventions in the [ForeFlight pilot guide](https://cloudfront.foreflight.com/docs/ff/14.10/ForeFlight%20Mobile%20Pilot%27s%20Guide%20v14.10.pdf).
 
+The [HSI](../ahrs/README.md#route-geometry-and-magnetic-reference) uses the
+committed route's entry connector and fixed, straight inbound approach legs.
+The first VTF leg retains its own extension start so the HSI can match the
+depicted final course before the FAF, even when a fix occurs more than once.
+The extension adds no measured distance or extra waypoint.
+
 Drag a connecting leg into or out of an approach to insert a waypoint before or
 after its airport bundle. The approach stays attached and its published legs stay
 intact. The same drag insertion works on ordinary connections beside SID, STAR,
@@ -387,7 +418,7 @@ same yellow trim. A saved true-bearing reference shows TB; magnetic bearings and
 published VOR radials show MB.
 
 Station buttons have two rows: identifier/checkmark/MON, then frequency/type.
-They retain the core 44px touch target on narrow phones. Adjacent columns show
+Together the two lines keep the button at least 44px tall even on narrow phones. Adjacent columns show
 station-relative bearing and horizontal distance. Radials subtract the published east-positive station declination
 from the true bearing **from** the station. The list shows MB and TB (true bearing)
 separately. Older exports without alignment mark MB as unavailable while retaining
@@ -580,7 +611,8 @@ the same longitude-unwrapping rule.
 
 The Route icon and label open a menu for Show/Hide NavLog, Reverse Route, Copy Route, native Share when supported,
 Open in ForeFlight on iPhone/iPad, Save Route, Manage Routes, and Clear Route. On phones the menu trigger
-starts the second row before Advise; wider layouts keep it before the input.
+starts the second row before Advise. Wider layouts keep it before the input.
+Route, Advise and Fit use compact 32px buttons on every device.
 Clearing returns focus to the empty route editor. Clipboard failures offer selected
 text for manual copying. Exports expand airport-attached SIDs to `SID exit` and
 resolved TEC designators to their published route text. Resolved airport aliases
@@ -603,9 +635,10 @@ map height allow, keeping the tab reachable. The preferred height survives
 closing and reopening the drawer until the route bar unmounts.
 The Route menu also toggles NavLog. Closing
 with the bezel or Escape returns focus to the opener, either the tab or the Route
-button. Closed rows retain their last rendered content and scroll
-position through the closing animation, without recalculating on route edits;
-reopening immediately uses the latest plan. The open drawer follows route edits,
+button. The drawer builds rows and magnetic headings on first opening.
+Closing retains rendered rows and scroll position through the animation.
+Edits while stowed update the flight summary, and reopening builds rows from
+the latest plan. The open drawer follows route edits,
 uses the shared panel scrollbar, and keeps its column headings visible while scrolling.
 Waypoint names share the route chips' type colors: ice blue airports, soft gray fixes,
 lavender navaids, slate NDBs, and amber VFR waypoints. Procedure groups remain green.
@@ -639,7 +672,7 @@ type, while empty states and warnings use the shared supporting-text role.
 Unresolved route issues expand in place to show their full messages. These
 disclosures work by keyboard and touch and remain within the panel while the
 numeric table scrolls horizontally.
-NavLog disclosures use the shared slim 32px summary with 4px between footer
+NavLog disclosures use the shared compact 32px summary with 4px between footer
 items, matching the density of its controls. Expanded source fields share label
 and value alignment. Long labels may increase the row height instead of clipping.
 The footer explains units and wind arrows; partial coverage stays in the status
@@ -732,12 +765,12 @@ ForeFlight and SkyVector seconds round trips preserve position; ICAO reimport ke
 the exported whole-minute position and cannot recover the discarded seconds.
 Saved entries use the existing compact seconds identity and storage schema; loading
 supported coordinate aliases normalizes their text while retaining entry IDs,
-feature pins and attachments. Decimal-degree and degrees/decimal-minutes input
-are not currently supported.
+feature pins and attachments. Subsecond precision is lost on import.
 
 Format references: [ForeFlight coordinate entry and filing](https://support.foreflight.com/hc/en-us/articles/206074628-How-can-a-latitude-and-longitude-waypoint-be-filed),
 [SkyVector format in Little Navmap's coordinate guide](https://www.littlenavmap.org/manuals/littlenavmap/release/latest/en/COORDINATES.html),
 [Leidos web help, ICAO Route of Flight, p. 87](https://www.1800wxbrief.com/Website/resources/help.pdf),
+[Google Maps coordinate entry](https://support.google.com/maps/answer/18539),
 and [FAA ICAO coordinate conventions](https://www.faa.gov/air_traffic/publications/atpubs/fss/AppendixA.htm).
 
 ## Recommendations
@@ -778,7 +811,8 @@ Opening Advise previews up to five distinct paths in section order, initially
 highlighting the first with normal route styling and fading alternatives to gray. Selecting a
 row highlights its path without editing the draft; **Use** loads it and closes the
 list. Closing without Use restores the editable route. Matching paths share an
-overlay while preserving the selected result's labels and procedure details.
+overlay and map number. Only the selected row is highlighted and supplies the
+preview's labels and procedure details.
 Overlay identity includes resolved legs, dotted planning connections, final-course
 extensions and schematic procedure depictions. Equal resolved legs alone do not
 merge paths whose displayed planning geometry differs. Routes with no resolved
@@ -834,6 +868,14 @@ text and index-based pins migrate once on read. Subsequent reloads preserve entr
 IDs. Invalid duplicate IDs or malformed entries are rejected, and storage failures
 do not disable in-memory editing.
 
+Each window remembers the last draft record it read or wrote. Before saving
+a changed draft, Routes checks that record again. If another window replaced
+it, local edits remain in memory. **Load other draft** reads the latest stored
+version. **Keep this draft** explicitly replaces the conflicting version.
+**Save Route** can preserve the local copy independently in Route Stash.
+The draft check and synchronous write are separate storage operations, so
+simultaneous writes can still race.
+
 The route stash is stored separately on this device under
 `zlayer-plugin:routes:stash` as `{ version: 1, routes }` through a core storage slot.
 The former `zlayer-route-stash-v1` slot is read only when the new record is absent;
@@ -845,8 +887,9 @@ A Web Lock covers each complete read/change/write so simultaneous windows cannot
 overwrite unrelated saves. If another window holds the lock or browser coordination
 is unavailable, the operation reports an error without writing. Dialog actions are
 disabled while a write is pending. Saves refresh open stash views in the same window,
-and storage events refresh them across tabs;
-saving an edit rejects a route changed or removed in another tab. Site storage reset
+and storage events refresh them across tabs. Edits and deletions compare the
+displayed record with the latest one under the lock. Both reject a changed or
+removed route even if a storage event has yet to arrive. Site storage reset
 also clears the stash.
 
 The resolver still accepts filing text with optional legacy pins at the import
@@ -859,8 +902,8 @@ is no separately maintained pin map in application state.
 
 This is a route planner and waypoint preview, not a complete flight-plan grammar
 or clearance validator. Airway expansion currently supports V/T identifiers.
-Coordinate input supports the compact and slash-separated seconds/whole-minute
-forms above and the documented reference-bearing/distance forms. Decimal GPS coordinates, speed/level annotations and other filing
+Coordinate input supports the latitude/longitude formats above and the documented
+reference-bearing/distance forms. Speed/level annotations and other filing
 constructs are not parsed.
 After primary identifier matching, unpinned ordinary identifiers use the existing
 layer-priority/nearest-previous selection heuristic; published ambiguity is handled

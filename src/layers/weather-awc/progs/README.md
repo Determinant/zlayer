@@ -10,7 +10,7 @@ coverage. The [plugin guide](../README.md#display-and-selection) describes share
 timeline and toolbox sizing on short viewports.
 
 Progs matches Radar's 12px control/status text and 11px supporting metadata.
-The main switch, Isobars switch and retry action use core's 32px slim buttons,
+The main switch, Isobars switch and retry action use core's 32px compact buttons,
 including on touch screens. Source errors retain their warning color; the H/L
 legend centers its symbols on a contrasting badge. Reference-cycle metadata in
 Weather Details uses the shared 11px weather freshness style.
@@ -74,8 +74,8 @@ limits the visible polar area; the underlying field still covers the poles.
 Independent GDAL reference values and geometry/recovery tests live in
 `test/fixtures/global-pressure/` and `test/global-pressure*.test.ts`.
 
-`/api/weather/progs/global-pressure.json` serves the complete catalog;
-`/api/weather/progs/global-pressure/<sha256>.json` serves immutable geometry.
+`/info-server/api/weather/progs/global-pressure.json` serves the complete catalog;
+`/info-server/api/weather/progs/global-pressure/<sha256>.json` serves immutable geometry.
 Catalogs are bounded to 64 KiB, frames to 8 MiB / 200,000 positions / 5,000 lines,
 with at most 10,000 positions per line. Contouring enforces output limits while
 tracing and caps cumulative graph allocation at 400,000 nodes, allowing coincident
@@ -138,8 +138,8 @@ at the distant end of the horizon. Such stops remain explicit gaps, labelled
 failures retain the preceding catalog and show an error. Missing data is never
 represented as a clear-weather image or filled with an earlier frame.
 
-`/api/weather/progs/coverage.json` serves `ProgsCoverageCatalog` version 1. Immutable
-images live at `/api/weather/progs/coverage/<sha256>.png`. The independent background
+`/info-server/api/weather/progs/coverage.json` serves `ProgsCoverageCatalog` version 1. Immutable
+images live at `/info-server/api/weather/progs/coverage/<sha256>.png`. The independent background
 updater shares AWC's request queue and catalog cache with pressure charts. It
 publishes only after all available images validate and save, checks every five
 minutes, and retries failures after thirty seconds. Corrected bytes replace an
@@ -310,13 +310,13 @@ surface features and their original properties.
 
 ## Acquisition and recovery
 
-`/api/weather/progs/{analysis,forecast}.json` serves only prepared
+`/info-server/api/weather/progs/{analysis,forecast}.json` serves only prepared
 `SurfaceCatalog` version 3 documents. Each contains freshness and immutable references
-to `/api/weather/progs/{analysis,forecast}/<sha256>.json` chart artifacts;
+to `/info-server/api/weather/progs/{analysis,forecast}/<sha256>.json` chart artifacts;
 `SurfaceSnapshot` version 2 remains the assembled client representation.
 Independent background family updates share one cached catalog acquisition, then prepare every listed chart in their
 family before atomic publication. Forecast acquisition is sequential through the
-server's [shared AWC queue](../../../../tools/info-server/README.md#source-and-cache-contract).
+server's [shared AWC queue](../../../../tools/info-server/weather.md#upstream-requests).
 Successful updates check sources every five minutes; unchanged chart URL/hash and
 reference/valid times reuse the already normalized geometry. Changed bytes are
 parsed, smoothed, validated and serialized in bounded Node worker jobs, including

@@ -3,9 +3,10 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { createRouteResolver } from '@zlayer/domain';
+import { isTerminalProceduresData } from '@zlayer/contracts';
+import { createRouteResolver, geographicMidpoint } from '@zlayer/domain';
 import { Hsi } from '../src/layers/ahrs/hsi';
-import { legGuidance, nearestLeg, type HsiLeg } from '../src/layers/ahrs/navigation';
+import { hsiLegs, legGuidance, nearestLeg, type HsiLeg } from '../src/layers/ahrs/navigation';
 import { Ahrs } from '../src/layers/ahrs/estimator/ahrs';
 import { G } from '../src/layers/ahrs/estimator/math';
 import type { AhrsSnapshot } from '../src/layers/ahrs/layer';
@@ -69,14 +70,73 @@ function snapshot(): AhrsSnapshot {
 const route = createRouteResolver([])('000000N0000000E 000000N0020000E');
 const render = (state: AhrsSnapshot) => renderToStaticMarkup(createElement(Hsi, { state, route }));
 
-test('approach and curved route legs cannot become straight-line CDI shortcuts', () => {
+function approachPlan(transitionId: string) {
+  const data: unknown = JSON.parse(readFileSync(new URL('./fixtures/route-approach-legs.json', import.meta.url), 'utf8'));
+  assert.ok(isTerminalProceduresData(data));
+  const resolve = createRouteResolver([{ type: 'FeatureCollection',
+    meta: { layer: 'airports', revision: '2026-09-03', returned: 1, truncated: false },
+    features: [{ type: 'Feature', id: 'KSFO', properties: { ident: 'KSFO' },
+      geometry: { type: 'Point', coordinates: [-122.375, 37.619] } }],
+  }], undefined, data);
+  return resolve({ entries: [{ id: 'origin', text: '370000N1220000W' }, { id: 'entry', text: '372700N1220000W' },
+    { id: 'airport', text: 'KSFO', approach: { kind: 'approach', source: 'cifp', airportId: 'KSFO',
+      procedureId: 'KSFO:I28R', name: 'ILS OR LOC RWY 28R', cycle: '2609',
+      entry: { routeId: 'KSFO:I28R', transitionId, name: transitionId, effectiveDate: '2026-09-03' } } }] });
+}
+
+test('a selected IAP contributes its connector and fixed inbound legs to Auto and the manual selector', () => {
+  const plan = approachPlan('transition:ARCHI');
+  const legs = hsiLegs(plan.legs);
+  assert.equal(legs[1]!.to, 'ARCHI', 'the connector shares approach ownership');
+  assert.deepEqual(legs.filter(leg => leg.approach).map(leg => leg.to),
+    ['ZILED', 'GIRRR', 'DUMBA', 'CEPIN', 'AXMUL', 'RW28R']);
+  assert.ok(plan.legs.some(leg => leg.approachPhase === 'missed'));
+  const final = plan.legs.find(leg => leg.to.ident === 'RW28R')!.geometry!;
+  const position = geographicMidpoint(final[0]!, final[1]!);
+  const guidance = nearestLeg(legs, position, 101)!;
+  assert.equal(guidance.leg.from, 'AXMUL');
+  near(guidance.crossTrackNm, 0);
+  near(guidance.course, 298, 1);
+  const state = { ...snapshot(), position, track: 101, hsiHeading: { degrees: guidance.course, source: 'gps' as const } };
+  const output = renderToStaticMarkup(createElement(Hsi, { state, route: plan }));
+  assert.match(output, /Auto · nearest · IAP · AXMUL → RW28R/);
+  assert.match(output, /7\. IAP · CEPIN → AXMUL/);
+  assert.match(output, /rotate\(0\)" data-testid="hsi-course"/);
+  assert.match(output, /GPS track 101° true/);
+  assert.doesNotMatch(output, /VIKYU/);
+});
+
+test('VTF matches the depicted final extension before the FAF without creating a direct leg or changing distances', () => {
+  const plan = approachPlan('vectors');
+  const legs = hsiLegs(plan.legs);
+  assert.equal(legs.length, 2);
+  assert.equal(plan.planningConnections![0]!.to.ident, 'AXMUL');
+  const [start, faf] = plan.approachExtensions![0]!;
+  const beforeFaf = geographicMidpoint(start!, faf!);
+  const selected = nearestLeg(legs, beforeFaf, 298)!;
+  assert.equal(selected.leg.approach, 'VTF');
+  assert.equal(selected.leg.from, 'AXMUL');
+  assert.equal(selected.leg.to, 'RW28R');
+  near(selected.segmentDistanceNm, 0);
+  near(selected.crossTrackNm, 0);
+  near(selected.distanceNm, 15 + plan.legs.find(leg => leg.to.ident === 'RW28R')!.distanceNm, .02);
+});
+
+test('HSI follows fixed geometry even if a matched waypoint has slightly different coordinates', () => {
+  const [leg] = hsiLegs([{ ...route.legs[0]!, approachPhase: 'approach', geometry: [[0, .0001], [2, .0001]] }]);
+  assert.deepEqual(leg!.start, [0, .0001]);
+  assert.deepEqual(leg!.end, [2, .0001]);
+});
+
+test('missing approach geometry, missed legs and curves cannot become straight-line CDI shortcuts', () => {
   const state = snapshot();
   state.attitude = { ...state.attitude!, yaw: 75, headingStatus: 'tracking', attitudeStd: [3, 3, 5] };
   state.hsiHeading = { degrees: 75, source: 'ahrs' };
   for (const leg of [{ ...route.legs[0]!, approachPhase: 'approach' as const },
+    { ...route.legs[0]!, approachPhase: 'missed' as const, geometry: [[0, 0], [2, 0]] as [number, number][] },
+    { ...route.legs[0]!, approachPhase: 'approach' as const, geometry: [[0, 0], [1, 1], [2, 0]] as [number, number][] },
     { ...route.legs[0]!, geometry: [[0, 0], [1, 1], [2, 0]] as [number, number][] }]) {
     const output = renderToStaticMarkup(createElement(Hsi, { state, route: { legs: [leg] } }));
-    assert.match(output, /Approach and curved legs are shown on the map/);
     assert.match(output, /No supported route legs/);
     assert.doesNotMatch(output, /data-testid="hsi-(?:course|deviation)"/);
     assert.match(output, /HDG 075° T/, 'unsupported route geometry does not suppress live heading');
@@ -217,6 +277,31 @@ test('low speed retains heading-referenced course and CDI, including at rest', (
 
 const model: unknown = JSON.parse(readFileSync(new URL('./fixtures/magnetic-model.json', import.meta.url), 'utf8'));
 assert.ok(isMagneticModel(model));
+
+test('simulator magnetic heading stays magnetic and orients true guidance only with usable variation', t => {
+  t.mock.method(Date, 'now', () => Date.UTC(2026, 8, 18));
+  const state: AhrsSnapshot = { ...snapshot(), phase: 'simulator', attitude: null, position: [-122, 37.02], altitude: 3048,
+    simulator: { time: 0, heading: { degrees: 62, magnetic: true }, tilt: null, iasKnots: null, tasKnots: null } };
+  const californiaRoute = createRouteResolver([])('370000N1230000W 370000N1210000W');
+  const magnetic = renderToStaticMarkup(createElement(Hsi, { state, route: californiaRoute, magneticModel: model }));
+  assert.match(magnetic, /SIM · MAG/);
+  assert.match(magnetic, /HDG 062° M/);
+  assert.match(magnetic, /TRUE HDG 075° T/);
+  assert.match(magnetic, /TRK 077° M/);
+  assert.match(magnetic, /data-testid="hsi-course"/);
+  assert.doesNotMatch(magnetic, /Estimated heading|hsi-invalid|Calibration/);
+  const noModel = render(state);
+  assert.match(noModel, /HDG 062° M/);
+  assert.match(noModel, /TRK 090° T/);
+  assert.doesNotMatch(noModel, /True heading 062|data-testid="hsi-(?:track|course|invalid)"/);
+  const noGps = render({ ...state, position: null, gpsLive: false, gpsUsable: false });
+  assert.match(noGps, /HDG 062° M/);
+  assert.match(noGps, /No GPS/);
+  assert.doesNotMatch(noGps, /hsi-invalid/);
+  const noHeading = render({ ...state, simulator: null });
+  assert.match(noHeading, /data-testid="hsi-invalid"/);
+  assert.doesNotMatch(noHeading, /data-testid="hsi-heading"|Calibration/);
+});
 
 test('stationary HSI stays relative even when magnetic variation and a GPS track are available', t => {
   t.mock.method(Date, 'now', () => Date.UTC(2026, 8, 18));

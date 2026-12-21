@@ -12,7 +12,7 @@ import { plateViewKey, plateSelectionRecord } from './persistence';
 import { useBackDismiss } from '../../core/ui/pwa-back';
 import type { ProcedureDownloadProgress } from './document-cache';
 
-export type PlateCacheState = 'saving' | 'cached' | 'unavailable';
+export type PlateCacheState = 'saving' | 'cached' | 'unavailable' | 'unreadable';
 
 const HeaderActionContext = createContext<HTMLElement | null>(null);
 
@@ -172,7 +172,7 @@ export function ProcedureFooter({ source, pageIndex, pageCount, zoom, cacheState
             <button className="ui-button ui-button--icon" type="button" disabled={!onPageChange || pageIndex >= pageCount - 1}
               onClick={() => changePage(pageIndex + 1)} aria-label="Next PDF page">›</button>
           </div>
-          <a className="ui-button ui-button--compact procedure-original" href={source.nativeUrl} target="_blank" rel="noreferrer">Open original ↗</a>
+          <a className="ui-button procedure-original" href={source.nativeUrl} target="_blank" rel="noreferrer">Open original ↗</a>
         </div>
       </div>
       <div className="procedure-zoom-controls">
@@ -197,7 +197,7 @@ export function ProcedureFooter({ source, pageIndex, pageCount, zoom, cacheState
     <span className={`procedure-cache-state is-${cacheState}`}>
       {cacheState === 'cached' ? 'Available offline' : cacheState === 'saving'
         ? `Saving offline${source.byteLength ? ` · ${Math.round(source.byteLength / 1024 / 1024)} MB` : ''}`
-        : 'Not saved offline'}
+        : cacheState === 'unreadable' ? 'Local PDF unreadable' : 'Not saved offline'}
     </span>
   </footer>;
 }

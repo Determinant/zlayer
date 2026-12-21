@@ -12,10 +12,13 @@
   --ui-text-compact: 12px;
   --ui-text-title: 13px;
   --ui-text-body: 14px;
+  --ui-text-action: 15px;
+  --ui-text-large: 16px;
   --ui-line-height: 1.5;
   --ui-line-height-prose: 1.6;
   --ui-space-related: 4px;
   --ui-space-section: 12px;
+  --ui-control-height: 44px;
   --ui-control-height-compact: 32px;
   --ui-panel-padding: 8px 10px;
   --ui-panel-gap: 8px;
@@ -76,10 +79,10 @@ textarea::placeholder {
 .loading-placeholder-rows { display: grid; gap: 10px; }
 .loading-placeholder-row {
   display: grid; align-content: center; gap: 10px; min-height: 58px; padding: 14px;
-  border: 1px solid var(--border-243b4c); border-radius: 9px; background: var(--surface-0e2231);
+  border: 1px solid var(--border-243b4c); border-radius: 9px; background: var(--surface-raised);
 }
 .loading-placeholder-row > span {
-  display: block; width: 68%; height: 10px; border-radius: 4px; background: var(--surface-294052);
+  display: block; width: 68%; height: 10px; border-radius: 4px; background: var(--border-subtle);
   animation: loading-pulse 1.6s ease-in-out infinite;
 }
 .loading-placeholder-row > span + span { width: 42%; height: 8px; }

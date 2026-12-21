@@ -9,7 +9,7 @@
   border: 1px solid var(--border-97c7e4-a280);
   border-radius: 10px;
   color: var(--text-dialog);
-  background: var(--surface-081423-a970);
+  background: var(--surface-panel);
   box-shadow: 0 14px 38px var(--shadow-000000-a400);
 }
 .nearby-feature-picker-heading {

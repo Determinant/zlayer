@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
-import type { FlightWindPoint } from '@zlayer/domain';
+import { calculateWindFlight, createRouteResolver, DEFAULT_ROUTE_PROFILE, routeDraftFromText, type FlightWindPoint } from '@zlayer/domain';
 import { GridClient } from '../src/layers/weather-awc/grids/client';
+import { routeWindIsStale } from '../src/layers/weather-awc/data';
 import { createRouteWindClient } from '../src/layers/weather-awc/grids/route-wind-client';
 import type { ForecastManifest, ForecastFrame } from '../src/layers/weather-awc/grids/native-source';
 import { interpolateWind } from '../src/layers/weather-awc/grids/loading';
@@ -26,6 +27,30 @@ function fixture(t: TestContext) {
   const point: FlightWindPoint = { coordinate: [-120, 37], altitudeFt: 6500, time: record.manifest.runTime };
   return { client, record, load, remember, point, sample: createRouteWindClient(client) };
 }
+
+test('the last forecast hour gives a continuous partial headwind instead of a whole-cell cutoff', async t => {
+  const { client, record, sample } = fixture(t);
+  record.manifest.grid.bounds = [-1, -1, 2, 1];
+  const until = Math.max(...record.manifest.frames.map(frame => frame.validTime));
+  t.mock.method(client, 'load', async (manifest: ForecastManifest, frame: ForecastFrame) => {
+    const count = manifest.grid.width * manifest.grid.height;
+    const values = Float32Array.from({ length: count * 4 }, (_, i) =>
+      [frame.pressureHpa === 700 ? 10000 : 4500, -30, 0, 0][Math.floor(i / count)]!);
+    return { manifest, frame, values, byteLength: values.byteLength };
+  });
+  const plan = createRouteResolver([])({ ...routeDraftFromText('000000N0000000E 000000N0010000E'),
+    profile: { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: 6000, aircraft: {
+      id: 'test', name: 'Test', cruiseTasKt: 120, cruiseFuelGph: 8,
+      climb: { cruise: { tasKt: 80, rateFpm: 500 } }, descent: { tasKt: 100, rateFpm: 500 },
+    } } });
+  for (const covered of [1214, 1217, 1220]) {
+    const flight = await calculateWindFlight(plan, until - covered * 1000, sample, signal());
+    const leg = flight.legs[0]!, seconds = plan.distanceNm * 30 + covered / 4;
+    assert.ok(Math.abs(leg.minutes! * 60 - seconds) < 1e-6);
+    assert.ok(Math.abs(leg.windCoverage * seconds - covered) < 1e-6);
+    assert.ok(Math.abs(leg.gallons! - seconds * 8 / 3600) < 1e-6);
+  }
+});
 
 test('cold and warm route columns do not wait for a map interpolation', { timeout: 2000 }, async t => {
   const { sample, point, load, remember } = fixture(t);
@@ -118,7 +143,11 @@ test('cached route freshness includes offline state and clock rollback', async t
   const fresh = await sample([point], signal());
   assert.equal(fresh.stale, false);
   assert.equal(fresh.freshUntil, WEATHER_NOW + 600_000);
+  assert.equal(routeWindIsStale(fresh, true, WEATHER_NOW + 600_000), false);
+  assert.equal(routeWindIsStale(fresh, true, WEATHER_NOW + 600_001), true);
+  assert.equal(routeWindIsStale(fresh, false), true);
   t.mock.timers.setTime(WEATHER_NOW - 1);
+  assert.equal(routeWindIsStale(fresh, true), true);
   assert.equal((await sample([point], signal())).stale, true);
   t.mock.timers.setTime(WEATHER_NOW);
   const online = Object.getOwnPropertyDescriptor(globalThis, 'navigator');

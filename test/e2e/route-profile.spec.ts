@@ -2,14 +2,38 @@ import { test, expect, type Page } from './route-test';
 import type {} from '../browser/profile-probe';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 
+test('Profile opens with dashed targets before aircraft setup and remembers collapse', async ({ page }) => {
+  await open(page, 'profile&profile-probe');
+  const profile = page.locator('details.profile-disclosure');
+  const toggle = profile.locator(':scope > summary');
+  await expect(toggle).toHaveText('Profile');
+  await expect(profile).toHaveJSProperty('open', true);
+  const chart = page.locator('.route-profile-chart');
+  await expect(chart).toBeVisible();
+  await expect(chart.locator('.profile-target')).toHaveCSS('stroke-dasharray', /[1-9]/);
+  await expect(page.locator('.profile-flight')).toHaveCount(0);
+  await toggle.press('Enter');
+  await expect(chart).toHaveCount(0);
+  await page.reload();
+  await show(page);
+  await expect(profile).toHaveJSProperty('open', false);
+  await expect(chart).toHaveCount(0);
+  expect(await page.evaluate(() => window.profileProbe.calls.length)).toBe(0);
+  await expect(page.getByLabel('Default cruise altitude ft MSL')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Estimated departure time UTC/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aircraft Performance' })).toBeVisible();
+  await toggle.press('Space');
+  await expect(chart).toBeVisible();
+});
+
 test('completed terrain is reused while partial, failed and obsolete requests recover correctly', async ({ page }) => {
   await open(page, 'profile&profile-probe');
-  const expand = () => page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
-  const collapse = () => page.getByRole('button', { name: 'Collapse altitude profile', exact: true }).click();
+  const expand = () => page.locator('.profile-disclosure:not([open]) > summary').click();
+  const collapse = () => page.locator('.profile-disclosure[open] > summary').click();
   const calls = () => page.evaluate(() => window.profileProbe.calls.length);
   const ready = () => expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
   const frames = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-  await expand(); await ready(); expect(await calls()).toBe(1);
+  await ready(); expect(await calls()).toBe(1);
   await collapse(); await expand(); await ready(); await frames(); expect(await calls()).toBe(1);
   await page.getByRole('button', { name: 'Hide NavLog', exact: true }).click();
   await show(page); await ready(); await frames(); expect(await calls()).toBe(1);
@@ -83,6 +107,7 @@ test('Terrain Route Clearance shares NavLog cruise altitude through the plugin b
 
 test('Routes publishes its solved profile while NavLog and the graph are closed', async ({ page }) => {
   await open(page);
+  await page.locator('.profile-disclosure[open] > summary').click();
   const paths = () => page.evaluate(() => window.profileConnections.flight()?.legs.map(leg => leg.path));
   expect((await paths())!.every(path => !path.length), 'missing aircraft does not publish invented cruise coverage').toBe(true);
   await aircraft(page);
@@ -121,18 +146,18 @@ test('a permissive departure ceiling keeps the field start and the entire publis
   await page.getByRole('button', { name: 'Edit altitude at KSJC', exact: true }).click();
   await expect(page.getByRole('dialog')).toContainText(/Reachable [\d,]+ ft · [\d,]+ ft short/);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
   await expect(page.locator('.profile-reachable')).toHaveCount(1);
   await expect(page.locator('.profile-flight')).toHaveCount(0);
 });
 
 test('terrain recovery retains the plotted envelope and scale while coalescing repair notifications', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('zlayer-plugin:routes:profile-open', JSON.stringify({ version: 1, value: false })));
   await open(page, 'profile&profile-probe');
   await aircraft(page);
   await crossing(page, 'KSFO', '0');
   await crossing(page, 'KSJC', '0');
   await page.evaluate(() => { window.profileProbe.mode = 'partial'; window.profileProbe.elevations = [12000]; });
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
   await expect(page.getByRole('group', { name: 'Terrain status' })).toContainText('Terrain coverage incomplete');
   const climb = page.locator('.profile-flight').first(), before = (await climb.getAttribute('d'))!;
   const terrain = await page.locator('.profile-terrain').first().getAttribute('y');
@@ -170,7 +195,6 @@ for (const width of [320, 1280]) test(`selected approach keeps the profile conti
   await open(page, 'profile&long-constraints');
   await expect(page.getByText(/Procedure VNAV is not modeled/)).toBeVisible();
   await crossing(page, 'RW28R', '13');
-  await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
   await expect(page.locator('.profile-flight')).toHaveCount(5);
   await expect(page.locator('.profile-flight[stroke-dasharray]')).toHaveCount(2);
   await expect(page.locator('.profile-caption')).toContainText('holds: 1 circuit');
@@ -319,6 +343,7 @@ test('crossing windows and cross-fix timing survive reload and reset independent
 
 test('an exact level keeps a solid achievable descent and reports arrival above field elevation', async ({ page }, info) => {
   await openArrival(page);
+  await page.locator('.profile-disclosure[open] > summary').click();
   const edit = page.getByRole('button', { name: 'Edit altitude at 374300N1223000W', exact: true });
   await edit.click();
   const dialog = page.getByRole('dialog', { name: '374300N1223000W altitude', exact: true });
@@ -329,8 +354,8 @@ test('an exact level keeps a solid achievable descent and reports arrival above 
   await expect(page.getByRole('button', { name: 'Edit altitude at 370000N1223000W', exact: true })).toHaveText('11,500');
   await expect(page.locator('.profile-issues')).toContainText('above field elevation · selected descent 500 ft/min');
   await expect(page.getByLabel('Route totals')).toContainText('Overhead');
-  await expect(page.getByRole('button', { name: 'Expand altitude profile', exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
+  await expect(page.locator('.profile-disclosure:not([open]) > summary')).toBeVisible();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
   await expect(page.locator('.profile-flight')).toHaveCount(4);
   await expect(page.locator('.profile-flight[stroke-dasharray]')).toHaveCount(0);
   await expect(page.locator('.profile-transition text')).toHaveText(['TOC', 'TOD']);
@@ -389,6 +414,7 @@ test('Leg and Total keep time, NM and gallons on one line in compact rows and up
   }
   const scroll = page.getByLabel('NavLog rows', { exact: true });
   expect(await scroll.evaluate(el => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  await last.scrollIntoViewIfNeeded();
   const toolbarX = (await page.locator('.profile-toolbar').boundingBox())!.x;
   await scroll.evaluate(el => { el.scrollLeft = el.scrollWidth; });
   expect((await page.locator('.profile-toolbar').boundingBox())!.x).toBeCloseTo(toolbarX, 0);
@@ -409,6 +435,62 @@ test('Leg and Total keep time, NM and gallons on one line in compact rows and up
   await dialog.getByRole('button', { name: 'Save & use', exact: true }).click();
   await expect(last.locator('.navlog-gallons')).toHaveText(['—', '—']);
   await expect(last.locator('.navlog-time')).toHaveText(['0:30', '1:00']);
+});
+
+test('aircraft speeds default per phase, update NavLog and retain units in presets and custom climbs', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('zlayer-plugin:routes:draft')) return;
+    localStorage.setItem('zlayer-plugin:routes:draft', JSON.stringify({ version: 2,
+      entries: ['000000N0000000E', '000000N0010000E'].map((text, i) => ({ id: `point-${i}`, text })),
+      profile: { cruiseAltitudeFt: 10000, crossings: [], legs: [] } }));
+  });
+  await open(page);
+  await aircraft(page);
+  const time = page.locator('.route-navlog-row').last().locator('.navlog-time').first();
+  await expect(time).toHaveText('0:30');
+  const settings = page.getByRole('button', { name: 'Aircraft Performance', exact: true });
+  const dialog = page.getByRole('dialog');
+  const unit = (phase: string) => dialog.getByLabel(`${phase} speed unit`, { exact: true });
+  await settings.click();
+  await expect(unit('Cruise')).toHaveValue('KTAS');
+  for (const phase of ['Cruise climb', 'Descent', 'Vy', 'Vx']) await expect(unit(phase)).toHaveValue('KIAS');
+  await unit('Cruise').selectOption('KIAS');
+  await expect(dialog.getByLabel('Cruise speed KIAS')).toHaveValue('120');
+  await unit('Cruise climb').selectOption('KTAS');
+  await unit('Vy').selectOption('KTAS');
+  await dialog.getByLabel('Vy speed KTAS').fill('75');
+  await dialog.getByLabel('Vy rate ft/min').fill('700');
+  await dialog.screenshot({ path: info.outputPath('aircraft-speed-units.png') });
+  await dialog.getByRole('button', { name: 'Save & use' }).click();
+  await expect(time).toHaveText('0:26');
+  await page.reload(); await show(page);
+  await expect(time).toHaveText('0:26');
+  await settings.click();
+  await expect(unit('Cruise')).toHaveValue('KIAS');
+  await expect(unit('Descent')).toHaveValue('KIAS');
+  await dialog.getByRole('button', { name: 'Duplicate' }).click();
+  await expect(unit('Vy')).toHaveValue('KTAS');
+  await dialog.getByRole('button', { name: 'New', exact: true }).click();
+  await expect(unit('Cruise')).toHaveValue('KTAS');
+  await expect(unit('Cruise climb')).toHaveValue('KIAS');
+  await dialog.getByLabel('Saved aircraft').selectOption({ label: 'Profile test aircraft' });
+  await expect(unit('Cruise climb')).toHaveValue('KTAS');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const edit = page.getByRole('button', { name: 'Edit altitude at 000000N0010000E', exact: true });
+  await edit.click();
+  await expect(dialog.getByText('80 KTAS · 600 ft/min')).toBeVisible();
+  const mode = dialog.getByLabel('Incoming leg climb performance');
+  await mode.selectOption('vy');
+  await expect(dialog.getByText('75 KTAS · 700 ft/min')).toBeVisible();
+  await mode.selectOption('custom');
+  await expect(unit('Leg climb')).toHaveValue('KTAS');
+  await unit('Leg climb').selectOption('KIAS');
+  await expect(dialog.getByLabel('Leg climb speed KIAS')).toHaveValue('75');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  await page.reload(); await show(page);
+  await edit.click();
+  await expect(mode).toHaveValue('custom');
+  await expect(unit('Leg climb')).toHaveValue('KIAS');
 });
 
 test('aircraft fuel defaults and optional phase overrides survive save and reload', async ({ page }) => {
@@ -462,7 +544,6 @@ test('aircraft fuel defaults and optional phase overrides survive save and reloa
 
 test('shared focus removes pointer rings and retains keyboard cues on the profile and sliders', async ({ page }, info) => {
   await open(page);
-  await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
   const svg = page.locator('.route-profile-chart > svg');
   const slider = page.getByRole('slider', { name: 'Profile horizontal zoom' });
   await slider.fill('20');
@@ -494,7 +575,6 @@ async function openExplorableProfile(page: Page) {
     }));
   });
   await open(page);
-  await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
   await expect(page.locator('.profile-terrain-line.inner50')).toHaveAttribute('d', /^M.+/);
 }
 async function profileWindow(page: Page) {
@@ -527,7 +607,6 @@ for (const touch of [false, true]) test(`profile ${touch ? 'tap' : 'hover'} link
         climb: { cruise: { iasKt: 80, rateFpm: 600 } }, descent: { iasKt: 100, rateFpm: 500 } } },
     })));
     await open(page, 'profile&profile-probe&map');
-    await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
     await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();
     const chartMarker = page.locator('.profile-clearance'), mapMarker = page.getByRole('img', { name: 'Inspected route position', exact: true });
     await expect(chartMarker).toHaveCount(0); await expect(mapMarker).toHaveCount(0);
@@ -567,9 +646,9 @@ for (const touch of [false, true]) test(`profile ${touch ? 'tap' : 'hover'} link
     await expect(mapMarker).toHaveCount(0);
     await expect(page.locator('.route-navlog')).toHaveClass(/is-open/);
     await inspectProfile(page, touch);
-    await page.getByRole('button', { name: 'Collapse altitude profile', exact: true }).click();
+    await page.locator('.profile-disclosure[open] > summary').click();
     await expect(mapMarker).toHaveCount(0);
-    await page.getByRole('button', { name: 'Expand altitude profile', exact: true }).click();
+    await page.locator('.profile-disclosure:not([open]) > summary').click();
     await expect(chartMarker).toHaveCount(0);
     await inspectProfile(page, touch);
     await page.getByRole('button', { name: 'Hide NavLog', exact: true }).click();
@@ -643,6 +722,31 @@ test('profile estimates gaps, shows nested terrain, and supports wheel, drag and
   await page.locator('.route-navlog-panel').screenshot({ path: info.outputPath('terrain-bands-and-zoom.png') });
 });
 
+for (const zoomed of [false, true]) test(`one finger scrolls NavLog over the ${zoomed ? 'zoomed' : 'full'} profile without panning or selecting`, async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  try {
+    await openExplorableProfile(page);
+    if (zoomed) await page.getByRole('button', { name: 'Zoom profile in', exact: true }).tap();
+    const svg = page.locator('.route-profile-chart > svg'), rows = page.getByLabel('NavLog rows', { exact: true });
+    await svg.scrollIntoViewIfNeeded();
+    const box = (await svg.boundingBox())!, x = box.x + box.width / 2, y = box.y + 80;
+    const range = await profileWindow(page), top = () => rows.evaluate(el => el.scrollTop);
+    const before = await top(), cdp = await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+    // At full extent swipe straight up. When zoomed, include some sideways drift.
+    for (const dy of [3, 12, 30, 60, 90]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: zoomed ? x + dy / 4 : x, y: y - dy }] });
+    }
+    await expect.poll(top).toBeGreaterThan(before + 40);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    await expect.poll(top).toBeLessThan(before + 20);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    expect(await profileWindow(page)).toEqual(range);
+    await expect(page.locator('.profile-clearance')).toHaveCount(0);
+  } finally { await context.close(); }
+});
+
 test('profile pinch zoom and touch pan stay inside the graph and preserve compact controls', async ({ browser }, info) => {
   const context = await browser.newContext({ viewport: { width: 320, height: 700 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
@@ -652,11 +756,17 @@ test('profile pinch zoom and touch pan stay inside the graph and preserve compac
     await svg.scrollIntoViewIfNeeded();
     const box = (await svg.boundingBox())!, x = box.x + box.width * .55, y = box.y + 60;
     const original = await profileWindow(page), cdp = await context.newCDPSession(page);
+    const rows = page.getByLabel('NavLog rows', { exact: true }), top = await rows.evaluate(el => el.scrollTop);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 25, y, id: 1 }, { x: x + 25, y, id: 2 }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 55, y, id: 1 }, { x: x + 55, y, id: 2 }] });
+    for (const delta of [10, 20, 30]) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [
+        { x: x - 25 - delta, y: y - delta, id: 1 }, { x: x + 25 + delta, y: y - delta, id: 2 },
+      ] });
+    }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await expect.poll(async () => (await profileWindow(page)).end - (await profileWindow(page)).start).toBeLessThan(original.end * .7);
     const pinched = await profileWindow(page);
+    expect(await rows.evaluate(el => el.scrollTop)).toBe(top);
     await inspectProfile(page, true);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y, id: 3 }] });
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 35, y, id: 3 }] });
@@ -664,7 +774,14 @@ test('profile pinch zoom and touch pan stay inside the graph and preserve compac
     await expect.poll(async () => (await profileWindow(page)).start).toBeGreaterThan(pinched.start);
     await inspectProfile(page, true);
     expect(await page.evaluate(() => window.visualViewport!.scale)).toBe(1);
-    expect(await page.locator('.profile-view-controls button').evaluateAll(elements => elements.map(el => el.getBoundingClientRect().height))).toEqual([32, 32, 32]);
+    const controls = page.locator('.profile-view-controls');
+    const sizes = await controls.getByRole('button').evaluateAll(buttons => buttons.map(button => {
+      const { height, width } = button.getBoundingClientRect();
+      return { height, width };
+    }));
+    expect(sizes).toHaveLength(3);
+    expect(sizes.every(({ height, width }) => height === 32 && width >= 44)).toBe(true);
+    expect(await controls.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     expect(await page.locator('.route-navlog-panel').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     await page.locator('.route-navlog-panel').screenshot({ path: info.outputPath('profile-touch-zoom.png') });
     await page.getByRole('button', { name: 'Fit entire route profile', exact: true }).tap();
@@ -685,7 +802,7 @@ test('profile pinch zoom and touch pan stay inside the graph and preserve compac
 
 test('altitude cells retain compact rows and edit an explicit fix and incoming leg', async ({ page }, info) => {
   await open(page);
-  await expect(page.getByRole('button', { name: 'Expand altitude profile' })).toBeVisible();
+  await page.locator('.profile-disclosure[open] > summary').click();
   const heights = await page.locator('.route-navlog-row').evaluateAll(rows => rows.map(row => row.getBoundingClientRect().height));
   expect(heights).toEqual([32, 32]);
   await crossing(page, 'KSFO', '0');
@@ -709,7 +826,7 @@ test('altitude cells retain compact rows and edit an explicit fix and incoming l
   await dialog.getByLabel('Leg climb speed KIAS').fill('85');
   await dialog.getByLabel('Leg climb rate ft/min').fill('800');
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
-  await page.getByRole('button', { name: 'Expand altitude profile' }).click();
+  await page.locator('.profile-disclosure:not([open]) > summary').click();
   await expect(page.getByRole('combobox', { name: 'Default climb mode', exact: true })).toHaveCount(0);
   await expect(page.locator('.profile-flight')).toHaveCount(1);
   await expect(page.getByText('Sampled terrain maxima', { exact: true })).toBeVisible();

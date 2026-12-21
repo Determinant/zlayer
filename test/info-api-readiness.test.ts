@@ -21,6 +21,14 @@ import { notamSnapshot } from './fixtures/notams';
 import tfrConflict from './fixtures/tfr-validity-conflict.json' with { type: 'json' };
 
 const HOUR = 3600_000, MINUTE = 60_000;
+// The fixture map uses the backend's stable resource keys.
+function fixturePath(input: RequestInfo | URL) {
+  const url = new URL(String(input));
+  if (url.pathname === '/info-server/healthz') return '/api/weather/healthz';
+  assert.ok(url.pathname.startsWith('/info-server/api/'), url.href);
+  return url.pathname.slice('/info-server'.length) + url.search;
+}
+
 function shiftRun(manifest: NativeCatalog, hours: number) {
   manifest.runTime += hours * HOUR; manifest.generation = `${manifest.product}-${manifest.runTime}`;
   for (const frame of [...manifest.frames, ...manifest.surfaceFrames ?? []]) {
@@ -155,7 +163,7 @@ test('deployment readiness requires current weather as well as authenticated sav
   for (const { name, edit } of cases) await t.test(name, async t => {
     t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW });
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /^\/api\/weather\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       // Numeric format/conversion has separate integration coverage. This check
       // exercises the deployment probe's transport, identity and freshness gates.
@@ -177,7 +185,7 @@ test('deployment readiness requires current weather as well as authenticated sav
   await t.test('advertised canonical G-AIRMET endpoint is checked instead of the compatibility projection', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW }); let canonical = false;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       assert.notEqual(path, '/api/weather/advisories/gairmet.json');
       const artifact = /\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = responses.get(path === '/api/weather/advisories/gairmet-v3.json' ? '/api/weather/advisories/gairmet.json' : path)
@@ -201,7 +209,7 @@ test('deployment readiness requires current weather as well as authenticated sav
       sourceHash: national.sourceHash, artifactSha256: national.sha256 };
     const options = { retainedFailures: { mrmsGap: baseline } };
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const staleFile = stale.files.get(path.replace('/api/weather/radar/', ''));
       const saved = responses.get(path) ?? (staleFile ? { body: staleFile, headers: {} }
@@ -245,7 +253,7 @@ test('deployment readiness requires current weather as well as authenticated sav
       { id: 'gairmet:issue:abc456', sourceFeatureSha256: 'a'.repeat(64) },
     ] } } };
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = responses.get(path === '/api/weather/advisories/gairmet-v3.json' ? '/api/weather/advisories/gairmet.json' : path)
         ?? (artifact ? { body: Buffer.from('prepared grid'), headers: { 'x-weather-artifact': artifact[1]! } } : undefined);
@@ -293,7 +301,7 @@ test('deployment readiness requires current weather as well as authenticated sav
     t.mock.timers.enable({ apis: ['Date'], now: WEATHER_NOW }); let change = '';
     const analysisTime = WEATHER_NOW - 8 * HOUR, checkedAt = WEATHER_NOW - 11 * MINUTE;
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = responses.get(path) ?? (artifact ? { body: Buffer.from('prepared grid'), headers: { 'x-weather-artifact': artifact[1]! } } : undefined);
       assert.ok(saved); let body = saved.body;
@@ -329,7 +337,7 @@ test('deployment readiness requires current weather as well as authenticated sav
     const stale = structuredClone(motion); stale.scans[0]!.observedAt -= 16 * MINUTE;
     const body = Buffer.from(JSON.stringify(stale)), sha256 = digest(body), file = { ...motionCatalog.files[0]!, path: `motion/${sha256}.json`, sha256, byteLength: body.length };
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /^\/api\/weather\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = path === '/api/weather/radar/motion/latest.json' ? { body: Buffer.from(JSON.stringify({ ...motionCatalog, files: [file] })), headers: {} }
         : path === `/api/weather/radar/${file.path}` ? { body, headers: {} }
@@ -379,7 +387,7 @@ test('deployment readiness requires current weather as well as authenticated sav
     const navaid = { ...airport, scope: 'navaid-location', associationCoverage: 'complete', query: { navaidId: 'SAU' } };
     const region = { ...airport, scope: 'region-location', associationCoverage: 'incomplete', query: { artccId: 'ZOA' } };
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /^\/api\/weather\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = responses.get(path) ?? (artifact ? { body: Buffer.from('prepared grid'), headers: { 'x-weather-artifact': artifact[1]! } } : undefined);
       assert.ok(saved, `Unexpected readiness request: ${path}`);
@@ -420,7 +428,7 @@ test('deployment readiness requires current weather as well as authenticated sav
     Object.assign(airport.feed, { checkedAt: WEATHER_NOW, watermark: WEATHER_NOW, fullSyncAt });
     let change = '';
     t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
-      const url = new URL(String(input)), path = url.pathname + url.search;
+      const path = fixturePath(input);
       const artifact = /^\/api\/weather\/grids\/.+-([a-f0-9]{64})\.zw[pt]\.gz$/.exec(path);
       const saved = responses.get(path) ?? (artifact ? { body: Buffer.from('grid'), headers: { 'x-weather-artifact': artifact[1]! } } : undefined);
       assert.ok(saved, path);

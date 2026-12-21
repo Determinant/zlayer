@@ -2,7 +2,7 @@ import { isTafReport } from '@zlayer/contracts';
 
 /** Check the deployed route, which a frontend build cannot install. */
 export async function checkTafApi(origin: string, request: typeof fetch = fetch): Promise<void> {
-  const url = new URL('/api/weather/tafs.json?ids=KSFO&format=json', origin);
+  const url = new URL('/info-server/api/weather/tafs.json?ids=KSFO&format=json', origin);
   const response = await request(url, { cache: 'no-store', signal: AbortSignal.timeout(30_000) });
   if (!response.ok) {
     await response.body?.cancel();
@@ -26,7 +26,7 @@ if (import.meta.main) {
     console.log('Production TAF API check passed.');
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
-    console.error('Check the live /api/weather/tafs.json API before publishing; see ops/README.md.');
+    console.error('Check the live /info-server/api/weather/tafs.json API before publishing; see ops/README.md.');
     process.exitCode = 1;
   }
 }

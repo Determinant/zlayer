@@ -159,9 +159,9 @@ export function WeatherTimeline({ controller }: { controller: WeatherController 
       <span key={product}><i style={{ backgroundColor: TIME_PRODUCTS[product].color }} aria-hidden="true" />
         {product === 'clouds' && state.preferences.awcGridMode.startsWith('freezing') ? 'Freezing' : TIME_PRODUCTS[product].label}</span>)}</div>}
     <div className="awc-time-controls">
-      <button className="ui-button ui-button--quiet ui-button--slim" type="button" aria-label="Previous weather time" onClick={() => select(previous)} disabled={previous === undefined}>‹ Prev</button>
-      <button className="ui-button ui-button--quiet ui-button--slim" type="button" aria-pressed={state.selectedTime === null} onClick={() => select(null)}>Now</button>
-      <button className="ui-button ui-button--quiet ui-button--slim" type="button" aria-label="Next weather time" onClick={() => select(next)} disabled={next === undefined}>Next ›</button>
+      <button className="ui-button ui-button--quiet ui-button--compact" type="button" aria-label="Previous weather time" onClick={() => select(previous)} disabled={previous === undefined}>‹ Prev</button>
+      <button className="ui-button ui-button--quiet ui-button--compact" type="button" aria-pressed={state.selectedTime === null} onClick={() => select(null)}>Now</button>
+      <button className="ui-button ui-button--quiet ui-button--compact" type="button" aria-label="Next weather time" onClick={() => select(next)} disabled={next === undefined}>Next ›</button>
     </div>
     {status && <small className="awc-time-status">{status}</small>}
     {preparing && <progress className="ui-progress" aria-label="Forecast preparation" max={preparation.total || 1}

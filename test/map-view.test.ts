@@ -36,11 +36,20 @@ test('map camera is saved synchronously without requiring another render', t => 
   assert.deepEqual(restart()[0], chosen);
 });
 
+test('close-up views survive a restart through the maximum camera zoom', t => {
+  const { render, restart } = setup(t);
+  for (const zoom of [13.5, 17.75, 18]) {
+    const view = { center: [-119.84, 34.43] as [number, number], zoom, bearing: 28, pitch: 0 };
+    render()[1](view);
+    assert.deepEqual(restart()[0], view);
+  }
+});
+
 test('invalid or unavailable map view storage falls back safely', t => {
   const { render, restart, storage } = setup(t, JSON.stringify({ version: 1, center: [-118, 34], zoom: 8 }));
   assert.deepEqual(render()[0], { center: [-118, 34], zoom: 8, bearing: 0, pitch: 0 });
   for (const value of ['{broken', 'null', JSON.stringify({ version: 1, center: [-118, 91], zoom: 8 }),
-    JSON.stringify({ version: 1, center: [-118, 34], zoom: 14 }), JSON.stringify({ version: 2, center: [-118, 34], zoom: 8 })]) {
+    JSON.stringify({ version: 1, center: [-118, 34], zoom: 18.01 }), JSON.stringify({ version: 2, center: [-118, 34], zoom: 8 })]) {
     storage.setItem(key, value);
     assert.equal(restart()[0], undefined);
   }

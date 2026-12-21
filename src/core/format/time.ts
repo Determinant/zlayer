@@ -4,6 +4,13 @@ const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 const minute = 60_000, hour = 60 * minute, day = 24 * hour;
 const unknown = '—';
 
+/** Elapsed flight time in hours and minutes, rounded once for display. */
+export function elapsedTime(value: number | null) {
+  if (value === null) return unknown;
+  const minutes = Math.round(value);
+  return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, '0')}`;
+}
+
 function readDate(value: TimeValue): Date | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (typeof value === 'string' &&

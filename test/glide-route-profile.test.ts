@@ -16,20 +16,22 @@ const aircraft = { id: 'test', name: 'Test', cruiseTasKt: 120, climb: { cruise: 
 
 test('Glide follows the solved climb, manual leg/fix constraints and descent, using NavLog interpolation', () => {
   const plan = resolve('000000N0000000E 000000N0000300E 000000N0013000E 000000N0030000E');
-  const intent = { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: 11500, aircraft, crossings: [
+  const intent = { ...DEFAULT_ROUTE_PROFILE, cruiseAltitudeFt: 11500, crossings: [
     { point: profilePointKey(plan.waypoints[0]!), relation: 'at' as const, altitudeFt: 0 },
     { point: profilePointKey(plan.waypoints.at(-1)!), relation: 'at' as const, altitudeFt: 0 },
   ], legs: [{ from: profilePointKey(plan.waypoints[1]!), to: profilePointKey(plan.waypoints[2]!), altitudeFt: 7500 }] };
-  const profile = calculateFlightProfile(plan, intent), inspect = createProfileInspector(profile);
-  const index = new RouteAltitudeIndex(routeAltitudeSegments(profile));
-  assert.ok(profile.points[1]!.altitudeFt! < 1000, 'the short first leg cannot reach cruise');
-  for (let nm = 0; nm <= profile.legs.at(-1)!.endNm; nm += .17) {
-    const expected = inspect(nm)!;
-    assert.ok(Math.abs(index.altitudeAt(project(expected.coordinate))! - expected.altitudeFt!) < 1e-6);
+  for (const descent of [aircraft.descent, { tasKt: 100, rateFpm: 500 }]) {
+    const profile = calculateFlightProfile(plan, { ...intent, aircraft: { ...aircraft, descent } });
+    const inspect = createProfileInspector(profile), index = new RouteAltitudeIndex(routeAltitudeSegments(profile));
+    assert.ok(profile.points[1]!.altitudeFt! < 1000, 'the short first leg cannot reach cruise');
+    for (let nm = 0; nm <= profile.legs.at(-1)!.endNm; nm += .17) {
+      const expected = inspect(nm)!;
+      assert.ok(Math.abs(index.altitudeAt(project(expected.coordinate))! - expected.altitudeFt!) < 1e-6);
+    }
+    assert.equal(index.altitudeAt(project([0, 0])), 0);
+    assert.equal(index.altitudeAt(project([3, 0])), 0);
+    assert.equal(index.altitudeAt(project([0, 1])), null, 'off-corridor positions do not borrow route altitude');
   }
-  assert.equal(index.altitudeAt(project([0, 0])), 0);
-  assert.equal(index.altitudeAt(project([3, 0])), 0);
-  assert.equal(index.altitudeAt(project([0, 1])), null, 'off-corridor positions do not borrow route altitude');
 });
 
 test('spatial lookup bounds cell heights, handles turns/date-line crossings, and retains unresolved or overlapping passes', () => {

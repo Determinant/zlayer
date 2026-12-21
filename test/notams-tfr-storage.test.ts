@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deferred } from './helpers/deferred';
-import { TFR_REFRESH_MS, type TfrSnapshot } from '@zlayer/contracts';
+import { encodeTfrSnapshot, TFR_REFRESH_MS, type TfrSnapshot } from '@zlayer/contracts';
 import { createTfrClient } from '../src/layers/notams/tfr-client';
 import { tfrSnapshot } from '../src/layers/notams/storage';
 import conflict from './fixtures/tfr-validity-conflict.json' with { type: 'json' };
@@ -117,7 +117,7 @@ test('same-index detail publications replace old evidence without letting older 
     title: 'Test', type: 'SECURITY', facility: 'ZLA', state: 'CA', detailCheckedAt: START,
     startsAt: START, endsAt: null, text: 'Original restriction', areas: [] }] };
   let response = original;
-  const client = create(async () => response); client.start(); await advance();
+  const client = create(async () => encodeTfrSnapshot(response)); client.start(); await advance();
   clock.now += 600_000;
   response = { ...original, notices: original.notices.map(n => ({ ...n, detailCheckedAt: clock.now, text: 'Updated restriction' })) };
   await advance(TFR_REFRESH_MS);
@@ -134,6 +134,18 @@ test('same-index detail publications replace old evidence without letting older 
   }
   response = { ...current, error: 'refresh-failed' }; await advance(TFR_REFRESH_MS);
   assert.deepEqual(tfrSnapshot.read(), response, 'equal detail evidence still accepts source-status changes');
+  const notice = current.notices[0]!;
+  const { id, modifiedAt, title, type, facility, state } = notice;
+  response = { ...current, error: 'incomplete-details', issues: [{ id, modifiedAt, title, type, facility, state,
+    reason: 'detail-unavailable', retainedCheckedAt: notice.detailCheckedAt! }] };
+  await advance(TFR_REFRESH_MS);
+  assert.deepEqual(tfrSnapshot.read(), response, 'a failed recheck retains the later XML time under the original index');
+  const accepted = response, future = clock.now + 2 * TFR_REFRESH_MS;
+  response = { ...accepted, notices: [{ ...notice, detailCheckedAt: future }],
+    issues: [{ ...accepted.issues![0]!, retainedCheckedAt: future }] };
+  await advance(TFR_REFRESH_MS);
+  assert.deepEqual(client.state.getSnapshot().snapshot, accepted, 'matching timestamps must still pass the client clock check');
+  assert.deepEqual(tfrSnapshot.read(), accepted);
 });
 
 test('conflict evidence cannot regress across same-index responses or tabs, and future evidence cannot block repair', async t => {

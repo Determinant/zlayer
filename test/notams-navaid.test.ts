@@ -141,8 +141,8 @@ test('shared client isolates airport/navaid caches, coalesces station demand and
   let wrong = false; const calls: string[] = [];
   t.mock.method(globalThis, 'fetch', async (input: string, options: RequestInit) => {
     assert.equal(options.cache, 'no-store'); calls.push(input);
-    assert.ok(['/api/notams/navaids?navaidId=TST', '/api/notams/airports?faaId=TST'].includes(input));
-    return Response.json(input.startsWith('/api/notams/navaids?') && !wrong ? navaid : airport);
+    assert.ok(['/info-server/api/notams/navaids?navaidId=TST', '/info-server/api/notams/airports?faaId=TST'].includes(input));
+    return Response.json(input.startsWith('/info-server/api/notams/navaids?') && !wrong ? navaid : airport);
   });
   const client = createNotamsClient({ debounceMs: 0, storage: { read: () => [airport, navaid], async update() { return true; } } });
   client.start(); t.after(client.stop);
@@ -152,7 +152,7 @@ test('shared client isolates airport/navaid caches, coalesces station demand and
   assert.deepEqual(client.state.getSnapshot().queries[navKey]?.snapshot, navaid); offline();
   const releases = [client.retain(navaid.query, true), client.retain(navaid.query, true), client.retain(airport.query, true)];
   t.mock.timers.tick(0); await flush();
-  assert.deepEqual([...calls].sort(), ['/api/notams/airports?faaId=TST', '/api/notams/navaids?navaidId=TST']);
+  assert.deepEqual([...calls].sort(), ['/info-server/api/notams/airports?faaId=TST', '/info-server/api/notams/navaids?navaidId=TST']);
   assert.deepEqual(client.state.getSnapshot().queries[airportKey]?.snapshot, airport);
   wrong = true; client.retry(); t.mock.timers.tick(0); await flush();
   assert.ok(client.state.getSnapshot().queries[navKey]?.error);

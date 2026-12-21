@@ -18,7 +18,7 @@ Implemented in this tree:
 
 - `plugin.ts`, `client.ts`, `storage.ts`: one optional workspace provider, coalesced
   visible demand, three-minute reads, bounded saved snapshots and explicit source
-  freshness/offline state. `/api/notams/` is excluded from service-worker caching.
+  freshness/offline state. `/info-server/api/notams/` is excluded from service-worker caching.
 - `parser.ts`, `presentation.ts`, `minima.ts`, `takeoff.ts`, `distances.ts`,
   `schedule.ts`, `validity.ts`, `matcher.ts`, `ui.tsx`: conservative
   D/FDC flairs, structured readable bodies/raw disclosures, airport filters,
@@ -168,7 +168,7 @@ source status uses the full list width. Timing sections, raw disclosures and the
 other-location list remain available; airports retain their filters.
 Location results use a compact 4 px gap before the other-location disclosure and
 omit trailing notice-group padding so **Show raw** and **Other notices filed under …**
-stay close, while preserving both disclosures' pointer and touch target sizes.
+stay close. Both use the shared compact disclosure size.
 
 Coverage is measured within this station's affected-location scope. Airport
 NOTAMs are a separate view; their absence from this list does not make station
@@ -328,10 +328,9 @@ numbers, translation labels, procedure titles, schedules and raw text must wrap
 without widening either scroller, including with expanded text spacing. Keep
 readable prose's line breaks while collapsing inter-word whitespace so preserved
 spaces cannot hang beyond a wrapped line; raw source disclosures retain verbatim
-spacing. Keep native controls at core's text-entry and touch sizes. **Show raw** is a native,
-keyboard-operable disclosure with a visible focus ring and at least a 32 px
-pointer / 44 px touch target. Flairs use semantic theme tokens; their text conveys
-meaning independently of color. Do not dim notice text in Upcoming sections.
+spacing. Keep core's text-entry sizes. **Show raw** is a native, keyboard-operable
+disclosure with a visible focus ring and a 32 px minimum height on every device.
+Flairs use semantic theme tokens and convey meaning independently of color. Do not dim notice text in Upcoming sections.
 
 ### Temporary obstacle map context
 
@@ -571,8 +570,8 @@ ID/revision retains its own list entry, raw text, timing, chart receipt and hove
 focus interaction. Geometry, label, altitude or current timing differences remain
 distinct. This is presentation deduplication, not source-record reconciliation.
 
-When the national TFR renderer has accepted every area of a matching notice,
-the regional/airport entry replaces its long body with **TFR … shown on chart**,
+When the national TFR renderer has accepted an FAA graphic for every area of
+a matching notice, the regional/airport entry replaces its long body with **TFR … shown on chart**,
 published altitude limits and a reference to map inspection. Raw text, search,
 identity, validity and schedule remain intact. Matching requires the FDC number,
 start time and complete normalized body, not a `SEE FDC` pointer or `R-…` name.
@@ -637,16 +636,21 @@ it; source/clock updates refresh its contents without reopening a stowed panel.
 Selection is session-only and resolves current source
 identities, so expired/removed areas are not presented as current restrictions.
 The Layers footer uses a compact TFR heading and FAA index link, followed by the
-index-check age and a short source-review count when geometry, schedules,
-altitudes or detail freshness are unconfirmed. It uses the shared 12px heading
-and 11px metadata scale with sentence case and natural spacing. The count expands
-into individual notices with reasons, FAA detail links and any retained raw text.
-This includes successfully downloaded notices with no usable boundary or no
-published areas, independently of map selection or activation. The red/yellow
+index-check age and two independent disclosures. **Unmapped · No FAA graphic**
+lists fresh notices with an explicit no-graphic index entry and no drawable
+area. **Source review** includes unsupported XML geometry, legacy missing
+boundaries with unknown cause, conflicting dates, detail failures and
+unconfirmed schedules, altitudes or detail freshness. These problems take
+priority over the no-graphic grouping so each notice appears once. Both lists
+include reasons, FAA detail links and any retained raw text, independently of
+map selection or activation. They use the shared 12px heading and 11px metadata
+scale with sentence case and natural spacing. The red/yellow
 color key lives in the TFR details panel,
 not the Layers footer. Both surfaces retain stale-source qualifications.
 
-The info server prepares `GET`/`HEAD /api/notams/tfrs`, a schema-1 `TfrSnapshot`
+### Graphical TFR source
+
+The info server prepares `GET`/`HEAD /info-server/api/notams/tfrs`, a schema-1 `TfrSnapshot`
 from `packages/contracts/src/tfrs.ts`. It uses the FAA public
 [`getTfrList`](https://tfr.faa.gov/tfrapi/getTfrList) index and
 `https://tfr.faa.gov/download/detail_<number>.xml` documents. This is a separate
@@ -661,10 +665,40 @@ retains source text and altitude datums, and prepares each published merged area
 separately. Single WGS84/GRC boundaries are supported; long great-circle edges
 are densified at at most 20 NM spacing. Longitudes unwrap within one interval
 less than 180 degrees wide, including date-line crossings. Polar geometry above
-85 degrees, unsupported shape operations or absent boundaries remain null rather
-than fabricated. Source `codeTimeZone` controls local display, not the UTC XML
+85 degrees and unsupported shape operations remain undrawn. Source
+`codeTimeZone` controls local display, not the UTC XML
 dates. Missing dates may come only from an exact raw validity footer or the
-explicit legacy effective-immediately/until-further-notice form.
+explicit legacy effective-immediately/until-further-notice form. The legacy
+phrase must end the text and cannot override a finite XML expiry or an explicit
+footer. Both the parser and the snapshot guard validate the footer's calendar
+dates and require increasing times before qualifying a conflict. They retain
+the original digits, counting `2400` as the end of its day for ordering only.
+
+The FAA index marks notices without a graphic with a null `gid`. The site also
+lists them in [noShapeTfrList](https://tfr.faa.gov/tfrapi/noShapeTfrList).
+The collector uses the index it already acquired. An absent `gid` or an
+unsupported XML boundary cannot authorize text recovery.
+
+`tfr-text-boundary.ts` handles a limited form of the USNS `BigThreatLanguage`
+security template. It requires
+one unscheduled area with zero-height XML placeholders, no shape operations,
+matching FDC and facility, and a matching validity footer on every ordered
+part. The prohibition must specify a complete sequence of 3 to 64 distinct
+DMS vertices, an explicit return to the point of origin, a surface floor,
+a ceiling in feet AGL or MSL and immediate effect until the matching UTC expiry.
+Radial annotations never supply coordinates. The shared NOTAM polygon checks
+reject crossings and degenerate rings. Stadium schedules, border segments,
+station arcs and geographic exclusions remain textual.
+
+The [snapshot contract](../../../docs/data/contracts.md#tfr-chart-snapshots)
+keeps text-derived geometry separate. Map and profile details identify the
+source of the boundary and altitude. Airport and regional readers keep the
+full prose for these areas. The October 2026 capture of McGregor 6/0543 had
+a graphic. The December 20 capture had the same FAA modification time and
+the same wording but no graphic. The
+regression in `test/notams-tfr-text-boundary.test.ts` compares all ten recovered
+vertices and the altitude with the earlier published shape. The collector
+never copies old geometry to fill a missing shape.
 
 Each area carries UTC windows, including daily/named-weekday recurrence and
 overnight windows, clipped to overall notice validity. `tfr-time.ts` evaluates
@@ -684,14 +718,23 @@ inspection becomes available; remounts restore current colors on the new source.
 This prevents the independently acquired detail timestamps (often about a second
 apart) from hiding and re-tiling the entire national layer as each detail ages.
 
+### TFR index and XML updates
+
 The running collector checks the index on a three-minute clock anchored to the
 preceding index request's start. A long detail queue yields between requests when
 that clock is due. A complete validated index immediately publishes its check
-time and membership, including withdrawals; new or changed members have explicit
+time and membership, including withdrawals. After a nonempty list, the first
+empty national index retains the preceding snapshot and check time with
+`index-empty-unconfirmed`. A second consecutive scheduled empty result confirms
+withdrawal. A failed poll or restart resets confirmation. An initially empty
+index has no prior membership to withdraw.
+Partial withdrawals in a valid nonempty list still apply immediately.
+New or changed members have explicit
 detail issues until their XML is verified. Detail work cannot delay index
 publication or add its duration to the next index interval.
-It reuses details only with the same FAA ID/modification time and a known
-`detailCheckedAt` that will remain fresh through the next planned opportunity.
+It reuses details only when the FAA ID, modification time and no-graphic
+flag match and `detailCheckedAt` is known and will remain fresh through the
+next planned opportunity.
 The 15-minute freshness deadline is unchanged. Acquisition plans the entire deferred
 queue: required work in the current round, the three-minute admission interval,
 30-second scheduler tick, next index request, and a separate 30-second request plus
@@ -730,9 +773,11 @@ index and detail clocks. Numeric and HTTP-date
 further admission. Never remove the journal/provisioning marker to repair data.
 This adapter does not consume NMS credentials or reset the NMS journal.
 
-Completed details are saved to a bounded private `details.json` progress cache,
-so a different failing detail does not cause successful downloads to be repeated
-after a retry or restart. The progress cache never becomes a national HTTP result.
+Before each publication the bounded private `details.json` progress cache saves
+the new detail and any other XML evidence newer than the committed snapshot.
+That snapshot holds previously committed details. Recovery still reads older
+full progress files and ignores withdrawn members. The progress cache never
+becomes a national HTTP result.
 After durable validation, each successful detail atomically replaces the matching
 member of the published index, including new members and changed revisions. It
 preserves the index check time and validated membership. A later source failure cannot hide
@@ -747,7 +792,7 @@ the admitted request commits, and the remaining queue stays pending with explici
 coverage issues where necessary. It checkpoints the next allowed request without
 advancing source times. Ownership remains held until final close; a deadline abort
 preserves the conservative request reservation. See the
-[server shutdown contract](../../../tools/info-server/README.md#shutdown-and-ownership).
+[server shutdown contract](../../../tools/info-server/deployment.md#shutdown-and-ownership).
 An invalid, regressed or unavailable index retains the preceding snapshot and its
 original `checkedAt`, with an explicit error. A revision older than published,
 unresolved or privately saved detail rejects the whole index before it can
@@ -756,14 +801,17 @@ validates, a failing detail becomes an explicit `issues` entry, including the
 current index identity and a `detail-unavailable` or `detail-invalid` reason. Other updates and index
 withdrawals can publish in the same round. Failed details may retain only their
 previously published notice, with `retainedCheckedAt` equal to its original
-`detailCheckedAt`; repeated failures and restarts never renew that time. Rechecks
-can fail with unchanged index metadata too. Legacy snapshots without a detail
+`detailCheckedAt`. This time can be later than the index when a detail-only round
+fails after an earlier successful download. Repeated failures and restarts never
+renew that time. Legacy snapshots without a detail
 timestamp retain unknown age (null in an issue), never inferred from `checkedAt`.
 A new notice without usable detail has an issue and FAA link, but no invented
 boundary. All affected notices remain
 available for source review in the Layers footer; retained areas show their older
 detail age and unconfirmed status in the details panel. Their old validity still
 limits rendering and does not establish the changed notice's timing or geometry.
+
+### TFR validity conflicts and health
 
 An otherwise valid XML detail with contradictory structured/text validity remains
 an issue, with both date representations and the original text preserved in
@@ -791,7 +839,10 @@ qualification stay compatible with older PWAs.
 
 `checkedAt` identifies the successful national index check. Any nonempty issue
 list also carries `error: incomplete-details`, so schema-1 clients without issue
-support still qualify the snapshot. Reads and health status expose
+support still qualify the snapshot. The [schema-1 codec](../../../docs/data/contracts.md#tfr-chart-snapshots)
+handles post-index retained detail times in HTTP and offline storage. Older
+readers see the snapshot error but lack individual issue details for this case.
+Reads and health status expose
 `detail-recheck-due` when any detail age is unknown or overdue and there is no
 other source error, even between collector rounds. The PWA independently
 qualifies old/unknown detail on its live clock while retaining its schedule colors,
@@ -802,10 +853,12 @@ the durable backoff; remaining uncached members are accounted for as issues.
 Cancellation, lost ownership, admission-write uncertainty and snapshot/progress
 storage failures abort further publication; already committed index/detail evidence
 remains available. Only a validated index removes absent IDs.
-HTTP reads never contact FAA; a cold cache returns 503. `/api/weather/healthz`
+HTTP reads never contact FAA; a cold cache returns 503. `/info-server/healthz`
 includes independent `tfrs` readiness, check time, failure state and next attempt.
-HTTP serialization and gzip are shared for the current check-time/error boundary;
-the common NOTAM delivery limit bounds slow clients.
+HTTP serialization and gzip follow each publication and error change. The
+common NOTAM delivery limit bounds slow clients.
+
+### TFR client refresh
 
 The PWA reads every three minutes while enabled, rejects future/regressing
 snapshots, and marks source data stale after six minutes or a reported refresh
@@ -816,7 +869,7 @@ Optional validated localStorage restoration is limited by the plugin's
 window cannot overwrite a newer usable check; equal-check error/recovery changes
 remain publishable. Restoration does not rewrite the shared snapshot. Missing
 locks or failed/cancelled storage never prevent online display. This route
-shares the existing `/api/notams/` service-worker exclusion and reverse proxy.
+shares the existing `/info-server/api/notams/` service-worker exclusion and reverse proxy.
 The matching info-server release must be deployed to make the new route available.
 
 Local evidence, 2026-10-05: all 90 captured FAA detail documents normalized into
@@ -883,7 +936,7 @@ Keep the source status spaced apart from the plate title and the first
 timing-section heading so the source information and notice groups remain distinct.
 Within plate results, use a compact 4 px gap before disclosures and omit trailing
 notice-group padding so **Show raw** and **Show remaining airport NOTAMs** stay close.
-Both disclosures retain their shared pointer and touch target sizes.
+Both use the shared compact disclosure size.
 The title uses the shared 14 px heading scale. Empty, recovery and unavailable
 states use the same compact status typography as airport lists; catalog retry
 keeps its shared button styling. The bar label wraps beside a separate chevron,
@@ -1307,25 +1360,39 @@ correct synchronized clock. Excess scheduler ticks never accumulate work.
    notice or another source ID never supplies authority for reconciliation.
    [Retained continuation examples](../../../test/fixtures/notams-fdc-continuations-2026-10-09.json)
    also cover SRE/N94 and stale or malformed auxiliary conversions at MEB/TIX.
+   In the [December 19 DBN pair](../../../test/fixtures/notams-odp-2026-12-19.json),
+   one rendering repeats the airport heading alone at three sentence breaks.
+   The cancelled predecessor shows the same part boundaries. Only the two
+   current renderings and their translations participate in comparison.
 
    `source-text.ts` qualifies that family only for active, single-airport FDC
    NOTAMN ODP records with no separate schedule. A complete current local notice
    must bind the source number, year, location, subject, actual interval and end
    qualifier. It must start with the airport/city/state heading and takeoff
-   procedure title, and end with exactly one `ALL OTHER DATA REMAINS AS PUBLISHED.`
-   footer. An agreeing complete Q)-through-E) ICAO conversion must corroborate
-   the whole native body, airport and interval. This field-only conversion has
-   no inferred ICAO notice identity. Missing C), unknown Q fields, schedules,
-   F)/G) limits and stale or conflicting conversions cannot establish this proof.
+   procedure title. The reference must have no internal heading repeats or
+   closing footers. Its ending determines which continuation form can match.
 
    Two bounded forward token cursors compare every local rendering with that
-   complete body. The only allowed internal extra is the exact closing footer
-   followed by this notice's exact airport heading, after the complete title and
-   before the final footer. At most 31 such pairs are accepted; empty segments,
+   complete body. If the reference ends with `ALL OTHER DATA REMAINS AS PUBLISHED.`,
+   each interruption must repeat that footer and this notice's exact airport
+   heading. Without a footer, the heading must include both airport and city
+   commas, and can repeat only immediately after a period.
+   Each interruption falls after the complete title and between
+   nonempty content segments. At most 31 interruptions are accepted. Empty segments,
    different headings, additional instructions, missing words, changed numbers
-   or punctuation all fail. Every retained local rendering and supplied ICAO
-   conversion constrains the proof. Each record's raw text must bind to one of
-   those complete local renderings. The selected body is an original, complete
+   or punctuation all fail.
+
+   At least one field-only ICAO conversion must corroborate the whole native
+   body, airport and interval. Every supplied conversion must agree. The
+   heading-only form also accepts the observed seven-component Q spelling
+   `<FIR>/undefined/NBO/A/000/999/<coordinates and radius>` for this comparison
+   alone. It preserves the placeholder and checks A) through E) without inferring
+   a code, traffic type or ICAO notice identity. Differing Q fields, other
+   malformed qualifiers, missing C), schedules, F)/G) limits and stale or
+   conflicting conversions cannot establish this proof.
+
+   Each record's raw text must bind to a complete local rendering.
+   The selected body is an original, complete
    source string; all raw translations survive merging and sparse replay.
    The PWA uses this same evidence to select a complete native rendering when
    subject recovery is needed. This does not assemble unsupported numbered local
@@ -1826,8 +1893,11 @@ The lock owner removes unreferenced dataset files at startup and after
 publication/candidate disposal, including failed
 replacement attempts. Cleanup never removes the admission journal. Empty, duplicate
 or older-only deltas reuse the immutable record array, dataset file and airport
-indexes; only the small manifest advances source time and watermark. Changed datasets
-are written in bounded buffers.
+indexes. Only the small manifest advances source time and watermark. For a
+resolved ID with known lifecycle, the retained record already represents
+identical incoming revisions. Group the other variants for comparison. Keep
+counting repeated observations of unresolved records. Write changed datasets
+in bounded buffers.
 
 Version 2 manifests authenticate both ordinary record lines and tagged issue lines
 in the same NDJSON dataset, with separate counts and a shared byte/digest identity.
@@ -1863,7 +1933,7 @@ restoration must account for requests already made with the same credentials.
 
 ## Airport query contract
 
-Use `GET`/`HEAD /api/notams/airports?faaId=…&icaoId=…`. Require at least one named
+Use `GET`/`HEAD /info-server/api/notams/airports?faaId=…&icaoId=…`. Require at least one named
 identifier and accept at most one of each. Both fields describe the same published
 airport; trim and uppercase values, preserving their namespaces. Reject malformed,
 oversized or duplicate parameters. Catalog `id`, map feature ID, generic `ident`
@@ -1913,28 +1983,27 @@ variants, or every query when unscoped. Source issues are shown separately with
 raw versions, including on plates, and qualify collapsed counts even when there
 are zero matches. They are never interpreted as an active restriction or charted.
 
-Feed status adds `collectionContinuity`, `unresolvedRecords`, `unscopedRecords`
-and optional `blockingRecords`. The existing global `continuity` stays incomplete
-while any issues exist. `blockingRecords` excludes only fully evidenced
-filing-scope projections whose disputed ICAO/FIR associations cannot select any
-supported query; all content conflicts, supported disputed queries and incomplete
-evidence remain blocking. Missing `blockingRecords` means all unresolved records
-are blocking. With fresh continuous collection and no other error, feed `state`
-is ready when that blocking count is zero. Nonblocking source ambiguity remains
-visible as informational aggregate `readiness.notices` and bounded
-`notamSourceIssues` samples. Proven metadata-only cases have no affected supported
-queries and need no operator action; they do not mark a usable feed as warning.
-The source variants, unresolved counts and incomplete global source continuity
-remain intact. Historical issues retain their separate warning, and every
-content conflict, supported disputed query or incomplete proof remains blocking.
-Informational metadata needs no release-probe allowance. See the [health policy](../../../tools/info-server/maintenance.md#health-and-diagnostics).
+Feed status reports `collectionContinuity`, `unresolvedRecords`, `unscopedRecords`
+and optional `blockingRecords`. Retain all source variants and counts. Legacy
+`continuity` stays incomplete while any issue exists. Older feeds without
+`blockingRecords` count all unresolved records as blocking.
+
+With fresh, continuous collection and no other error, the feed is ready when
+`blockingRecords` is zero. That count excludes [qualified historical issues](#issue-impact-over-time)
+and proved filing-scope discrepancies affecting no supported query. Current or
+upcoming content conflicts, disputed supported queries and incomplete evidence
+still block readiness. Metadata-only discrepancies appear in `readiness.notices`
+and need no operator action or probe allowance. Other historical issues produce
+warnings. See [NOTAM alerts](../../../tools/info-server/maintenance.md#notam-alerts)
+for the bounded `notamSourceIssues` samples and full-sync checks.
+
 New clients use airport `contentCoverage` together with association coverage and
 original source-check age. An unrelated airport can have fresh, complete content
 while global feed health reports unresolved records. Offline persistence validates
 and retains the same issues. A recent collection timestamp cannot make an affected
 airport's content complete.
 
-Expose feed status at `/api/notams/healthz`: enabled/environment, generation,
+Expose feed status at `/info-server/api/notams/healthz`: enabled/environment, generation,
 continuity, source check, last completed full reconciliation, latest delta boundary,
 record counts, safe failure code and next allowed attempt. Keep process health,
 freshness and completeness separate; a successful full sync cannot conceal later
@@ -1942,15 +2011,14 @@ failed deltas. Health output excludes credentials and temporary content referenc
 
 The shared server health additionally exposes `notamReconciliation`: completed
 full-sync age, pending state, durable last attempt/failure and the next allowed
-bulk attempt. Fresh deltas do not erase this history. An overdue full sync is an
-operational warning separate from the existing feed/airport continuity contract;
-it does not make otherwise continuous local reads unavailable. The server's
-[maintenance guide](../../../tools/info-server/maintenance.md) defines the warning
-threshold and diagnostic-file recovery behavior.
+bulk attempt. Fresh deltas do not erase this history. An overdue full sync
+blocks aggregate readiness while continuous local reads remain available.
+See [NOTAM alerts](../../../tools/info-server/maintenance.md#notam-alerts) for
+the warning threshold and diagnostic-file recovery behavior.
 
 ## Navaid query contract
 
-Use `GET`/`HEAD /api/notams/navaids?navaidId=…` with exactly one 2–5 character
+Use `GET`/`HEAD /info-server/api/notams/navaids?navaidId=…` with exactly one 2–5 character
 alphanumeric station identifier, trimmed and uppercased. Reject duplicate,
 malformed and foreign query parameters. `NotamNavaidSnapshot` is schema 1 with
 `scope: navaid-location`, the echoed `navaidId`, and the compatibility value
@@ -1974,7 +2042,7 @@ the route changes neither source acquisition nor durable server generations.
 
 ## Regional query contract
 
-Use `GET`/`HEAD /api/notams/regions?artccId=…&firId=…` with at least one published
+Use `GET`/`HEAD /info-server/api/notams/regions?artccId=…&firId=…` with at least one published
 selector. `artccId` is a three-letter US Center identifier beginning with `Z`;
 `firId` is an explicit four-letter ICAO identifier. Trim and uppercase them;
 reject duplicate, malformed and foreign parameters. `NotamRegionSnapshot` is
@@ -2026,6 +2094,7 @@ in `main.ts`, not in parsers or request handlers.
 | `tools/info-server/notams/normalize.ts` | Namespace-aware AIXM/source normalization, identity and lifecycle validation |
 | `tools/info-server/notams/http.ts` | Strict local route parsing and snapshot responses |
 | `tools/info-server/notams/tfr-service.ts` | Independent graphical TFR acquisition, durable admission, index/detail publication and lifecycle |
+| `tools/info-server/notams/tfr-state.ts` | Private snapshot encoding, rollback compatibility and retained XML times |
 | `tools/info-server/notams/tfr-scheduling.ts` | Pure detail selection and next-detail deadline planning, sharing request-time bounds with the TFR transport |
 | `packages/contracts/src/` | Versioned NOTAM delivery types and guards, following the package's existing layout |
 
@@ -2115,11 +2184,11 @@ fresh state. Preserve admission state across migration, failover and rollback.
 
 ### HTTP, proxy and deployment changes
 
-The server dispatches `/api/notams/` before weather's `routeFor`, enforces the query
-contract and rejects unexpected parameters/ranges. It exposes no arbitrary upstream
-proxy and includes the feed-health summary as `notams` in `/api/weather/healthz`.
+The server handles `/api/notams/` before weather's `routeFor` once the public
+prefix is removed. It rejects unexpected parameters and ranges, exposes no
+arbitrary upstream proxy and includes feed health as `notams` in `/info-server/healthz`.
 
-- `tools/dev-proxy.ts` forwards `/api/notams/` to the same
+- `tools/dev-proxy.ts` forwards `/info-server/api/notams/` to the same
   `INFO_API_ORIGIN` target as weather. Both products use one local/remote service.
 - The Caddy hosting configuration and optional `docs/development/info-api.nginx.conf`
   forward both API prefixes to the same backend. The nginx snippet's optional SSH
@@ -2129,7 +2198,7 @@ proxy and includes the feed-health summary as `notams` in `/api/weather/healthz`
   `/var/lib/zlayer-notams` and configures `NOTAMS_STATE_DIR` there. Keep it stable
   across release symlinks and weather cache swaps. Mount a separate persistent
   NOTAM volume for Docker; the bundle includes the collector's worker.
-- Follow the [single-owner staging and handoff procedure](../../../tools/info-server/README.md#service-installation).
+- Follow the [single-owner staging and handoff procedure](../../../tools/info-server/deployment.md#release-and-rollback).
   Disabling NMS does not stop the separate graphical TFR collector. Offline
   candidate restoration uses independent state copies, disabled background updates
   and blocked source requests. Drain the old service before transferring live
@@ -2929,8 +2998,8 @@ time limitations. This README remains the canonical guide after implementation.
   clocks and quota. Changed restrictions and unknown
   representations remain unresolved. The military and N81 pairs also participate
   in XML replay and restart regressions.
-- `test/notams-fdc-continuations.test.ts` qualifies N81's collapsed continuation
-  against complete current local/ICAO evidence, retains its cancelled predecessor
+- `test/notams-fdc-continuations.test.ts` qualifies the N81 and DBN continuations
+  against current local/ICAO evidence, retains N81's cancelled predecessor
   solely as transport evidence, and exercises the SRE/N94 and MEB/TIX families.
   It checks arrival order, bounded wrappers, raw source preservation, sparse
   replay, PWA source selection, changed instructions/values, incomplete or stale

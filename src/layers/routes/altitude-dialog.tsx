@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { defaultAltitudeTiming, isVerticalPerformance, profileAltitudeRange, profileAltitudeValid, PROFILE_MIN_FT, PROFILE_MAX_FT,
   type AircraftPerformance, type ClimbMode, type ClimbOverride, type CrossingAltitude } from '@zlayer/domain';
 import { crossingFields, crossingFromFields, type AltitudeRow } from './altitude-edit';
+import { SpeedUnitSelect, verticalFields, verticalPerformance } from './airspeed';
 import { useModalDialog } from '../../core/ui/use-modal-dialog';
 import '../../core/ui/confirmation-dialog.css';
 
@@ -20,8 +21,8 @@ function crossingHint(crossing: Omit<CrossingAltitude, 'point'> | undefined, gro
   }
 }
 
-export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
-  row: AltitudeRow; aircraft: AircraftPerformance | undefined;
+export function AltitudeDialog({ row, conflict, aircraft, onSave, onClose }: {
+  row: AltitudeRow; conflict: boolean; aircraft: AircraftPerformance | undefined;
   onSave(crossing: Omit<CrossingAltitude, 'point'> | undefined, climb: ClimbOverride | undefined, reset?: boolean): boolean;
   onClose(): void;
 }) {
@@ -51,12 +52,8 @@ export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
   const effective = leg?.climb;
   const [mode, setMode] = useState<Exclude<ClimbMode, 'cruise'> | 'default' | 'custom'>(
     effective?.mode === 'cruise' ? 'default' : effective?.mode ?? 'default');
-  const initial = effective?.mode === 'custom' ? effective.performance : aircraft?.climb[effective?.mode ?? 'cruise'];
-  const [speed, setSpeed] = useState(initial ? String(initial.iasKt) : ''), [rate, setRate] = useState(initial ? String(initial.rateFpm) : '');
-  const performance = mode === 'custom' ? {
-    ...(effective?.mode === 'custom' ? effective.performance : {}),
-    iasKt: Number(speed), rateFpm: Number(rate),
-  } : aircraft?.climb[mode === 'default' ? 'cruise' : mode];
+  const [custom, setCustom] = useState(() => verticalFields(effective?.mode === 'custom' ? effective.performance : undefined));
+  const performance = mode === 'custom' ? verticalPerformance(custom) : aircraft?.climb[mode === 'default' ? 'cruise' : mode];
   return <dialog ref={dialog} className="confirmation-dialog route-profile-dialog" aria-labelledby={`${id}-title`}
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); onClose(); }}>
@@ -71,14 +68,14 @@ export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
       <div className="profile-dialog-heading"><h2 id={`${id}-title`}>{point.ident} altitude</h2><small>ft MSL</small></div>
       <div className="profile-dialog-body panel-scroll">
         <div className="crossing-fields">
-          <label>Min<input ref={focus} className="ui-input ui-input--slim" aria-label="Crossing minimum ft MSL" type="number"
+          <label>Min<input ref={focus} className="ui-input ui-input--compact" aria-label="Crossing minimum ft MSL" type="number"
             min={PROFILE_MIN_FT} max={PROFILE_MAX_FT} step="any" placeholder="Auto" value={min} onChange={event => {
               const value = event.target.value;
               setEdited(true); setMin(value);
               if (linked && value) setMax(value);
               if (!value && !max) setLinked(true);
             }} /></label>
-          <label>Max<input className="ui-input ui-input--slim" aria-label="Crossing maximum ft MSL" type="number"
+          <label>Max<input className="ui-input ui-input--compact" aria-label="Crossing maximum ft MSL" type="number"
             min={min || PROFILE_MIN_FT} max={PROFILE_MAX_FT} step="any" placeholder="Auto" value={max} onChange={event => {
               setEdited(true); setMax(event.target.value); setLinked(!min && !event.target.value);
             }} /></label>
@@ -86,16 +83,16 @@ export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
         <p className="route-profile-help">{crossingHint(next, !!position.ground)}</p>
         {origin && next?.relation === 'level' && <div className="profile-timing" role="group" aria-label="Altitude change timing">
           {(['start', 'finish'] as const).map(choice => <button key={choice} type="button" aria-pressed={selectedTiming === choice}
-            className="ui-button ui-button--slim"
+            className="ui-button ui-button--compact"
             onClick={() => { setEdited(true); setTiming(choice); }}>
             {choice === 'start' ? 'Start at' : 'Finish at'} <span>{choice === 'start' ? origin.ident : point.ident}</span>
           </button>)}
         </div>}
         {leg && <div className="profile-leg-climb" onChange={() => setClimbEdited(true)}>
-          <label><span>Climb · {leg.from.ident} → {leg.to.ident}</span><select className="ui-input ui-input--slim" aria-label="Incoming leg climb performance" value={mode}
+          <label><span>Climb · {leg.from.ident} → {leg.to.ident}</span><select className="ui-input ui-input--compact" aria-label="Incoming leg climb performance" value={mode}
             onChange={event => {
               const next = event.target.value as typeof mode;
-              if (next === 'custom' && performance) { setSpeed(String(performance.iasKt)); setRate(String(performance.rateFpm)); }
+              if (next === 'custom' && performance) setCustom({ ...verticalFields(performance), fuel: custom.fuel });
               setMode(next);
             }}>
             <option value="default">Cruise</option>
@@ -103,12 +100,13 @@ export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
             <option value="vx" disabled={!aircraft?.climb.vx}>Vx{!aircraft?.climb.vx ? ' · not configured' : ''}</option>
             <option value="custom">Custom</option>
           </select></label>
-          {mode === 'custom' ? <div className="crossing-fields">
-            <label>Speed · KIAS<input className="ui-input ui-input--slim" type="number" min={20} max={400} step="any" required
-              aria-label="Leg climb speed KIAS" value={speed} onChange={event => setSpeed(event.target.value)} /></label>
-            <label>Rate · ft/min<input className="ui-input ui-input--slim" type="number" min={50} max={6000} step="any" required
-              aria-label="Leg climb rate ft/min" value={rate} onChange={event => setRate(event.target.value)} /></label>
-          </div> : performance && <small>{performance.iasKt} KIAS · {performance.rateFpm} ft/min</small>}
+          {mode === 'custom' ? <div className="crossing-fields profile-climb-fields">
+            <label>Speed<input className="ui-input ui-input--compact" type="number" min={20} max={400} step="any" required
+              aria-label={`Leg climb speed ${custom.unit}`} value={custom.speed} onChange={event => setCustom({ ...custom, speed: event.target.value })} /></label>
+            <label>Unit<SpeedUnitSelect phase="Leg climb" unit={custom.unit} onChange={unit => setCustom({ ...custom, unit })} /></label>
+            <label>Rate · ft/min<input className="ui-input ui-input--compact" type="number" min={50} max={6000} step="any" required
+              aria-label="Leg climb rate ft/min" value={custom.rate} onChange={event => setCustom({ ...custom, rate: event.target.value })} /></label>
+          </div> : performance && <small>{performance.tasKt ?? performance.iasKt} {performance.tasKt === undefined ? 'KIAS' : 'KTAS'} · {performance.rateFpm} ft/min</small>}
         </div>}
         {legacy.length > 0 && <p className="route-profile-help navlog-warning">Saved leg {legacy.join(' · ')}. Reset clears these settings.</p>}
         {edited || climbEdited ? <p className="route-profile-help">
@@ -124,11 +122,12 @@ export function AltitudeDialog({ row, aircraft, onSave, onClose }: {
         {!edited && !climbEdited && leg?.issue && reachableFt === undefined &&
           <p className="route-profile-help navlog-warning" role="status">{leg.issue}</p>}
       </div>
+      {conflict && <p className="route-profile-error" role="alert">This waypoint or its incoming leg changed. Reopen the altitude editor to review it.</p>}
       {failed && <p className="route-profile-error" role="alert">Cannot save these settings. Check the limits or clear unmatched settings.</p>}
       <div className="profile-dialog-actions">
-        <button type="button" className="ui-button ui-button--slim ui-button--quiet profile-reset" onClick={() => save(undefined, undefined, true)}>Reset</button>
-        <button type="button" className="ui-button ui-button--slim" onClick={onClose}>Cancel</button>
-        <button type="submit" className="ui-button ui-button--slim ui-button--primary">Apply</button>
+        <button type="button" className="ui-button ui-button--compact ui-button--quiet profile-reset" disabled={conflict} onClick={() => save(undefined, undefined, true)}>Reset</button>
+        <button type="button" className="ui-button ui-button--compact" onClick={onClose}>Cancel</button>
+        <button type="submit" disabled={conflict} className="ui-button ui-button--compact ui-button--primary">Apply</button>
       </div>
     </form>
   </dialog>;

@@ -2,6 +2,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { gzip } from 'node:zlib';
 import { promisify } from 'node:util';
 import { pipeline } from 'node:stream/promises';
+import { encodeTfrSnapshot } from '@zlayer/contracts';
 import { windBlockRange } from './wind-blocks';
 import { isPublishedNativeCatalog } from '../../src/layers/weather-awc/grids/native-catalog';
 import { DEFAULT_WEATHER_CACHE_BYTES, WeatherCache } from './cache.ts';
@@ -37,6 +38,15 @@ function acceptsGzip(value: string | undefined): boolean {
     const q = quality === undefined ? 1 : Number(quality.slice(2));
     return coding?.trim() === 'gzip' && q > 0 && q <= 1;
   });
+}
+
+// Resolve both URL forms before admission, metrics and cache lookup.
+function requestTarget(url: string): string {
+  if (url === '/info-server/healthz' || url === '/info-server/healthz?format=json') {
+    return url.replace('/info-server', '/api/weather');
+  }
+  if (/^\/info-server\/api\/?(?:\?|$)/.test(url)) return '/api/weather/healthz?format=json';
+  return url.startsWith('/info-server/api/') ? url.slice('/info-server'.length) : url;
 }
 
 const INFO_SHUTDOWN_GRACE_MS = 330_000;
@@ -111,10 +121,17 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
     throw cause;
   }
   const server = createServer(async (request, response) => {
-    const path = request.url?.split('?')[0] ?? '';
+    const target = requestTarget(request.url ?? '');
+    const path = target.split('?')[0]!;
     const finishRequest = metrics.request(path.endsWith('/healthz') ? 'health' : path.startsWith('/api/notams/') ? 'notams'
       : path.startsWith('/api/weather/') ? 'weather' : 'other');
-    response.once('close', () => finishRequest(!response.writableFinished || response.statusCode >= 500));
+    const demand = new AbortController();
+    let hit: boolean | undefined, finishWeather: typeof finishRequest | undefined;
+    response.once('close', () => {
+      finishRequest(response, hit);
+      finishWeather?.(response, hit);
+      demand.abort();
+    });
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader('X-Content-Type-Options', 'nosniff');
     if (options.origin) {
@@ -123,20 +140,18 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       response.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
       response.setHeader('Access-Control-Allow-Headers', 'Range');
     }
-    const demand = new AbortController();
     let releaseDelivery: (() => Promise<void>) | undefined;
-    response.once('close', () => demand.abort());
     try {
       if (shutdown.signal.aborted) throw new HttpError(503, 'Info server is stopping', 5);
       if (request.method === 'OPTIONS' && options.origin) { response.writeHead(204).end(); return; }
       if (request.method !== 'GET' && request.method !== 'HEAD') { response.setHeader('Allow', 'GET, HEAD'); throw new HttpError(405, 'GET or HEAD required'); }
-      if (request.url?.startsWith('/api/notams/') && request.url !== '/api/notams/healthz') {
+      if (target.startsWith('/api/notams/') && target !== '/api/notams/healthz') {
         releaseDelivery = admit('notams', response);
       }
-      if (request.url === '/api/notams/tfrs' && request.headers.range === undefined) {
+      if (target === '/api/notams/tfrs' && request.headers.range === undefined) {
         const snapshot = tfrs.read();
         if (snapshot && tfrResponse?.snapshot !== snapshot) {
-          tfrResponse = { snapshot, body: Buffer.from(JSON.stringify(snapshot)) };
+          tfrResponse = { snapshot, body: Buffer.from(JSON.stringify(encodeTfrSnapshot(snapshot))) };
         }
         const saved = snapshot ? tfrResponse : undefined;
         const payload = saved?.body ?? Buffer.from(JSON.stringify({ error: 'tfrs-unavailable' }));
@@ -147,13 +162,13 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
           Vary: 'Accept-Encoding', ...(compressed ? { 'Content-Encoding': 'gzip' } : {}), ...(!snapshot ? { 'Retry-After': '30' } : {}) });
         response.end(request.method === 'HEAD' ? undefined : body); return;
       }
-      if (request.url === '/api/weather/healthz' || request.url === '/api/weather/healthz?format=json') {
+      if (target === '/api/weather/healthz' || target === '/api/weather/healthz?format=json') {
         response.setHeader('Vary', 'Accept');
         const data = { forecasts: warming.status, progs: progs.status, progsCoverage: coverage.status, globalPressure: pressure.status,
           radar: radar.status, radarMotion: motion.status, advisories: advisories.status, pireps: pireps.status, notams: notams.status,
           notamReconciliation: notams.reconciliation, notamSourceIssues: notams.sourceIssues, notamIngestion: notams.ingestion, tfrs: tfrs.status };
         const now = (options.now ?? Date.now)(), readiness = assessInfoHealth(data, now);
-        if (request.url === '/api/weather/healthz' && prefersStatusPage(request.headers.accept)) {
+        if (target === '/api/weather/healthz' && prefersStatusPage(request.headers.accept)) {
           response.setHeader('Content-Type', 'text/html; charset=utf-8');
           response.setHeader('Content-Security-Policy', statusPagePolicy);
           response.setHeader('Referrer-Policy', 'no-referrer');
@@ -164,8 +179,8 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
           readiness, runtime: metrics.status,
           delivery: { ...deliveries }, cache: cache.stats, lifecycle: { ...lifecycle } })); return;
       }
-      if (request.url?.startsWith('/api/notams/')) {
-        const payload = notamResponses.read(request.url, request.headers.range);
+      if (target.startsWith('/api/notams/')) {
+        const payload = notamResponses.read(target, request.headers.range);
         const compressed = payload.body.length >= 1024 && acceptsGzip(request.headers['accept-encoding']);
         const body = compressed ? await notamResponses.encoded(payload) : payload.body;
         if (response.destroyed) return;
@@ -174,11 +189,13 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
           ...(payload.retryAfter ? { 'Retry-After': payload.retryAfter } : {}) });
         response.end(request.method === 'HEAD' ? undefined : body); return;
       }
-      const route = routeFor(request.url ?? '', request.headers.range), { resource } = route;
+      const route = routeFor(target, request.headers.range), { resource } = route;
+      finishWeather = metrics.weather[route.type].track();
       releaseDelivery = admit('weather', response);
       const gzipAccepted = acceptsGzip(request.headers['accept-encoding']);
       let saved = await cache.open(resource, gzipAccepted, request.method !== 'HEAD');
-      let hit = !!saved, fallback: Payload | undefined;
+      hit = !!saved;
+      let fallback: Payload | undefined;
       if (!saved && route.type === 'query') {
         const acquired = await cache.get(resource, undefined, demand.signal);
         hit = acquired.hit;

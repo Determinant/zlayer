@@ -13,7 +13,7 @@ import { GridClient } from '../src/layers/weather-awc/grids/client';
 import { gridFixture } from './fixtures/awc-grids';
 import { radarFixture } from './fixtures/radar';
 import { pirepFixture } from './fixtures/pireps';
-import { createWeatherController, forecastPreparation, type WeatherState } from '../src/layers/weather-awc/controller';
+import { createWeatherController, forecastPreparation, forecastStreams, type WeatherState } from '../src/layers/weather-awc/controller';
 import { createWeatherSelectors, forecastChanges, reconcileWeatherTime } from '../src/layers/weather-awc/selection';
 import { mountWeatherClock, routeDepartureTime } from '../src/layers/weather-awc/clock';
 import { weatherAwcPreferences } from '../src/layers/weather-awc/preferences';
@@ -62,7 +62,8 @@ function environment(t: TestContext) {
   const document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
   const window = Object.assign(new EventTarget(), { localStorage: storage });
   const navigator = { onLine: true };
-  for (const [key, value] of Object.entries({ window, document, navigator, localStorage: storage })) {
+  const location = new URL('https://app.test/');
+  for (const [key, value] of Object.entries({ window, document, navigator, location, localStorage: storage })) {
     const original = Object.getOwnPropertyDescriptor(globalThis, key);
     Object.defineProperty(globalThis, key, { configurable: true, value });
     t.after(() => { if (original) Object.defineProperty(globalThis, key, original); else Reflect.deleteProperty(globalThis, key); });
@@ -322,7 +323,7 @@ test('enabled weather offers inspection without a toolbox and only selects after
   assert.deepEqual(controller.contextActions(point), []);
 });
 
-test('typed departures accept future UTC minutes without inventing forecast stops and expire with overlays off', t => {
+test('NavLog departures accept future UTC minutes without inventing forecast stops and expire with overlays off', t => {
   t.after(() => controller.detach());
   const env = environment(t);
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: WEATHER_NOW });
@@ -427,7 +428,8 @@ test('snapshot refresh only caches complete successes; failures and cancellation
   });
   const client = new AdvisoryClient('https://app.test/api/weather/advisories/', true), signal = new AbortController().signal;
   const live = await client.refresh('gairmet', signal, WEATHER_NOW);
-  assert.deepEqual(urls.map(u => u.href), ['https://app.test/api/weather/advisories/gairmet-v3.json']);
+  assert.deepEqual(urls.map(u => u.href), ['https://app.test/info-server/api/weather/advisories/gairmet-v3.json']);
+  assert.equal(JSON.parse(weatherStorage.slot('gairmet').read()!).endpoint, 'https://app.test/api/weather/advisories/');
   assert.deepEqual(client.restore('gairmet'), { snapshot: live, loading: false });
   assert.equal(new AdvisoryClient('https://other.test/').restore('gairmet').snapshot, undefined);
   fail = true;
@@ -1125,4 +1127,45 @@ test('reduced forecast downloads save only neighboring cloud hours and expand wi
   controller.change({ awcPrepareTimeline: false });
   assert.equal(controller.getSnapshot().grid.preparation?.total, 2);
   assert.equal(controller.getSnapshot().grid.data, shown);
+});
+
+test('pending wind discovery preserves other forecast saves', () => {
+  const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }), refresh: async product => advisorySnapshot(product) } });
+  const state = { ...controller.getSnapshot(), preferences: weatherAwcPreferences.select({ awcEnabled: true,
+    awcGairmet: false, awcSigmet: false, awcConvective: false, awcCwa: false, awcWindBarbs: true }) };
+  state.wind.loading = true;
+  assert.equal(forecastPreparation(state), undefined, 'selected wind loading has no full-timeline count');
+  state.preferences.awcGridMode = 'cloudCover';
+  state.grid.preparation = { ready: 18, total: 18, failed: 0 };
+  assert.deepEqual(forecastPreparation(state), { ready: 18, total: 18, failed: 0, limited: false });
+  assert.equal(forecastStreams(state).find(stream => stream.product === 'winds')?.loading, true, 'a complete cloud timeline cannot hide pending wind loading');
+  state.wind.preparation = { ready: 0, total: 0, failed: 0 };
+  assert.deepEqual(forecastPreparation(state), { ready: 18, total: 18, failed: 0, limited: false }, 'wind discovery preserves completed cloud saves');
+  assert.equal(forecastStreams(state).find(stream => stream.product === 'winds')?.loading, true, 'unknown wind work is still pending');
+});
+
+test('temperature and barbs share preparation but wait for both requested displays, ignoring inactive errors', () => {
+  const controller = createWeatherController({ advisories: { restore: () => ({ loading: false }), refresh: async product => advisorySnapshot(product) } });
+  const state = { ...controller.getSnapshot(), preferences: weatherAwcPreferences.select({ awcEnabled: true,
+    awcGairmet: false, awcSigmet: false, awcConvective: false, awcCwa: false, awcWindBarbs: true, awcGridMode: 'temperature' }) };
+  const manifest = gridFixture('winds').manifest;
+  const data = { manifest, frame: manifest.frames[0]!, values: new Float32Array(), byteLength: 0 };
+  state.wind = { ...state.wind, data, preparation: { ready: 3, total: 3, failed: 0 },
+    products: { ...state.wind.products, winds: { manifest, loading: false, checkedAt: Date.now() } } };
+  state.windDisplay = data;
+  assert.equal(forecastStreams(state).length, 1, 'temperature and barbs never double-count the shared bundle');
+  assert.deepEqual(forecastPreparation(state), { ready: 3, total: 3, failed: 0, limited: false });
+  assert.equal(forecastStreams(state)[0]!.rendering, true, 'ready barbs cannot hide pending temperature');
+  state.gridDisplay = { data, mode: 'temperature', sld: false };
+  assert.equal(forecastStreams(state)[0]!.rendering, false);
+  state.windDisplay = undefined;
+  assert.equal(forecastStreams(state)[0]!.rendering, true, 'ready temperature cannot hide pending barbs');
+  state.windRenderError = 'Barbs failed';
+  assert.equal(forecastStreams(state)[0]!.error, 'Barbs failed');
+  state.preferences.awcWindBarbs = false;
+  assert.equal(forecastStreams(state)[0]!.error, undefined, 'disabled renderer errors do not leak into temperature');
+  assert.equal(forecastStreams(state)[0]!.rendering, false);
+  state.preferences.awcGridMode = 'none';
+  assert.deepEqual(forecastStreams(state), []);
+  assert.equal(forecastPreparation(state), undefined);
 });

@@ -62,6 +62,18 @@ http://127.0.0.1:9080 {
 		@write not method GET HEAD
 		respond @write 405
 
+		# Redirect the old status URL once, preserving the query. Keep older
+		# app data requests on their own origin without an extra round trip.
+		route /api/weather/healthz {
+			rewrite * /info-server/healthz
+			redir https://{$APP_DOMAIN}{uri} 308
+		}
+		rewrite /info-server/healthz /api/weather/healthz
+		@info_json path /info-server/api /info-server/api/
+		rewrite @info_json /api/weather/healthz?format=json
+		@info_data path /info-server/api/weather/* /info-server/api/notams/*
+		uri @info_data strip_prefix /info-server
+
 		@api path /api/weather/* /api/notams/*
 		handle @api {
 			reverse_proxy {$INFO_UPSTREAM:127.0.0.1:8787} {

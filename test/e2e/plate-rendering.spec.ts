@@ -20,6 +20,35 @@ async function ready(page: Page) {
   await expect(page.locator('.procedure-page-loading')).toHaveCount(0);
 }
 
+test('Retry plate reopens the verified PDF after a local range becomes unreadable', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.addInitScript(() => {
+    const slice = Blob.prototype.slice;
+    Blob.prototype.slice = function (start, end, type) {
+      const part = slice.call(this, start, end, type);
+      // Leave the signature and whole-book verification intact. Fail a PDF.js range.
+      if (this.type === 'application/pdf' && part.size > 1024 && part.size < this.size) {
+        Blob.prototype.slice = slice;
+        part.arrayBuffer = async () => { throw new DOMException('Lost local file', 'NotReadableError'); };
+      }
+      return part;
+    };
+  });
+  const books: string[] = [];
+  page.on('request', request => {
+    if (new URL(request.url()).pathname.endsWith('/tpp/book.pdf')) books.push(request.url());
+  });
+  await selectPlate(page);
+  await expect(page.locator('.procedure-error')).toContainText('could not read the local PDF');
+  await expect(page.locator('.procedure-cache-state')).toHaveText('Local PDF unreadable');
+  const retry = page.getByRole('button', { name: 'Retry plate', exact: true });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await retry.click();
+  await ready(page);
+  await expect(page.locator('.procedure-cache-state')).toHaveText('Available offline');
+  expect(books).toHaveLength(1);
+});
+
 test('repeated plate open and close releases the display canvas and PDF worker', async ({ page }) => {
   await page.addInitScript(() => {
     const NativeWorker = window.Worker;

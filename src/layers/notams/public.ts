@@ -7,7 +7,8 @@ export const notamChartKey = (record: NotamRecord) => `${record.id}:${record.rev
 export type NotamQueryState = { snapshot?: NotamSnapshot; loading: boolean; error?: string; retrievedAt?: number };
 export type NotamsState = { queries: Readonly<Record<string, NotamQueryState>>; now: number };
 /** Current/next published windows, independent of whether a map renderer is mounted. */
-export type TfrDisplayArea = Omit<TfrArea, 'windows'> & {
+export type TfrDisplayArea = Omit<TfrArea, 'windows' | 'textGeometry'> & {
+  fromText?: boolean;
   noticeId: string; title: string; type: string; text: string;
   floor: AirspaceLimit | null; ceiling: AirspaceLimit | null;
   timing: { status: 'active' | 'upcoming' | 'unknown'; startsAt: number; endsAt: number | null };
@@ -15,7 +16,7 @@ export type TfrDisplayArea = Omit<TfrArea, 'windows'> & {
 };
 export type TfrDisplayState = {
   areas: readonly TfrDisplayArea[]; checkedAt: number | undefined;
-  loading: boolean; error: string | undefined; stale: boolean; reviewCount: number;
+  loading: boolean; error: string | undefined; stale: boolean; reviewCount: number; unmappedCount?: number;
 };
 export type NotamMapPreview = {
   update(records: readonly NotamRecord[]): void;

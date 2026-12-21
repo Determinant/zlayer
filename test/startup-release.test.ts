@@ -37,7 +37,10 @@ function setup(t: test.TestContext) {
     return render();
   };
   render();
-  return { render, advance, frames, hooks, ready() {
+  return { render, advance, frames, hooks, redraw() {
+    steps = [{ id: 'map', label: 'Map', state: 'loading' }];
+    return render();
+  }, ready() {
     steps = [{ id: 'map', label: 'Map', state: 'ready' }];
     render(); return render();
   } };
@@ -74,4 +77,14 @@ test('unmount cancels pending startup frames and release deadlines', t => {
   s.ready(); s.hooks.unmount();
   assert.equal(s.frames.size, 0);
   assert.equal(s.advance(20_000, false).complete, false);
+});
+
+test('a redraw during finishing cannot rewind settled progress or delay opening', t => {
+  const s = setup(t);
+  const settled = s.ready();
+  assert.equal(settled.steps[0]?.state, 'ready');
+  assert.equal(s.redraw().steps, settled.steps);
+  for (let i = 0; i < 44; i++) s.advance(20);
+  assert.equal(s.advance(20).complete, true);
+  assert.equal(s.redraw().complete, true);
 });

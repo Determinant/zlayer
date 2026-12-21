@@ -1,8 +1,9 @@
 import type { HeadingListener, HeadingSample } from '../../core/map/heading';
 import { ESTIMATOR_MODEL } from './estimator/state-layout.js';
 import { createLayerEvents } from '../../core/layers/events';
-import { createLayerStore } from '../../core/layers/store';
+import { createLayerStore, selectLayerStore } from '../../core/layers/store';
 import type { GpsService } from '../../core/gps/service';
+import type { SimulatorAttitude } from '../../core/gps/xplane';
 import { Ahrs, DEFAULTS, validateImuSample } from './estimator/ahrs';
 import { FlightAlignment, MIN_FLIGHT_GPS_SPEED, type FlightAlignmentIssue, type FlightAlignmentReason } from './estimator/flight-alignment';
 import { G, RAD, norm, rotate, rotationBetween, type Quaternion } from './estimator/math';
@@ -14,12 +15,14 @@ import { validPosition, type Position } from './navigation';
 import { HeadingReference, type HsiHeading } from './heading-reference';
 
 /** Core owns acquisition and timing; AHRS only leases and evaluates its fixes. */
-export type AhrsGpsSource = Pick<GpsService, 'getSnapshot' | 'subscribe' | 'acquire' | 'retry'>;
-type Phase = 'idle' | 'requesting' | 'calibrating' | 'ready' | 'error';
-type Warning = '' | 'Calibration' | 'Motion' | 'No GPS' | 'Low Speed' | 'Uncertainty';
+export type AhrsGpsSource = GpsService & { getSimulatorAttitude?(): SimulatorAttitude | null };
+type Phase = 'idle' | 'requesting' | 'calibrating' | 'ready' | 'error' | 'simulator';
+type Warning = '' | 'Calibration' | 'Motion' | 'No GPS' | 'Low Speed' | 'Uncertainty' | 'No attitude';
 export type AhrsSnapshot = {
   phase: Phase;
   attitude: Attitude | null;
+  /** Direct instrument readings have no estimator covariance or alignment. */
+  simulator?: SimulatorAttitude | null;
   /** Persistent geographic HSI reference; GPS-seeded heading remains provisional. */
   hsiHeading: HsiHeading | null;
   crossed: boolean;
@@ -28,12 +31,12 @@ export type AhrsSnapshot = {
   calibrationReason: FlightAlignmentReason;
   progress: number;
   gpsLive: boolean;
-  /** Fresh GPS velocity also meets the flight-movement gate. */
+  /** Device velocity meets the flight-movement gate, or a simulator fix is live. */
   gpsUsable: boolean;
   gpsMessage: string;
   track: number | null;
   speed: number | null;
-  /** GPS altitude in meters; not pressure altitude. */
+  /** Device GPS altitude or simulator MSL in meters. */
   altitude: number | null;
   /** GPS vertical accuracy in meters; null when unreported. */
   altitudeAccuracy: number | null;
@@ -48,6 +51,20 @@ const initial = (): AhrsSnapshot => ({ phase: 'idle', attitude: null, hsiHeading
   warning: 'Calibration', message: '', calibrationReason: 'collecting-imu', progress: 0,
   gpsLive: false, gpsUsable: false, gpsMessage: 'Waiting for GPS.', track: null, speed: null,
   altitude: null, altitudeAccuracy: null, gpsTime: null, position: null, trueHeading: false });
+
+function simulatorSnapshot(gps: AhrsGpsSource, now: number): AhrsSnapshot {
+  const source = gps.getSnapshot();
+  const report = source.source === 'xplane' ? gps.getSimulatorAttitude?.() : null;
+  const simulator = report && now >= report.time && now - report.time <= .5 ? report : null;
+  const fix = source.source === 'xplane' && source.state === 'tracking' && source.fix &&
+    now >= source.fix.time && now - source.fix.time <= 3 ? source.fix : null;
+  return { ...initial(), phase: 'simulator', simulator, crossed: !simulator?.tilt,
+    warning: simulator?.tilt ? '' : 'No attitude',
+    gpsLive: !!fix, gpsUsable: !!fix, gpsMessage: fix ? '' : 'Waiting for X-Plane position.',
+    position: fix?.coordinates ?? null, gpsTime: fix?.time ?? null,
+    track: fix?.track ?? null, speed: fix?.speed ?? null, altitude: fix?.simulatedMslMeters ?? null,
+    trueHeading: simulator?.heading?.magnetic === false };
+}
 
 function calibrationMessage(issue: FlightAlignmentIssue): string {
   if (issue.kind === 'angular-scatter') {
@@ -69,11 +86,12 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
   now: () => performance.now() / 1000, timeOrigin: performance.timeOrigin, motion: createMotionSensor,
 }) {
   const store = createLayerStore<AhrsSnapshot>(initial());
+  const simulated = selectLayerStore(gps, snapshot => snapshot.source === 'xplane');
   const recorder = environment.recorder ?? createAhrsRecorder();
   const alignment = new FlightAlignment({ requireVerticalEvidence: false, allowUnaided: true, pauseOnGap: true });
   const headingReference = new HeadingReference();
   const estimatorOptions = { ...DEFAULTS, recoverAfterGap: true };
-  let mode: 'heading' | 'instruments' | null = null;
+  let mode: 'heading' | 'instruments' | 'simulator' | null = null;
   // Instrument recordings/replay start from a confirmed alignment. Automatic
   // map sessions neither own the recorder nor inject unaligned replay inputs.
   const recordSensor = (type: string, data: unknown) => {
@@ -102,26 +120,28 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
   const gpsState = () => {
     // Only the active sensor session owns GPS updates and their expiry clock.
     // Another consumer may keep the shared source live after this session stops.
-    const snapshot = releaseGps ? gps.getSnapshot() : { state: 'off', fix: null };
-    const fix = snapshot.fix;
+    const snapshot = releaseGps ? gps.getSnapshot() : undefined;
+    // Aircraft motion in the simulator is unrelated to this device's IMU.
+    const fix = snapshot?.source === 'xplane' ? null : snapshot?.fix ?? null;
     const time = fix?.time ?? -Infinity;
     const age = environment.now() - time;
-    const live = snapshot.state === 'tracking' && fix !== null && age >= -0.1 && age <= 3 &&
+    const live = snapshot?.state === 'tracking' && fix !== null && age >= -0.1 && age <= 3 &&
       fix.accuracy >= 0 && fix.accuracy <= 50 && !fix.estimated &&
       fix.speed !== null && Number.isFinite(fix.speed) && fix.speed >= 0 &&
       (fix.speed < MIN_FLIGHT_GPS_SPEED || (fix.track !== null && Number.isFinite(fix.track)));
     const usable = live && fix.speed! >= MIN_FLIGHT_GPS_SPEED;
     const reason = live && !usable ? 'GPS received below about 20 kt. Steady velocity can still aid tilt; heading alignment needs more motion.'
-      : snapshot.state === 'denied' ? 'Allow location access in this site’s settings, then retry GPS.'
-      : snapshot.state === 'unsupported' ? 'GPS is unavailable on this device.'
-      : snapshot.state === 'insecure' ? 'Location access requires HTTPS.'
-      : snapshot.state === 'paused' ? 'Keep this app in the foreground for GPS.'
+      : snapshot?.state === 'denied' ? 'Allow location access in this site’s settings, then retry GPS.'
+      : snapshot?.state === 'unsupported' ? 'GPS is unavailable on this device.'
+      : snapshot?.state === 'insecure' ? 'Location access requires HTTPS.'
+      : snapshot?.state === 'paused' ? 'Keep this app in the foreground for GPS.'
       : fix?.estimated ? 'Waiting for GPS-reported speed and track.'
       : 'Waiting for a fresh, accurate GPS speed and track.';
     return { fix, time, live, usable, reason };
   };
   const readSnapshot = (): AhrsSnapshot => {
     if (mode === 'heading') return initial();
+    if (mode === 'simulator') return simulatorSnapshot(gps, environment.now());
     const now = environment.now(), location = gpsState();
     const attitude = hasAlignment ? filter.getState(now) : null;
     const calibration = alignment.snapshot(now);
@@ -178,14 +198,15 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
   const publish = () => { if (visible && mode !== 'heading') store.publish(readSnapshot()); };
   const updateDisplayTimer = () => {
     clearInterval(timer); timer = undefined;
-    if (visible && releaseGps && mode === 'instruments') timer = setInterval(publish, 50);
+    if (visible && releaseGps && mode !== 'heading') timer = setInterval(publish, 50);
   };
   const observeGps = () => {
+    if (simulated.getSnapshot()) { endDeviceSession(); return; }
     const { fix, time, usable } = gpsState(), source = gps.getSnapshot(), now = environment.now();
     const newFix = !!fix && source.state === 'tracking' && time > lastFix && time <= now + .1;
     const forwarded = newFix && filterActive();
     const invalidated = filterActive() && (source.state !== 'tracking' || !fix);
-    recordSensor('gps', { ...source, time: invalidated ? now : time, forwarded, invalidated });
+    recordSensor('gps', { ...source, fix, time: invalidated ? now : time, forwarded, invalidated });
     if (invalidated) filter.gpsUnavailable(now);
     if (newFix) {
       lastFix = time;
@@ -339,6 +360,29 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
     recorder.record('stop', environment.now(), {});
     void recorder.stop();
   };
+  const switchToSimulator = () => {
+    if (mode === 'simulator') return;
+    stopRecording();
+    const session = resetSession();
+    if (session !== generation || !visible || !simulated.getSnapshot()) return;
+    mode = 'simulator';
+    const releaseLocation = gps.acquire();
+    if (session !== generation) { releaseLocation(); return; }
+    releaseGps = releaseLocation;
+    unsubscribe = gps.subscribe(() => {
+      if (session !== generation) return;
+      if (!simulated.getSnapshot()) resetSession();
+      else publish();
+    });
+    if (!simulated.getSnapshot()) { resetSession(); return; }
+    updateDisplayTimer();
+    publish();
+  };
+  const endDeviceSession = () => {
+    // Track-up demand alone must never open the simulator instruments.
+    if (mode === 'heading') resetSession();
+    else switchToSimulator();
+  };
   // One sensor/filter/GPS session serves instrument and heading consumers. A
   // heading lease never asserts a calibrated instrument level reference.
   const startSensors = async (session: number) => {
@@ -352,13 +396,17 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
         });
       if (session !== generation) { sensor.stop(); return; }
       motion = sensor;
+      // A source switch can happen while motion permission is still pending.
+      // Observe that boundary immediately, but only consume fixes once leased.
+      unsubscribe = gps.subscribe(() => {
+        if (session === generation && (releaseGps || simulated.getSnapshot())) observeGps();
+      });
       await sensor.start(); // Permission request stays in the initiating gesture.
       if (session !== generation) { sensor.stop(); return; }
       if (mode === 'instruments') phase = 'calibrating';
       const releaseLocation = gps.acquire();
       if (session !== generation) { releaseLocation(); return; }
       releaseGps = releaseLocation;
-      unsubscribe = gps.subscribe(() => { if (session === generation) observeGps(); });
       observeGps();
       updateDisplayTimer();
     } catch (error) {
@@ -367,6 +415,7 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
     }
   };
   const startHeading = () => {
+    if (simulated.getSnapshot()) return;
     const session = resetSession();
     if (session !== generation || !headingLeases.size) return;
     mode = 'heading';
@@ -380,6 +429,7 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
   };
   return {
     definition: { id: 'ahrs', title: 'AHRS' },
+    simulated,
     acquireHeading(listener: HeadingListener) {
       const unsubscribe = headingEvents.events.subscribe(listener);
       const release = () => {
@@ -397,6 +447,7 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
     readDisplaySnapshot: readSnapshot,
     recorder,
     startRecording(context: Record<string, unknown> = {}) {
+      if (simulated.getSnapshot()) return Promise.resolve();
       nextRecordedState = nextRecordedCovariance = 0;
       return recorder.start({ ...context, timeOrigin: environment.timeOrigin, estimatorModel: ESTIMATOR_MODEL, estimatorOptions,
         units: { time: 'monotonic seconds', gyro: 'rad/s', specificForce: 'm/s²', attitude: 'degrees',
@@ -406,8 +457,14 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
         mount, trueHeading: heading ?? null, trim, visible, snapshot: readSnapshot(),
         covariance: hasAlignment ? Array.from(filter.getCovariance()) : null });
     },
-    /** Visibility only controls display publication. Every IMU sample is integrated. */
+    /** Device IMU integration continues in Background. A simulator needs only a visible display. */
     setVisible(value: boolean) {
+      if (simulated.getSnapshot()) {
+        visible = value;
+        if (visible) switchToSimulator();
+        else { stopRecording(); resetSession(); }
+        return;
+      }
       if (visible === value) return;
       visible = value;
       recorder.record('visibility', environment.now(), { visible });
@@ -416,6 +473,7 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
     },
     /** Call from the pilot's straight-and-level confirmation button. */
     async calibrate(nextMount: Mount = 'upright', trueHeading?: number) {
+      if (simulated.getSnapshot()) return;
       if (trueHeading !== undefined && (!Number.isFinite(trueHeading) || trueHeading < 0 || trueHeading >= 360)) return;
       mount = nextMount;
       calibrationImu = [];
@@ -440,7 +498,7 @@ export function createAhrsLayer(gps: AhrsGpsSource, environment: Environment = {
       // Instrument teardown must not restart an already automatic map session.
       stopRecording();
       if (mode === 'heading') return;
-      if (headingLeases.size) startHeading();
+      if (headingLeases.size && !simulated.getSnapshot()) startHeading();
       else resetSession();
     },
     dispose() {

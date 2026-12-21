@@ -26,13 +26,13 @@ export function ${name}() { return { id: 'probe', slot: 'terrain', mount() {}, u
   } }; }
 `);
 
-test('Terrain renderer uses route cruise only for Route Clearance and follows provider lifetime', async t => {
+test('Terrain links cruise and the active NavLog flight only to Route Clearance and follows provider lifetime', async t => {
   const loader = registerHooks({ resolve(specifier, context, next) {
     return specifier === './map' && context.parentURL?.endsWith('/terrain/plugin.tsx')
       ? { url: adapterModule('createTerrainLayer'), shortCircuit: true } : next(specifier, context);
   } });
   t.after(() => loader.deregister());
-  const updates: { altitude: number | null }[] = [];
+  const updates: { altitude: number | null; profile?: ReturnType<typeof calculateFlightProfile> }[] = [];
   Object.assign(globalThis, { pluginInputs: updates });
   const registry = new PluginRegistry<WorkspacePluginApis>(), routes = createRoutesPlugin(), terrain = createTerrainPlugin();
   const routeConnection = registry.registration('routes', routes), terrainConnection = registry.registration('terrain', terrain);
@@ -68,6 +68,29 @@ test('Terrain renderer uses route cruise only for Route Clearance and follows pr
   routeConnection.activate(); assert.equal(altitude(), 13500);
   updates.length = 0;
   setCruise(14500); assert.equal(updates.length, 1, 'reconnection leaves one altitude subscription');
+  const plan = { ...createRouteResolver([])('342548N1200000W 342548N1190000W'), profile: { ...DEFAULT_ROUTE_PROFILE,
+    aircraft: { id: 'test', name: 'Test', cruiseTasKt: 120, climb: { cruise: { iasKt: 100, rateFpm: 500 } }, descent: { iasKt: 100, rateFpm: 500 } } } };
+  routes.input.set({ ...routes.input.require(), route: plan, displayedRoutes: [plan] });
+  const flight = calculateFlightProfile(plan);
+  const displayed = () => updates.at(-1)!.profile;
+  routes.flightProfile.publish(flight);
+  assert.equal(displayed(), flight);
+  const refreshed = { ...flight, legs: [...flight.legs] };
+  routes.flightProfile.publish(refreshed);
+  assert.equal(displayed(), refreshed, 'a wind refresh updates the comparison without a plan edit');
+  terrain.input.set({ ...terrain.input.require(), coverage: 'viewport' }); assert.equal(displayed(), undefined);
+  terrain.input.set({ ...terrain.input.require(), coverage: 'route', altitude: null }); assert.equal(displayed(), undefined);
+  terrain.input.set({ ...terrain.input.require(), altitude: 4500 }); assert.equal(displayed(), refreshed);
+  routes.input.set({ ...routes.input.require(), displayedRoutes: [{ ...plan }] });
+  assert.equal(displayed(), undefined, 'a preview must not inherit the active flight');
+  routes.input.set({ ...routes.input.require(), displayedRoutes: [plan] });
+  assert.equal(displayed(), refreshed);
+  const replacement = { ...createRouteResolver([])('350000N1200000W 350000N1190000W'), profile: plan.profile };
+  routes.input.set({ ...routes.input.require(), route: replacement, displayedRoutes: [replacement] });
+  assert.equal(displayed(), undefined, 'a new route cannot borrow the previous solution');
+  routes.flightProfile.publish(calculateFlightProfile(replacement));
+  assert.ok(displayed());
+  routeConnection.deactivate(); assert.equal(displayed(), undefined);
 });
 
 test('Glide independently gates airport demand and observes Ownship through revocable core connections', async t => {
@@ -192,6 +215,10 @@ test('Glide independently gates airport demand and observes Ownship through revo
   ownship.setEnabled(false); assert.equal(latest().ownship, null);
   ownship.setEnabled(true); gps.publish({ state: 'tracking', fix });
   assert.equal(latest().altitude, initial);
+  gps.publish({ source: 'xplane', state: 'tracking', fix: { ...fix, altitude: null, altitudeAccuracy: null, simulatedMslMeters: 1066.8 } });
+  assert.equal(Math.round(latest().altitude!), 3500, 'XGPS altitude is already MSL');
+  gps.publish({ ...gps.getSnapshot(), state: 'stale' });
+  assert.equal(latest().altitude, 11500, 'expired simulator height gives way to the flight profile');
 });
 
 test('terrain and obstructions discover late routes, follow previews, clear on unload and recover without duplicate listeners', async t => {

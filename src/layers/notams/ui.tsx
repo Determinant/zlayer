@@ -95,7 +95,7 @@ export function NotamSourceIssues({ issues }: { issues: readonly NotamSourceIssu
           : 'The source supplied different versions without a newer revision. No version has been chosen as authoritative.'}</p>
       {issue.unscoped && <p>Location applicability is uncertain. This warning is shown for all locations.</p>}
       {issue.variantsTruncated && <p>Additional source versions were received. The retained examples below are not exhaustive.</p>}
-      <details className="ui-note ui-disclosure notam-raw"><summary>Review FAA source versions</summary>
+      <details className="ui-note ui-disclosure ui-disclosure--compact notam-raw"><summary>Review FAA source versions</summary>
         {issue.variants.map((record, index) => <div key={record.revision}>
           <strong>Version {index + 1} · {displayNumber(record)}</strong>
           <p>Source lifecycle: {record.lifecycle} · Updated {formatTimestamp(record.updatedAt)}</p>
@@ -201,7 +201,7 @@ function NotamEntry({ record, now, reason, charted, tfr, highlight }: {
         : `${formatTimestampPair(record.endsAt, { now, primary: 'local' })}${endKind === 'estimated' ? ' (estimated)' : endKind === 'unknown' ? ' (unconfirmed)' : ''}`}</span></div>
     </div>
     {record.schedule && <p className="notam-text">Schedule: {record.schedule}</p>}
-    <details className="ui-note ui-disclosure notam-raw" onToggle={event => setRawOpen(event.currentTarget.open)}><summary>Show raw</summary>
+    <details className="ui-note ui-disclosure ui-disclosure--compact notam-raw" onToggle={event => setRawOpen(event.currentTarget.open)}><summary>Show raw</summary>
       {rawOpen && <NotamRaw record={record} />}
     </details>
   </article>;
@@ -250,9 +250,9 @@ export function NotamList({ entries, now, charted, chartedTfrs = [], highlight }
   if (!populated.length) return null;
   return <div className="ui-panel-content notam-list">
     {pages > 1 && <nav className="notam-pages" aria-label="NOTAM pages">
-      <button type="button" className="ui-button ui-button--slim" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous notices</button>
+      <button type="button" className="ui-button ui-button--compact" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}>Previous notices</button>
       <span className="ui-note" role="status">{currentPage * pageSize + 1}–{Math.min((currentPage + 1) * pageSize, entries.length)} of {entries.length} notices</span>
-      <button type="button" className="ui-button ui-button--slim" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>Next notices</button>
+      <button type="button" className="ui-button ui-button--compact" disabled={currentPage + 1 === pages} onClick={() => setPage(currentPage + 1)}>Next notices</button>
     </nav>}
     {populated.map(section =>
     <section key={section.key} className={`notam-section notam-section--${section.key}`} aria-label={section.title}>
@@ -276,7 +276,7 @@ export function useAirportNotamView({ api, query, region }: {
   if (!api || !query) return undefined;
   return {
     contentKey: `${notamQueryKey(query)}:${scope}`,
-    header: <TabList id={tabsId} label="NOTAM area" size="slim" value={scope} onChange={setScope}
+    header: <TabList id={tabsId} label="NOTAM area" size="compact" value={scope} onChange={setScope}
       tabs={[{ value: 'airport', label: 'Airport' }, { value: 'region', label: 'ARTCC/FIR', accessibleLabel: 'ARTCC / FIR' }]} />,
     body: (active: boolean) => <>
       <div {...tabPanelProps(tabsId, 'airport', scope)}>
@@ -319,12 +319,12 @@ function LocationNotams({ api, query, active, navaid, region }: {
     <NotamSourceIssues issues={view.snapshot?.issues ?? []} />
     {!navaid && <div className="notam-filter-controls">
       <div className="notam-filter-toolbar">
-        <button type="button" className="ui-button ui-button--quiet ui-button--slim notam-filter-toggle"
+        <button type="button" className="ui-button ui-button--quiet ui-button--compact notam-filter-toggle"
           aria-expanded={filtersOpen} aria-controls={filtersId} onClick={() => setFiltersOpen(open => !open)}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
           Filters{activeFilters.length ? ` (${activeFilters.length})` : ''}
         </button>
-        {activeFilters.length > 0 && <button type="button" className="ui-button ui-button--quiet ui-button--slim" aria-label="Clear NOTAM filters"
+        {activeFilters.length > 0 && <button type="button" className="ui-button ui-button--quiet ui-button--compact" aria-label="Clear NOTAM filters"
           onClick={() => { setFilter('all'); setSubject('all'); setSearch(''); }}>Clear</button>}
         {view.snapshot && <p className="ui-note notam-list-status">{shown.length} of {records.length} retained notices</p>}
       </div>
@@ -345,7 +345,7 @@ function LocationNotams({ api, query, active, navaid, region }: {
       <NotamList key={`${key}:${filter}:${subject}:${search}`} entries={shown} now={view.now} {...preview} />
       {view.snapshot && !shown.length && <p className="ui-note notam-list-status">{(partition?.related.length || records.length) ? 'No notices match these filters.'
         : region ? 'No retained regional notices in this snapshot.' : navaid ? 'No directly associated facility notices in this snapshot.' : 'No retained notices.'}</p>}
-      {navaid && view.snapshot && <details className="ui-note ui-disclosure notam-raw" open={otherOpen} onToggle={event => setOtherOpen(event.currentTarget.open)}>
+      {navaid && view.snapshot && <details className="ui-note ui-disclosure ui-disclosure--compact notam-raw" open={otherOpen} onToggle={event => setOtherOpen(event.currentTarget.open)}>
         <summary>Other notices filed under {navaid.query.navaidId} ({partition!.other.length})</summary>
         <p className="ui-note notam-list-status">These location notices have not been associated with the selected navaid.</p>
         {otherOpen && <NotamList entries={partition!.other.map(record => ({ record }))} now={view.now} />}
@@ -412,10 +412,10 @@ export function PlateNotamResults({ records, result, now, charted, chartedTfrs, 
     {!result.matches.length && <p className="ui-note notam-list-status">{remaining.length
       ? 'No established matches. Review the remaining airport NOTAMs below.' : 'No retained airport NOTAMs.'}</p>}
     {result.unresolved > 0 && <p className="ui-note notam-list-status">Matching is incomplete for {result.unresolved} airport notice(s). Other notices may be relevant to this plate.</p>}
-    {result.unmatchedTargets.length > 0 && <details className="ui-note ui-disclosure notam-raw"><summary>Unmatched procedure references</summary>
+    {result.unmatchedTargets.length > 0 && <details className="ui-note ui-disclosure ui-disclosure--compact notam-raw"><summary>Unmatched procedure references</summary>
       {result.unmatchedTargets.map(({ record, titles }) => <p key={record.id}>{displayNumber(record)} · {titles.join('; ')}</p>)}
     </details>}
-    {remaining.length > 0 && <details className="ui-note ui-disclosure notam-raw" open={remainingOpen} onToggle={event => setRemainingOpen(event.currentTarget.open)}>
+    {remaining.length > 0 && <details className="ui-note ui-disclosure ui-disclosure--compact notam-raw" open={remainingOpen} onToggle={event => setRemainingOpen(event.currentTarget.open)}>
       <summary>Show remaining airport NOTAMs ({remaining.length})</summary>
       {remainingOpen && <NotamList entries={remaining.map(record => ({ record }))} now={now} />}
     </details>}

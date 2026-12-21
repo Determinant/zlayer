@@ -254,7 +254,7 @@ The public `routeWindContext` snapshot supplies a future departure or Now, a
 weather history flag and a source/retry revision. Past map selections leave
 flight planning on Now. `selectDepartureTime` lets NavLog's ETD control set any future UTC instant
 on that shared selection; `null` selects Now. It rejects past or invalid timestamps.
-Typed departures survive catalog/overlay changes and expire into Now. `sampleRouteWinds`
+Scheduled departures survive catalog/overlay changes and expire into Now. `sampleRouteWinds`
 accepts at most 8,192 position/MSL-altitude/time points
 and returns matching earth-relative U/V vectors or explicit missing samples,
 plus run/check freshness. All route altitudes, including 18,000 ft, remain MSL;
@@ -332,17 +332,30 @@ forecast hours, including catalog gaps and missing HGT/U/V at an existing hour.
 Missing interior records trigger a search for the nearest valid enclosing
 times. A missing sample at the first or last forecast time has no enclosing
 pair and returns immediately. Unbracketed heights, terrain masks and inverted
-height columns stop that search. Stations are grouped once by their bracketing
-hours. Each hour processes its group once, and an outward search evaluates only
-the missing station at additional hours. A departure climb does not load its
+height columns stop that search. The initial pass groups stations by bracketing
+hour. Missing lower endpoints are then grouped by hour and searched backward.
+Only stations with a valid lower endpoint search forward for a missing upper
+endpoint. This lets stations in the same cell reuse a height search throughout
+an outage while preserving their individual ETAs. A departure climb does not load its
 low levels at every later cruise hour. The two surrounding hours load concurrently,
 and failure cancels the other input. An exact hour starts one search. A batch keeps
 at most 4 MiB of source columns for interpolation and revisited hours. It shares
 regional arrays with the route cache and never retains a full vertical cube.
+The height search suspends only to load an absent level. Within an hour's
+batch, each tile and cell remembers its last vector or missing state at the
+exact requested altitude. Each station still interpolates at its own ETA.
+Each time bracket stores just its two endpoints as the search proceeds.
+Successive solves reuse spatial weights when the grid, delivery layout and
+ordered coordinates match. Forecast identity and freshness checks still
+apply to the underlying columns.
 Cell-center bilinear weights then
 blend these complete vectors, renormalizing over usable neighbors when some cells
 are masked or unbracketed. All missing neighbors return an explicit missing sample.
 There is no height/time extrapolation or angular interpolation of wind directions.
+The batch includes the first and last valid UTC times even when all requested
+stations miss the forecast. [Route integration](../../routes/winds.md#one-wind-adjusted-flight-solution)
+uses these endpoints to split a cell at the forecast boundary. The separate
+freshness deadline describes the age of the source.
 Old forecasts and uncovered points remain visibly distinct from calm
 wind. Browser checks older than ten minutes remain unverified under AWC's
 existing freshness thresholds; sharing a record does not renew its timestamp.

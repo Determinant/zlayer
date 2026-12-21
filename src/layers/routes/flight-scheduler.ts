@@ -20,8 +20,10 @@ export function createFlightScheduler<Request extends { departureTime: number }>
   async function solve(request: Request, signal: AbortSignal) {
     let forecast: RouteWinds | undefined;
     const flight = await calculateWindFlight(plan, request.departureTime, async (points, signal) => {
-      forecast = await sample(points, signal);
-      return forecast.samples;
+      const next = await sample(points, signal);
+      if (forecast && forecast.runTime !== next.runTime) throw new Error('Wind forecast changed during calculation. Retry winds.');
+      forecast = next;
+      return forecast;
     }, signal, baseline.profile);
     return { request, flight, ...(forecast ? { forecast } : {}) };
   }

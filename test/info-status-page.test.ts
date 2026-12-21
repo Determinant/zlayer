@@ -50,6 +50,24 @@ test('status page preserves readiness, expected partial coverage and nonblocking
   assert.match(html, />Unavailable<\/td>/);
 });
 
+test('TFR source conflicts warn while missing detail and failed refreshes still need attention', () => {
+  const base = readiness();
+  const tfrs = { ...base.sources.clouds, coverage: 'partial' as const, error: 'incomplete-details' };
+  const value = { ...base, sources: { ...base.sources, tfrs } };
+  const row = () => renderStatusPage(value, notamSnapshot().feed, NOTAM_NOW).match(/<tr><th scope="row">TFRs[\s\S]*?<\/tr>/)![0];
+  value.warnings.push({ product: 'tfrs', reason: 'incomplete-details', severity: 'warning' });
+  assert.match(row(), /FAA validity dates disagree · Partial coverage/);
+  assert.match(row(), /class="warn">Warning/);
+  tfrs.error = 'refresh-failed';
+  assert.match(row(), /class="bad">Attention/);
+  tfrs.error = 'incomplete-details';
+  value.warnings.length = 0;
+  value.ready = false;
+  value.problems.push({ product: 'tfrs', reason: 'incomplete-details', severity: 'error' });
+  assert.match(row(), /class="bad">Attention/);
+  assert.doesNotMatch(row(), /FAA validity dates disagree/);
+});
+
 test('NOTAM status separates blocking records from harmless metadata in the same row', () => {
   const base = readiness();
   for (const count of [1, 3]) {
@@ -69,6 +87,13 @@ test('NOTAM status separates blocking records from harmless metadata in the same
   const row = html.match(/<tr><th scope="row">NOTAMs[\s\S]*?<\/tr>/)![0];
   assert.match(row, /Partial source metadata/);
   assert.doesNotMatch(row, /unresolved|Partial coverage|Attention/);
+});
+
+test('status page starts dark even when the device prefers light', () => {
+  const html = renderStatusPage(readiness(), notamSnapshot().feed, NOTAM_NOW);
+  assert.match(html, /<html [^>]*data-theme="dark"/);
+  assert.match(html, /<meta name="color-scheme" content="dark">/);
+  assert.doesNotMatch(html, /prefers-color-scheme/);
 });
 
 test('status HTML escapes source messages and uses a policy matching its static script and style', () => {
@@ -101,7 +126,7 @@ test('status HTTP reads are local, uncached, and support HEAD without changing h
   const before = await (await fetch(origin + '/api/weather/healthz')).json();
   assert.equal('source' in before, false);
   for (const method of ['GET', 'HEAD']) {
-    const response = await fetch(origin + '/api/weather/healthz', { method, headers: { Accept: 'text/html' } });
+    const response = await fetch(origin + '/info-server/healthz', { method, headers: { Accept: 'text/html' } });
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.equal(response.headers.get('content-type'), 'text/html; charset=utf-8');
@@ -110,13 +135,22 @@ test('status HTTP reads are local, uncached, and support HEAD without changing h
     assert.equal(response.headers.has('link'), false);
     const body = await response.text();
     if (method === 'HEAD') assert.equal(body, '');
-    else { assert.match(body, /Needs attention/); assert.match(body, /Clouds/); assert.match(body, /NOTAM collection disabled/); }
+    else {
+      assert.match(body, /Needs attention/); assert.match(body, /Clouds/); assert.match(body, /NOTAM collection disabled/);
+      assert.ok(body.includes('href="/info-server/api"'));
+      assert.ok(body.includes('href="/info-server/healthz"'));
+    }
   }
-  assert.equal((await fetch(origin + '/api/weather/healthz', { method: 'POST' })).status, 405);
-  const raw = await fetch(origin + '/api/weather/healthz?format=json', { headers: { Accept: 'text/html' } });
-  assert.equal(raw.headers.get('content-type'), 'application/json');
-  assert.equal(raw.headers.has('link'), false);
-  assert.deepEqual((await raw.json()).readiness, before.readiness);
+  for (const path of ['/info-server/healthz?format=json', '/info-server/api', '/info-server/api/', '/api/weather/healthz?format=json']) {
+    const raw = await fetch(origin + path, { headers: { Accept: 'text/html' } });
+    assert.equal(raw.headers.get('content-type'), 'application/json');
+    assert.equal(raw.headers.has('link'), false);
+    assert.deepEqual((await raw.json()).readiness, before.readiness);
+  }
+  assert.equal((await fetch(origin + '/info-server/healthz', { method: 'POST' })).status, 405);
+  assert.equal((await fetch(origin + '/info-server/api/notams/healthz')).status, 200);
+  assert.equal((await fetch(origin + '/info-server/api/notams/tfrs')).status, 503);
+  assert.equal((await fetch(origin + '/info-server/apiary')).status, 404);
   const after = await (await fetch(origin + '/api/weather/healthz')).json();
   assert.deepEqual(after.readiness, before.readiness);
   assert.deepEqual(after.notams, before.notams);

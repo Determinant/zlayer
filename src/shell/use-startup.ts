@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { startupStepBlocking, type StartupStep } from '../workspace/startup';
+import { startupStepPending, type StartupStep } from '../workspace/startup';
 
 const MINIMUM_MS = 900;
 const QUIET_MS = 300;
@@ -17,7 +17,7 @@ export function useStartup(steps: readonly StartupStep[], failed: boolean) {
   useEffect(() => {
     // Once initial data and its map render are ready, later background updates
     // must not restart startup or move its completed progress backward.
-    if (!complete && !settled && !steps.some(startupStepBlocking)) setSettled(steps);
+    if (!complete && !settled && !steps.some(startupStepPending)) setSettled(steps);
   }, [complete, settled, steps]);
   useEffect(() => {
     if (complete) return;
@@ -41,12 +41,5 @@ export function useStartup(steps: readonly StartupStep[], failed: boolean) {
     frame = requestAnimationFrame(settle);
     return () => { cancelAnimationFrame(frame); clearTimeout(deadline); };
   }, [complete, settled, failed, finish]);
-  // Required rows describe the completed initial load. Background rows continue
-  // showing their live progress during the responsive-frame check.
-  const initial = new Map(settled?.map(step => [step.id, step]));
-  const progress = settled ? [
-    ...settled.map(step => step.blocking === false ? steps.find(current => current.id === step.id) ?? step : step),
-    ...steps.filter(step => step.blocking === false && !initial.has(step.id)),
-  ] : steps;
-  return { complete, slow, finish, steps: progress };
+  return { complete, slow, finish, steps: settled ?? steps };
 }

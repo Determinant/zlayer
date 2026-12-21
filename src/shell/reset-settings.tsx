@@ -4,10 +4,7 @@ import { beginReset } from '../core/storage/reset';
 export function ResetSettings() {
   const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<string>();
-  return <details className="reset-settings" onToggle={event => {
-    if (!event.currentTarget.open) { setConfirmation(''); setError(undefined); }
-  }}>
-    <summary><h3>Advanced</h3></summary>
+  return <>
     <h4>Delete all local data</h4>
     <p>This permanently removes all saved regions, charts, plates, reference and weather data,
       AHRS recordings, your route, map view, preferences, and the offline app cache from this browser.
@@ -23,5 +20,5 @@ export function ResetSettings() {
       catch (error) { setError(error instanceof Error ? error.message : 'Could not start the reset. Retry.'); }
     }}>Delete all local data</button>
     {error && <p className="settings-error" role="alert">{error}</p>}
-  </details>;
+  </>;
 }

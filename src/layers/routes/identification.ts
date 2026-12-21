@@ -2,7 +2,7 @@ import { radialReference, type NearbyVor, routeIdentificationKey, sameFeature, t
   type RoutePointForm, type RadialPosition, type RouteEntry } from '@zlayer/domain';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { replaceRouteFeature, sameRouteDraft } from './draft';
-import { routeItemsForPoint } from './removal';
+import { publishedTokens } from './removal';
 
 /** Changing presentation keeps the original entity, constraints and geometry. */
 export function identifyRoutePoint(draft: RouteDraft, plan: RoutePlan, point: RouteWaypoint, form: RoutePointForm | undefined): RouteDraft {
@@ -28,9 +28,17 @@ export function identifyRoutePointWithStation(draft: RouteDraft, plan: RoutePlan
     : { kind: 'radial', reference, radial: station.radial, distanceNm: station.distanceNm });
 }
 
-export function pointReplacementProblem(plan: RoutePlan, point: RouteWaypoint): string | undefined {
-  const entry = plan.entries.find(value => value.id === point.edit?.entryId);
-  return !point.edit || point.owners.length || routeItemsForPoint(plan, point).length || entry?.approach || entry?.departure || entry?.arrival
+export function replacementIndex(plan: RoutePlan) {
+  const attached = new Set(plan.entries.filter(e => e.approach || e.departure || e.arrival).map(e => e.id));
+  return { attached, published: publishedTokens(plan).published };
+}
+
+export function pointReplacementProblem(plan: RoutePlan, point: RouteWaypoint, { attached, published } = replacementIndex(plan)): string | undefined {
+  // Every point in an airway chain is at most one token from a published
+  // segment. Only removal needs the complete list of dependent segments.
+  const i = point.source.tokenIndex;
+  return !point.edit || point.owners.length || attached.has(point.edit.entryId) ||
+    published.has(i - 1) || published.has(i) || published.has(i + 1)
     ? 'This point belongs to a published route or procedure. Its description can change; replacing its position requires editing that route item.' : undefined;
 }
 

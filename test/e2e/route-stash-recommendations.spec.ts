@@ -1,5 +1,6 @@
 import { test, expect } from './route-test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
+import { contrast } from '../../tools/theme/color';
 
 const stashKey = 'zlayer-plugin:routes:stash', draftKey = 'zlayer-plugin:routes:draft';
 const approach = { kind: 'approach', source: 'chart', airportId: 'KSFO', procedureId: 'ils', name: 'ILS OR LOC RWY 28R', cycle: '2609',
@@ -55,6 +56,34 @@ test('Advise previews matching stash routes and restores their full saved draft'
   expect(await page.evaluate(key => JSON.parse(localStorage.getItem(key)!).entries, draftKey)).toEqual(savedEntries);
   expect(await page.evaluate(key => localStorage.getItem(key), stashKey)).toBe(saved);
   await expect(page.locator('.route-token')).toHaveCount(4);
+});
+
+test('Advise highlights one row per selection and keeps unavailable previews readable', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('textbox', { name: 'Add route waypoint' }).fill('KSBA KSMO ');
+  await page.getByRole('button', { name: 'Advise', exact: true }).click();
+  const panel = page.locator('.route-recommendations');
+  const filed = panel.locator('[data-route-category="frequency"] .route-suggestion-preview').first();
+  const published = panel.locator('[data-route-category="preferred"] .route-suggestion-preview').first();
+  const selected = panel.locator('.route-suggestion-preview[aria-pressed="true"]');
+  await expect(filed).toHaveAttribute('aria-pressed', 'true');
+  await expect(published.locator('.route-suggestion-rank')).toHaveText('1');
+  await expect(selected).toHaveCount(1);
+  await published.click();
+  await expect(published).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveCount(1);
+  await expect(filed.locator('.route-suggestion-rank')).toHaveText('1');
+  const unresolved = panel.getByRole('listitem').filter({ hasText: 'No map' });
+  await expect(unresolved.locator('.route-suggestion-preview')).toBeDisabled();
+  await expect(unresolved.locator('.route-suggestion-use')).toBeEnabled();
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(mode => { document.documentElement.dataset.theme = mode; }, theme);
+    await expect(unresolved.locator('.route-suggestion-preview')).toHaveCSS('opacity', '1');
+    const [ink, background] = await unresolved.evaluate(row => [
+      getComputedStyle(row.querySelector('.route-suggestion-warning')!).color, getComputedStyle(row).backgroundColor,
+    ] as const);
+    expect(contrast(ink, background), theme).toBeGreaterThanOrEqual(4.5);
+  }
 });
 
 test('stash recommendations refresh across tabs and recover storage errors independently of published routes', async ({ page, context }) => {

@@ -24,7 +24,7 @@ The [info server](../../tools/info-server/README.md) shares weather acquisition 
 preparation, with separate durable NOTAM collection. Forecast requests only read
 prepared output; user state and selected wind-altitude interpolation stay in the
 PWA. See the [delivery boundary](../architecture/overview.md#data-layout) and
-[server cache contract](../../tools/info-server/README.md#source-and-cache-contract)
+[server cache contract](../../tools/info-server/weather.md)
 for source, worker, publication and storage rules.
 
 Read the relevant [plugin guide](../README.md#plugin-guides) before changing its

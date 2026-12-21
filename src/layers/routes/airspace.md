@@ -50,11 +50,13 @@ or airspace conflicts. Published SUA schedules remain raw source text.
 TFR timing uses the NOTAM plugin's current clock and retained published schedules,
 matching the [TFR map](../notams/README.md#persistent-tfr-chart); it does not predict
 activation at route ETAs. Selecting a TFR shows the current/next window, detail check,
-raw NOTAM and FAA link. Source conflicts and stale detail remain qualified without
+raw NOTAM and FAA link. Details identify boundaries and altitudes derived from
+[NOTAM text](../notams/README.md#graphical-tfr-source). Source conflicts and stale detail remain qualified without
 changing the saved schedule's colors. Expired areas disappear at the provider's clock
 boundary. Unknown altitude limits produce an incomplete-display warning, not an
-invented band. Missing boundaries cannot be located along the route; a national
-source-review count and FAA index link preserve access to those limitations.
+invented band. Missing boundaries cannot be located along the route. The
+profile separates national source-review counts from fresh unmapped notices
+without FAA graphics and directs readers to the full text in Layers and the FAA index.
 Surface/AGL and flight-level limits use the same altitude rules as other profile
 airspace, retaining original labels, including excluded boundaries.
 
@@ -155,11 +157,14 @@ timing comes from the optional NOTAM plugin as described above.
 
 Intersections follow the same displayed polyline and Mercator projection as
 terrain sampling, allocating each segment its share of the profile's distance.
-Boundary intersections split each segment before midpoint membership tests;
-this catches narrow shelves between route vertices. Even/odd ring membership
-retains holes and separate islands. Longitude unwrapping preserves dateline
-crossings. Adjacent intervals merge only when their profile distances meet;
-turns, repeated visits, gaps and overlapping volumes retain their own positions.
+For each candidate segment, a single pass over the polygon edges finds crossings
+of the line through the segment. Pairing the sorted crossings across all rings
+before clipping to the segment preserves holes, islands, narrow shelves and
+segments that start inside a volume. The profile includes any distance flown
+along a boundary, including a hole edge. A single point of contact has no span.
+Longitude unwrapping preserves dateline crossings. Overlapping or touching
+intervals merge within a volume. Turns, repeated visits, gaps and different
+volumes retain their own positions.
 Prepared crossings are reused while navigating the graph.
 
 Contiguous terrain samples within one source volume share a continuous outer
@@ -195,15 +200,20 @@ whose remark excludes the surface through 1,500 ft AGL may itself publish a
   and above-only lower limits (`ANI`) remain explicit in the detail label.
 - `FT/SFC` with zero means the surface; a nonzero value is an AGL offset.
   AGL uses complete sampled **centerline** terrain from the existing terrain
-  bins, never a lateral corridor maximum. It is an approximation at the terrain
-  bin resolution. Missing terrain prevents nonzero AGL limits from being drawn.
+  bins, never a lateral corridor maximum. A binary search finds the first
+  overlapping bin. The profile walks the overlapping bins in distance order
+  and leaves gaps explicit. The approximation is limited by bin resolution.
+  Missing terrain prevents nonzero AGL limits from being drawn.
   For a surface floor only, shading extends to the plot base when terrain is
   unavailable; its label stays **SFC**, without claiming a numeric MSL floor.
 - `FL/STD` retains an FL label and plots at nominal hundreds of feet. No pressure
   correction to geometric MSL is applied; details state that approximation.
 - `UNLTD` is open-ended and clips at the current plot ceiling.
-- Missing, unsupported or contradictory limits cannot become zero by coercion.
-  Available MSL volumes remain usable when terrain is unavailable.
+- Missing, unsupported or contradictory limits trigger an incomplete-display
+  warning once per volume. This includes equal or inverted limits with the
+  same reference, even for AGL. Where terrain raises a valid AGL floor above
+  a fixed ceiling, the band ends locally without a warning. Available MSL
+  volumes remain usable when terrain is unavailable.
 
 Airspace does not alter the altitude solver, terrain clearance calculation,
 route distance, time or fuel.

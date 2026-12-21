@@ -111,7 +111,8 @@ test('station gateway coalesces acquisition, reuses its six-hour cache across re
     return { app, url };
   };
   const first = await open();
-  const responses = await Promise.all(Array.from({ length: 4 }, () => fetch(first.url)));
+  const publicUrl = first.url.replace('/api/weather/', '/info-server/api/weather/');
+  const responses = await Promise.all([first.url, publicUrl, first.url, publicUrl].map(url => fetch(url)));
   for (const response of responses) { assert.equal(response.status, 200); assert.ok(isAirportStations(await response.json())); }
   assert.equal(reads, 1);
   assert.equal((await fetch(first.url + '?ids=ZUUU')).status, 400);

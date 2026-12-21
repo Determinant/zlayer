@@ -21,12 +21,12 @@ hosts must provide the following hosting contract:
 | --- | --- |
 | Chart, navigation, TPP and CS feed | Set `VITE_ZLAYERS_CHART_ROOT` to a readable chart feed. A same-origin `/chart-data` prefix needs a static mapping or proxy, including `cycles.json` for discovery. Cross-origin feeds need chart-host CORS. |
 | `/faa-procedures/<cycle>/<filename>.PDF` | Narrow proxy to `https://aeronav.faa.gov/d-tpp/<cycle>/<filename>.PDF`. Restrict cycles to four digits and filenames to the existing development rule; never expose an arbitrary URL relay. Preserve query parameters. |
-| `/api/weather/metars.geojson` and `/api/weather/tafs.json` | Forward to the [TypeScript gateway](../../tools/info-server/README.md), which reads AWC and caches bounded station/area queries. These are the blank-setting defaults. |
-| `/api/weather/advisories/` | Server-normalized SIGMET/CWA and complete five-frame G-AIRMET snapshots, including freezing contours. |
-| `/api/weather/grids/` | Server catalogs and prepared HRRR/IFI native numeric grids, including wind pressure levels and same-run terrain. Google is the server's HRRR upstream; the PWA interpolates wind altitudes. Preserve identity/checksum/source-check headers. |
-| `/api/weather/progs/` | Prepared AWC/WPC analysis/forecast charts and NDFD coverage images, with complete catalogs and explicit unpublished coverage stops. Preserve artifact lengths, checksums and source times. |
-| `/api/weather/radar/` | Prepared national/terminal radar contours, recent history and storm-motion snapshots. Preserve each observation's time and the catalog's source-check time. |
-| `/api/notams/` | Forward to the same info server. FAA NMS credentials and collection stay server-side; airport queries read its retained dataset. See [NOTAM collection](../../tools/info-server/README.md#notam-collection) for enablement and durable state. |
+| `/info-server/api/weather/metars.geojson` and `/info-server/api/weather/tafs.json` | Forward to the [TypeScript gateway](../../tools/info-server/README.md), which reads AWC and caches bounded station/area queries. These are the blank-setting defaults. |
+| `/info-server/api/weather/advisories/` | Server-normalized SIGMET/CWA and complete five-frame G-AIRMET snapshots, including freezing contours. |
+| `/info-server/api/weather/grids/` | Server catalogs and prepared HRRR/IFI native numeric grids, including wind pressure levels and same-run terrain. Google is the server's HRRR upstream; the PWA interpolates wind altitudes. Preserve identity/checksum/source-check headers. |
+| `/info-server/api/weather/progs/` | Prepared AWC/WPC analysis/forecast charts and NDFD coverage images, with complete catalogs and explicit unpublished coverage stops. Preserve artifact lengths, checksums and source times. |
+| `/info-server/api/weather/radar/` | Prepared national/terminal radar contours, recent history and storm-motion snapshots. Preserve each observation's time and the catalog's source-check time. |
+| `/info-server/api/notams/` | Forward to the same info server. FAA NMS credentials and collection stay server-side; airport queries read its retained dataset. See [NOTAM collection](../../tools/info-server/deployment.md#faa-credentials) for enablement and durable state. |
 | Esri World Imagery basemap | External raster service; only viewed resources are cached. Regional downloads do not promise offline basemap coverage. Review provider terms before public release. |
 | Terrain elevation | Prefer the chart feed's `terrain/manifest.json` and versioned USGS 3DEP packages; regional saves include published packages at supported DEM zooms. Without a packaged source, use Mapzen Terrarium tiles on AWS or `VITE_ZLAYERS_TERRAIN_TILE_URL`; a replacement must provide readable 256px Terrarium PNG tiles. Elevation is independent of the basemap, and fallback PNG coverage is not a regional offline guarantee. See [terrain](../../src/layers/terrain/README.md). |
 | FAA obstructions | Optional chart-feed `obstacles/manifest.json` and its compressed Daily DOF export. Cached on demand, independently versioned, and outside regional offline completeness. See [obstructions](../../src/layers/obstructions/README.md). |
@@ -44,16 +44,15 @@ include them. A working FAA proxy is required to finish those downloads and to v
 uncached individual plates. Neither environment variables nor uploading `dist/`
 creates that proxy automatically.
 
-Install the [info backend](../../tools/info-server/README.md#deployment)
+Install the [info backend](../../tools/info-server/deployment.md#service-installation)
 and configure same-origin API forwarding before deploying the frontend. The Docker
 setup reaches a backend on the same host; the optional [nginx snippet](info-api.nginx.conf)
 supports a separate backend through a managed SSH tunnel. Keep the backend listener
-private in either arrangement. Weather uses `/api/weather/` and NOTAMs use
-`/api/notams/`; direct `/weather/` proxy routes are retired. The gateway handles metadata refreshes itself; no cron job
-or database is needed. In `/api/weather/healthz`, `ok: true` reports process
-liveness; the product fields separately report retained-data readiness, source
-times and failures. Check freshness and artifacts with the
-[info API deployment probe](../../tools/info-server/README.md#deployment-readiness).
+private in either arrangement. The gateway refreshes metadata without cron or a
+database. Use `/info-server/healthz` for the status page and `/info-server/api`
+for JSON. Check `readiness.ready` for data freshness. The `ok` field reports
+process liveness. Product fields give source times and failures. Check freshness and artifacts with the
+[info API deployment probe](../../tools/info-server/deployment.md#deployment-readiness).
 Valid catalogs and their referenced immutable artifacts survive restarts without
 renewing source times; user offline weather remains browser-owned.
 
@@ -109,13 +108,15 @@ data automatically; **Reset now** is the user's explicit confirmation.
 digest-pinned official Caddy container for the app and chart domains. Its
 [`Caddyfile`](../../tools/hosting/Caddyfile) implements the static-host contract,
 same-origin `/chart-data/`, the bounded FAA PDF proxy, and the two info API prefixes.
-The chart domain retains a directory browser for the public `charts/`, `aim/` and
-`far/` trees, with Range support and CORS restricted to `https://<APP_DOMAIN>`.
+The chart domain serves the public `charts/` tree with a directory browser,
+Range support and CORS restricted to `https://<APP_DOMAIN>`. The default
+template also serves `aim/` and `far/` locally. Deployments with independent
+reader subdomains can redirect those paths with 308 and omit the local copies.
 The chart domain and same-origin `/chart-data/` alias accept explicit origins from
-the HTTPS app and chart domains; the latter preserves the chart host's own FAR/AIM
-PWAs. They reject any other `Origin` (including `null`) with an uncached 403 before
-reading files or accepting a chart-domain preflight. The CORS header still allows
-only the app domain; the chart host's own apps make same-origin reads.
+the HTTPS app and chart domains. They reject any other `Origin` (including
+`null`) with an uncached 403 before reading files or accepting a chart-domain
+preflight. The CORS header allows only the app domain. The chart host's own
+apps make same-origin reads.
 Requests without `Origin` remain public for direct browsing, publisher checks and
 the local development proxy. This discourages
 third-party browser apps; it is not authentication or protection against clients
@@ -229,6 +230,8 @@ does not contact production or FAA. HTTPS is checked separately below.
 
 [`tools/hosting/check.py`](../../tools/hosting/check.py) checks real HTTPS with the
 production hostnames and SNI while directing connections to the candidate address.
+For readers hosted at `aim.<APP_DOMAIN>` and `far.<APP_DOMAIN>`, add
+`--reader-subdomains` to check 308 redirects and the new reader endpoints.
 It verifies redirects, MIME/cache headers, old-asset delivery, real 404s, restricted
 methods/PDF paths, chart CORS/discovery, and weather catalog readiness. Supply a real
 MBTiles path and current individual FAA PDF to also check their delivery:
@@ -244,7 +247,7 @@ When ingress is intentionally closed, forward local ports 18443 and 18080 over S
 to the candidate's loopback ports 443 and 80, then use `--address 127.0.0.1
 --https-port 18443 --http-port 18080`. This still validates the real domain
 certificates; do not use `curl -k`. Run the full
-[info API readiness check](../../tools/info-server/README.md#deployment-readiness)
+[info API readiness check](../../tools/info-server/deployment.md#deployment-readiness)
 separately. The hosting check reports NOTAM state without treating a pre-existing
 collector problem as a proxy failure.
 
@@ -339,14 +342,13 @@ own compatible generation; allow that warm-up before restoring traffic. See the
 
 The [Caddy configuration](../../tools/hosting/Caddyfile) forwards both API prefixes
 to the same-host backend. Validate the selected reverse proxy and run the
-[server readiness checks](../../tools/info-server/README.md#deployment-readiness)
+[server readiness checks](../../tools/info-server/deployment.md#deployment-readiness)
 through loopback and public HTTPS. Weather and NOTAM collection remain owned by
 one backend during handoff; a web-tier move does not require a second collector.
 
-For nginx deployments, the versioned [snippet](info-api.nginx.conf) forwards
-`/api/weather/` and `/api/notams/` through a private connection to the info server.
-METAR/TAF retain their AWC queries and
-report behavior under this new prefix. AWC advisories and HRRR/IFI grids use normalized/prepared routes.
+For nginx, update the backend to accept `/info-server/` before installing the
+[snippet](info-api.nginx.conf). It forwards requests over a private connection.
+METAR and TAF retain their AWC queries and report behavior. AWC advisories and HRRR/IFI grids use normalized/prepared routes.
 Raw NOAA acquisition stays inside the server; it has no public raw-proxy routes.
 Install the location directly inside the TLS server block,
 or save it as `/etc/nginx/snippets/zlayer-info.conf`
@@ -356,8 +358,9 @@ and include it there. Use only one copy of each location:
 include /etc/nginx/snippets/zlayer-info.conf;
 ```
 
-The current app calls `/api/weather/` and `/api/notams/`; obsolete direct `/weather/` proxies
-can be removed when installing this matching frontend/backend release. Tabs from
+Keep the [legacy data routes](../../tools/info-server/deployment.md#proxy-and-compatibility)
+for installed clients. Remove obsolete direct `/weather/` proxies when installing
+the matching frontend and backend. Tabs from
 before the native-pressure API migration need an app update; already deployed
 native-pressure clients remain compatible with regional wind delivery. The API prefix
 preserves queries and identity headers with no nginx cache or response buffering;

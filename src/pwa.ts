@@ -39,7 +39,10 @@ async function registerServiceWorker(requireShell: boolean): Promise<boolean> {
     if (import.meta.env?.DEV || !registration) registration = await withDeadline(navigator.serviceWorker.register(
       import.meta.env?.DEV ? '/src/service-worker.ts' : '/sw.js',
       { type: 'module', scope: '/', updateViaCache: 'none' },
-    )).catch(() => withDeadline(navigator.serviceWorker.getRegistration?.('/') ?? Promise.resolve(undefined)).catch(() => undefined));
+    )).catch(error => {
+      if (import.meta.env?.DEV) console.warn('Service worker registration failed', error);
+      return withDeadline(navigator.serviceWorker.getRegistration?.('/') ?? Promise.resolve(undefined)).catch(() => undefined);
+    });
     if (registration && registration !== watchedRegistration && !import.meta.env?.DEV) {
       stopWatchingUpdates?.();
       stopWatchingUpdates = watchPwaUpdates(registration);
@@ -56,7 +59,8 @@ async function registerServiceWorker(requireShell: boolean): Promise<boolean> {
     if (navigator.serviceWorker.controller !== worker) return false;
     if (registration) reportShellWhenReady(registration);
     return true;
-  } catch {
+  } catch (error) {
+    if (import.meta.env?.DEV) console.warn('Service worker preparation failed', error);
     return false;
   }
 }

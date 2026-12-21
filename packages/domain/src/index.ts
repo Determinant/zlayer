@@ -27,5 +27,6 @@ export * from './coded-terminals.js';
 export type { RouteOwner, RouteSource } from './route-source.js';
 
 export type { ProfileRate } from './route-profile-rates.js';
-export * from './route-wind.js';
+export { trueTrack, windTriangle, type FlightWindPoint, type WindTriangle, type WindVector } from './route-wind.js';
 export * from './route-flight.js';
+export * from './route-trip.js';

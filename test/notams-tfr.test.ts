@@ -209,7 +209,11 @@ test('background TFR collection reuses unchanged details, retains failures, rest
   assert.equal(service.read()!.checkedAt,checked); assert.equal(service.read()!.error,'refresh-failed');
   await service.close();
   const restored = createTfrService(options); t.after(()=>restored.close()); await restored.restore(); assert.equal(restored.read()!.notices.length,2);
-  fail=false; index=[]; time+=TFR_REFRESH_MS; await restored.refresh(); assert.equal(restored.read()!.notices.length,0);
+  fail=false; index=[]; time+=TFR_REFRESH_MS; await restored.refresh();
+  assert.equal(restored.read()!.error,'index-empty-unconfirmed');
+  assert.equal(restored.read()!.checkedAt,checked); assert.equal(restored.read()!.notices.length,2);
+  time+=TFR_REFRESH_MS; await restored.refresh();
+  assert.equal(restored.read()!.error,undefined); assert.equal(restored.read()!.notices.length,0);
 });
 
 test('TFR HTTP reads only published snapshots and never acquire FAA data', async t => {

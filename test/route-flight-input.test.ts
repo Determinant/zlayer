@@ -4,7 +4,7 @@ import { calculateWindFlight, createRouteResolver, profilePointKey, routeDraftFr
 import { bindRouteFlight, routeFlightInput } from '../src/layers/routes/flight-input';
 import { setImmediate as tick } from 'node:timers/promises';
 import { createFlightScheduler } from '../src/layers/routes/flight-scheduler';
-import { navLogRows } from '../src/layers/routes/navlog-rows';
+import { navLogRows } from './helpers/navlog';
 
 const resolve = createRouteResolver([]);
 const draft = { ...routeDraftFromText('000000N0000000E 000000N0010000E 000000N0000000E'), profile: {
@@ -84,4 +84,17 @@ test('disposing a flight scheduler cancels sampling and prevents all further pub
   scheduler.dispose();
   await tick();
   assert.ok(cancelled);
+});
+
+test('a wind solve cannot combine different forecast runs across iterations', async () => {
+  let runTime = 0;
+  const results: string[] = [];
+  const scheduler = createFlightScheduler(routeFlightInput(resolve(draft)), async points => ({
+    samples: points.map(() => ({ eastKt: 25, northKt: 0 })), runTime: ++runTime, stale: false,
+  }), outcome => results.push('error' in outcome ? outcome.error : 'mixed'));
+  scheduler.refresh({ departureTime: 1 });
+  await tick();
+  scheduler.dispose();
+  assert.equal(runTime, 2);
+  assert.match(results[0]!, /forecast changed/);
 });
