@@ -8,7 +8,7 @@ import { isPublishedNativeCatalog } from '../../src/layers/weather-awc/grids/nat
 import { DEFAULT_WEATHER_CACHE_BYTES, WeatherCache } from './cache.ts';
 import { HttpError, routeFor, type PreparedFamily } from './weather-resources.ts';
 import { createSourceEvidence } from './source-evidence';
-import { createUpstream, type Payload } from './upstream.ts';
+import { createUpstream, digest, type Payload } from './upstream.ts';
 import { createMetarRequests } from './metar-requests';
 import { createProcessing } from './processing';
 import { createForecastWarming, PUBLISHED_CATALOG } from './warming';
@@ -20,6 +20,7 @@ import { createRadarMotionWarming, PUBLISHED_MOTION } from './radar-motion';
 import { createNotamService, type NotamOptions } from './notams/service';
 import { createNotamResponder } from './notams/http';
 import { createTfrService } from './notams/tfr-service';
+import { createReportWarming } from './reports';
 import { createPirepWarming, PUBLISHED_PIREPS } from './pireps';
 import { createAdvisoryWarming } from './advisories';
 import { assessInfoHealth } from './health';
@@ -99,12 +100,13 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   const pressure = createPressureWarming(cache, shutdown.signal, options);
   const radar = createRadarWarming(cache, shutdown.signal, options);
   const motion = createRadarMotionWarming(cache, shutdown.signal, options);
+  const reports = createReportWarming(cache, upstream, shutdown.signal, options);
   const pireps = createPirepWarming(cache, shutdown.signal, options);
   const advisories = createAdvisoryWarming(cache, shutdown.signal, options);
   async function stopProducers() {
     shutdown.abort(); collectors.abort();
     const results = await Promise.allSettled([tfrs.close(), notams.close(), processing.close(),
-      warming.close(), progs.close(), coverage.close(), pressure.close(), radar.close(), motion.close(), advisories.close(), pireps.close()]);
+      warming.close(), progs.close(), coverage.close(), pressure.close(), radar.close(), motion.close(), advisories.close(), pireps.close(), reports.close()]);
     // Producers have settled, so no new cache publications can join this drain.
     results.push(...await Promise.allSettled([cache.drain(), evidence.close()]));
     metrics.close();
@@ -115,6 +117,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
     await cache.restore({ deferPruning: true });
     await warming.restore(); await progs.restore(); await coverage.restore(); await pressure.restore();
     await radar.restore(); await motion.restore(); await advisories.restore(); await pireps.restore();
+    await reports.restore();
     await cache.prune();
   } catch (cause) {
     await stopProducers().catch(error => options.log?.(String(error)));
@@ -136,7 +139,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
     response.setHeader('X-Content-Type-Options', 'nosniff');
     if (options.origin) {
       response.setHeader('Access-Control-Allow-Origin', options.origin);
-      response.setHeader('Access-Control-Expose-Headers', 'Content-Range, X-Weather-Checked-At, X-Weather-Cache, X-Weather-Artifact, X-Weather-Sha256, Retry-After');
+      response.setHeader('Access-Control-Expose-Headers', 'Content-Range, X-Weather-Checked-At, X-Weather-Published-At, X-Weather-Cache, X-Weather-Artifact, X-Weather-Sha256, Retry-After');
       response.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
       response.setHeader('Access-Control-Allow-Headers', 'Range');
     }
@@ -165,7 +168,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       if (target === '/api/weather/healthz' || target === '/api/weather/healthz?format=json') {
         response.setHeader('Vary', 'Accept');
         const data = { forecasts: warming.status, progs: progs.status, progsCoverage: coverage.status, globalPressure: pressure.status,
-          radar: radar.status, radarMotion: motion.status, advisories: advisories.status, pireps: pireps.status, notams: notams.status,
+          radar: radar.status, radarMotion: motion.status, advisories: advisories.status, pireps: pireps.status, reports: reports.status, notams: notams.status,
           notamReconciliation: notams.reconciliation, notamSourceIssues: notams.sourceIssues, notamIngestion: notams.ingestion, tfrs: tfrs.status };
         const now = (options.now ?? Date.now)(), readiness = assessInfoHealth(data, now);
         if (target === '/api/weather/healthz' && prefersStatusPage(request.headers.accept)) {
@@ -189,14 +192,27 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
           ...(payload.retryAfter ? { 'Retry-After': payload.retryAfter } : {}) });
         response.end(request.method === 'HEAD' ? undefined : body); return;
       }
+      if (path === '/api/weather/station-history.json') {
+        if (request.headers.range !== undefined) throw new HttpError(400, 'History does not accept ranges');
+        finishWeather = metrics.weather.query.track();
+        releaseDelivery = admit('weather', response);
+        const bytes = await reports.history.read(target, request.method === 'GET');
+        const gzip = bytes.length >= 1024 && acceptsGzip(request.headers['accept-encoding']);
+        const body = gzip ? await encode(bytes) : bytes;
+        if (response.destroyed) return;
+        response.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': body.length,
+          Vary: 'Accept-Encoding', ...(gzip ? { 'Content-Encoding': 'gzip' } : {}), 'X-Weather-Sha256': digest(bytes) });
+        response.end(request.method === 'HEAD' ? undefined : body); return;
+      }
       const route = routeFor(target, request.headers.range), { resource } = route;
       finishWeather = metrics.weather[route.type].track();
       releaseDelivery = admit('weather', response);
       const gzipAccepted = acceptsGzip(request.headers['accept-encoding']);
-      let saved = await cache.open(resource, gzipAccepted, request.method !== 'HEAD');
-      hit = !!saved;
-      let fallback: Payload | undefined;
-      if (!saved && route.type === 'query') {
+      const indexed = route.type === 'query' ? reports.read(resource) : undefined;
+      let saved = indexed ? undefined : await cache.open(resource, gzipAccepted, request.method !== 'HEAD');
+      hit = !!(indexed || saved);
+      let fallback: Payload | undefined = indexed?.payload;
+      if (!indexed && !saved && route.type === 'query') {
         const acquired = await cache.get(resource, undefined, demand.signal);
         hit = acquired.hit;
         saved = await cache.open(resource, gzipAccepted, request.method !== 'HEAD');
@@ -232,7 +248,8 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       const compressed = json && payload.body.length >= 1024 && gzipAccepted;
       const body = compressed ? await encode(payload.body) : payload.body;
       if (response.destroyed) return;
-      cache.assertFresh(resource, payload.checkedAt);
+      if (indexed) indexed.assertFresh();
+      else cache.assertFresh(resource, payload.checkedAt);
       response.writeHead(payload.status, { ...payload.headers, ...(json ? { Vary: 'Accept-Encoding' } : {}),
         ...(compressed ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': body.length,
         'X-Weather-Checked-At': String(payload.checkedAt), 'X-Weather-Sha256': payload.sha256,
@@ -256,6 +273,7 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
   server.maxConnections = 512;
   const refresh = () => {
     if (lifecycle.phase !== 'running') return;
+    void reports.refresh();
     void tfrs.refresh();
     notams.refresh();
     warming.refresh();
@@ -301,6 +319,6 @@ export async function createInfoServer(options: { directory: string; maxBytes?: 
       if (failures.length) throw new AggregateError(failures, 'Info server shutdown failed');
     } finally { clearTimeout(deadline); clearTimeout(forced); }
   })(); }
-  return { server, metrics, cache, processing, forecasts: warming, progs, coverage, pressure, radar, motion, notams, tfrs, pireps,
+  return { server, metrics, cache, processing, forecasts: warming, progs, coverage, pressure, radar, motion, notams, tfrs, pireps, reports,
     get lifecycle() { return { ...lifecycle }; }, close };
 }

@@ -14,7 +14,14 @@ import { WeatherSourceError, WeatherPreparationError } from './source-error';
 import { isModelVersion, strongEtag, type ModelVersion } from '../../src/layers/weather-awc/grids/source-version';
 
 export type Payload = { body: Buffer; status: number; headers: Record<string, string>; checkedAt: number; sha256: string };
+export type UpstreamLoad = (resource: Resource, signal: AbortSignal) => Promise<Payload>;
 export const digest = (body: Uint8Array) => createHash('sha256').update(body).digest('hex');
+
+// Only transport failures and transient gateway errors are eligible for a
+// second report read. Validation errors can also carry HTTP 502.
+class TransientReportError extends HttpError {
+  constructor(message: string) { super(502, message, 5); }
+}
 
 const evidenceHeaders = (response: Response) => Object.fromEntries(['last-modified', 'etag', 'content-type', 'content-length'].flatMap(name => {
   const value = response.headers.get(name); return value === null ? [] : [[name, value.slice(0, 1000)]];
@@ -27,6 +34,8 @@ export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fe
   async function read(resource: Resource, signal: AbortSignal): Promise<Payload> {
     if (resource.upstream === 'prepared') throw new HttpError(500, 'Prepared data needs the processor');
     const queue = queues[resource.upstream];
+    const report = (resource.kind === 'json' || resource.kind === 'metar-history') && resource.upstream === 'awc' &&
+      ['/api/data/metar', '/api/data/taf'].includes(new URL(resource.url).pathname);
     return queue.run(signal, async () => {
       let checkedAt = (options.now ?? Date.now)();
       const requestedAt = checkedAt;
@@ -38,15 +47,26 @@ export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fe
         ...(resource.range ? { Range: resource.range } : {}),
         ...(resource.version ? 'etag' in resource.version ? { 'If-Match': resource.version.etag }
           : { 'If-Unmodified-Since': resource.version.lastModified } : {}),
-      } }).catch(() => { throw new HttpError(502, 'Upstream connection failed', 5); });
+      } }).catch(() => {
+        if (report) throw new TransientReportError('Upstream connection failed');
+        throw new HttpError(502, 'Upstream connection failed', 5);
+      });
       try {
         if (response.status === 412 && resource.version) throw new HttpError(409, 'Model object changed; discover this cycle again', 5);
         if (response.status === 429 || response.status === 503) {
           const now = Date.now();
           throw queue.backoff(Math.max(now + 5000, retryAfterAt(response.headers.get('retry-after'), now) ?? now + 30_000));
         }
-        const emptyReport = response.status === 204 && resource.kind === 'json' && resource.upstream === 'awc' &&
-          ['/api/data/metar', '/api/data/taf'].includes(new URL(resource.url).pathname);
+        if ((report || resource.kind === 'report-cache') && (response.status === 502 || response.status === 504)) {
+          const message = `Upstream returned HTTP ${response.status}`;
+          const now = Date.now(), until = retryAfterAt(response.headers.get('retry-after'), now);
+          if (until === undefined) {
+            if (report) throw new TransientReportError(message);
+            throw new HttpError(502, message, 5);
+          }
+          throw new HttpError(502, message, Math.max(5, Math.ceil((until - now) / 1000)));
+        }
+        const emptyReport = response.status === 204 && report;
         if (response.status !== (resource.kind === 'range' ? 206 : 200) && !emptyReport) {
           throw new HttpError([403, 404, 416].includes(response.status) ? response.status : 502, `Upstream returned HTTP ${response.status}`, 5);
         }
@@ -78,7 +98,13 @@ export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fe
         if (resource.kind === 'gairmet-cache' || resource.kind === 'pirep-cache') downloaded = body;
         const headers: Record<string, string> = {};
         let status = response.status;
-        if (resource.kind === 'station-cache') {
+        if (resource.kind === 'metar-history') {
+          // The archive worker validates XML before it can affect a station.
+          headers['content-type'] = 'application/xml';
+        } else if (resource.kind === 'report-cache') {
+          headers['content-type'] = 'application/gzip';
+          headers['x-weather-published-at'] = String(Date.parse(response.headers.get('last-modified') ?? ''));
+        } else if (resource.kind === 'station-cache') {
           const publishedAt = Date.parse(response.headers.get('last-modified') ?? '');
           if (!Number.isFinite(publishedAt) || publishedAt > checkedAt + 60_000) throw new HttpError(502, 'Invalid AWC station publication time');
           body = Buffer.from(JSON.stringify(await readAirportStations(body, publishedAt, checkedAt)));
@@ -179,6 +205,13 @@ export function createUpstream(options: { signal: AbortSignal; fetch?: typeof fe
   return async (resource: Resource, demand?: AbortSignal): Promise<Payload> => {
     // One deadline includes queueing, transfer and complete-package validation.
     const signal = AbortSignal.any([options.signal, AbortSignal.timeout(45_000), ...(demand ? [demand] : [])]);
-    return read(resource, signal);
+    try { return await read(resource, signal); }
+    catch (error) {
+      if (!(error instanceof TransientReportError)) throw error;
+      // Retry inside the shared fill, before the cache retains a failure for
+      // five seconds. Re-enter the same queue under the original deadline.
+      signal.throwIfAborted();
+      return read(resource, signal);
+    }
   };
 }

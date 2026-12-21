@@ -87,8 +87,9 @@ test('deployment readiness requires current weather as well as authenticated sav
   for (const [path, body] of pressure.files) responses.set(`/api/weather/progs/global-pressure/${path}`, { body, headers: {} });
   const ready = { ready: true };
   const weatherSources = ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'progs.global-pressure', 'radar', 'radarMotion',
-    'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps'];
-  json('/api/weather/healthz', { ok: true, forecasts: { clouds: ready, icing: ready, winds: ready },
+    'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps', 'metar', 'taf'];
+  json('/api/weather/healthz', { ok: true, reports: { metar: { historyError: null }, taf: { historyError: null } },
+    forecasts: { clouds: ready, icing: ready, winds: ready },
     progs: { analysis: ready, forecast: ready }, progsCoverage: ready, globalPressure: ready, radar: ready, radarMotion: ready,
     readiness: { sources: Object.fromEntries(weatherSources.map(name => [name,
       { available: true, fresh: true, coverage: ['radar', 'radarMotion', 'progs.coverage'].includes(name) ? 'partial' : 'complete', error: null }])) } });
@@ -96,6 +97,9 @@ test('deployment readiness requires current weather as well as authenticated sav
   json('/api/weather/metars.geojson?ids=KSFO', { type: 'FeatureCollection', features: [] });
   json('/api/weather/pireps.json', { schemaVersion: 2, checkedAt: WEATHER_NOW, source: 'AWC fixture', records: [] });
   json('/api/weather/tafs.json?ids=KSFO', []);
+  const historyPath = '/api/weather/station-history.json?id=KSFO';
+  json(historyPath, { schemaVersion: 1, station: 'KSFO', asOf: WEATHER_NOW, metarCoverage: [], tafCoverage: [],
+    observations: [], forecasts: [], filling: ['metar', 'taf'] });
   json('/api/notams/tfrs', { schemaVersion: 1, source: 'FAA-TFR', checkedAt: WEATHER_NOW, notices: [], issues: [] });
   json('/api/notams/airports?faaId=SFO&icaoId=KSFO', { error: 'disabled' });
   json('/api/notams/navaids?navaidId=SAU', { error: 'disabled' });
@@ -105,6 +109,11 @@ test('deployment readiness requires current weather as well as authenticated sav
   const tfrIssue = { ...tfrConflict.index, reason: 'detail-invalid', retainedCheckedAt: null,
     validityConflict: { ...tfrConflict.conflict, checkedAt: WEATHER_NOW } };
   const edits: Edit[] = [
+    { path: historyPath, update: v => { v.station = 'KOAK'; }, error: /Invalid KSFO station history/ },
+    { path: historyPath, update: v => { v.asOf -= 2 * MINUTE; }, error: /Station history response: stale/ },
+    { path: historyPath, update: v => { delete v.filling; v.backfill = { taf: { checkedAt: WEATHER_NOW, status: 'partial' } }; },
+      warnings: ['taf-history:partial'] },
+    { path: '/api/weather/healthz', update: v => { v.reports.metar.historyError = 'SQLITE_FULL'; }, error: /metar history writer unavailable/ },
     ...[
       { issues: [tfrIssue], warnings: ['tfr-source-validity-conflicts:1'] },
       { issues: [{ ...tfrIssue, validityConflict: undefined }], error: /TFR snapshot unavailable or degraded/ },

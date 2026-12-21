@@ -116,4 +116,6 @@ test('METAR detail grid keeps wind/visibility then ceiling/altimeter above raw t
     ['Wind', 'Unavailable'], ['Visibility', 'Unavailable'], ['Ceiling', 'Unknown'], ['Altimeter', 'Unavailable'],
   ]);
   assert.deepEqual(metarDetailRows({}), []);
+  const limited = metarDetailRows({ ...properties, rawMetar: 'METAR PAOO 212156Z AUTO M1/4SM +SN FZFG', metarVisibilitySm: 0.25 });
+  assert.equal(limited.find(row => row.label === 'Visibility')?.value, 'M1/4 SM');
 });

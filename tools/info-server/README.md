@@ -54,7 +54,9 @@ an FAA collection or a forecast build.
 | --- | --- | --- |
 | FAA NMS | Deltas at least 3 min apart, full downloads at least 24 h apart | Queries the local dataset |
 | Graphical TFRs | Index every 3 min, each XML detail due within 15 min of its own check | Reads the latest published snapshot |
-| METAR, TAF, airport stations | On demand, cached for 30 s, 60 s and 6 h respectively | Shares a cache fill on a miss |
+| Latest METAR and TAF by ID | Separate full AWC files every minute | Selects requested stations from memory |
+| Station history | Records changes in each accepted METAR or TAF index | Reads the past 24 h for one station and [fills collection gaps on demand](weather.md#station-history) |
+| Direct METAR lookback, report area queries, airport stations | On demand, cached for 30 s for METAR, 60 s for TAF and 6 h for stations | Shares a cache fill on a miss |
 | SIGMET, CWA, G-AIRMET | First two checked on the 30 s tick, G-AIRMET every minute | Can also fill a cold or expired cache |
 | PIREPs, radar, storm motion | PIREPs and radar every minute, motion 2 min after a successful round | Reads saved reports, catalogs and scans |
 | Progs, NDFD coverage, global pressure | Every 5 min | Reads published catalogs and files |

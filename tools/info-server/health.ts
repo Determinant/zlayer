@@ -1,6 +1,6 @@
 import { NOTAM_STALE_MS, RADAR_MAX_AGE, TFR_STALE_MS, type NotamFeedStatus } from '@zlayer/contracts';
 import { NOTAM_FULL_SYNC_MAX_AGE } from './notams/policy';
-import { ADVISORY_MAX_AGE_MS } from './weather-resources';
+import { ADVISORY_MAX_AGE_MS, REPORT_LIMITS, REPORT_REFRESH_MS } from './weather-resources';
 
 // The HTTP summary and artifact probe share these freshness policies. Availability
 // still belongs to each product; expected geographic/publication gaps are coverage.
@@ -29,6 +29,7 @@ export type InfoHealthInput = {
   forecasts: Record<string, Forecast>; progs: Record<string, Charts>; progsCoverage: Charts & { analysisTime?: number | undefined };
   radar: Radar; radarMotion: Motion; advisories: Record<string, Published>; notams: NotamFeedStatus;
   globalPressure: Forecast;
+  reports?: Record<'metar' | 'taf', Published & { publishedAt: number | null }>;
   pireps: Published;
   tfrs: Published & { unresolvedRecords: number; sourceConflictOnly?: boolean };
   notamReconciliation: { state: string; error: string | null; nextAttemptAt: number } | null;
@@ -89,6 +90,14 @@ export function assessInfoHealth(input: InfoHealthInput, now: number) {
       { coverage: !value.ready ? 'unknown' : value.unresolvedRecords ? 'partial' : 'complete', errorIsWarning: crossingsOnly });
     if (value.interpretation?.classification.sourceDurationAnomalies)
       warnings.push({ product: `advisory.${product}`, reason: 'source-duration-anomaly', severity: 'warning' });
+  }
+  if (input.reports) for (const kind of ['metar', 'taf'] as const) {
+    const value = input.reports[kind];
+    const { checkAge, publicationLag } = REPORT_LIMITS[kind];
+    source(kind, value, checkAge, {
+      checks: [age('publication', value.publishedAt, publicationLag + REPORT_REFRESH_MS, 30_000)],
+      coverage: value.ready ? 'complete' : 'unknown', errorIsWarning: true,
+    });
   }
   source('pireps', input.pireps, INFO_FRESHNESS.advisory,
     { coverage: input.pireps.ready ? 'complete' : 'unknown' });

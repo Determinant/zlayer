@@ -1,15 +1,14 @@
 import { isMetarFeatureCollection } from '@zlayer/contracts';
 import { metarStationId } from '@zlayer/domain';
-import { digest, type Payload } from './upstream';
+import { digest, type UpstreamLoad } from './upstream';
 import { HttpError, type Resource } from './weather-resources';
 
 type Entry = { reports: string[]; bytes: number; checkedAt: number };
-type Load = (resource: Resource, signal: AbortSignal) => Promise<Payload>;
 
 /** Reuse latest-report station checks across overlapping viewport/card queries.
  * The disk cache still owns complete responses, failures and fill lifetimes.
  * History and area requests keep their original query semantics. */
-export function createMetarRequests(load: Load, options: { now?: () => number; maxBytes?: number; maxEntries?: number } = {}): Load {
+export function createMetarRequests(load: UpstreamLoad, options: { now?: () => number; maxBytes?: number; maxEntries?: number } = {}): UpstreamLoad {
   const now = options.now ?? Date.now;
   const maxBytes = options.maxBytes ?? 16 * 1024 * 1024, maxEntries = options.maxEntries ?? 5000;
   const entries = new Map<string, Entry>();
@@ -49,19 +48,18 @@ export function createMetarRequests(load: Load, options: { now?: () => number; m
     }
     return received;
   }
-  return async (resource, signal) => {
-    const url = new URL(resource.url);
-    if (resource.upstream !== 'awc' || resource.kind !== 'json' || url.origin !== 'https://aviationweather.gov' ||
-      url.pathname !== '/api/data/metar' || !url.searchParams.has('ids') || url.searchParams.has('hours') ||
-      [...url.searchParams.keys()].some(key => !['ids', 'format'].includes(key)) || url.searchParams.get('format') !== 'geojson') {
-      return load(resource, signal);
-    }
-    signal.throwIfAborted();
-    const ids = url.searchParams.get('ids')!.split(',');
-    const selected = new Map<string, Entry>(), waiting = new Set<Promise<Map<string, Entry>>>(), missing: string[] = [];
+  async function collect(resource: Resource, ids: string[], selected: Map<string, Entry>, signal: AbortSignal) {
+    const waiting = new Set<Promise<Map<string, Entry>>>(), missing: string[] = [];
+    // If we already need an upstream trip, include stations with at most
+    // two AWC start intervals left. A pure cache hit never starts a request.
+    const outgoing = ids.some(id => {
+      const entry = entries.get(id);
+      return !pending.has(id) && (!entry || !fresh(entry, resource.ttl));
+    });
+    const reuseMs = resource.ttl - (outgoing ? 2_000 : 0);
     for (const id of ids) {
       const entry = entries.get(id), task = pending.get(id);
-      if (entry && fresh(entry, resource.ttl)) {
+      if (entry && fresh(entry, reuseMs)) {
         selected.set(id, entry); entries.delete(id); entries.set(id, entry);
       } else if (task) waiting.add(task);
       else missing.push(id);
@@ -84,9 +82,36 @@ export function createMetarRequests(load: Load, options: { now?: () => number; m
         if (entry) selected.set(id, entry);
       }
     }
+  }
+  return async (resource, signal) => {
+    const url = new URL(resource.url);
+    if (resource.upstream !== 'awc' || resource.kind !== 'json' || url.origin !== 'https://aviationweather.gov' ||
+      url.pathname !== '/api/data/metar' || !url.searchParams.has('ids') || url.searchParams.has('hours') ||
+      [...url.searchParams.keys()].some(key => !['ids', 'format'].includes(key)) || url.searchParams.get('format') !== 'geojson') {
+      return load(resource, signal);
+    }
+    signal.throwIfAborted();
+    const ids = url.searchParams.get('ids')!.split(',');
+    const selected = new Map<string, Entry>();
+    const started = now();
+    await collect(resource, ids, selected, signal);
+    // Other stations can age out while this request waits in the shared queue.
+    // Repair only those stations, once, sharing concurrent rechecks. Never
+    // advance a timestamp without an actual source check.
+    const finished = now();
+    const expired = ids.filter(id => {
+      const entry = selected.get(id);
+      return entry && finished - entry.checkedAt >= resource.ttl;
+    });
+    const remaining = resource.ttl - (finished - started);
+    if (expired.length && remaining > 0 && remaining <= resource.ttl) {
+      // A repair may use the rest of this round, never another full deadline.
+      const repair = AbortSignal.any([signal, AbortSignal.timeout(remaining)]);
+      await collect(resource, expired, selected, repair);
+    }
     const checkedAt = Math.min(...[...selected.values()].map(entry => entry.checkedAt));
     if (selected.size !== ids.length || [...selected.values()].some(entry => !fresh(entry, resource.ttl))) {
-      throw new HttpError(502, 'METAR station checks expired during acquisition', 1);
+      throw new HttpError(502, 'METAR station checks expired during acquisition', 5);
     }
     const reports = ids.flatMap(id => selected.get(id)!.reports);
     const length = reports.reduce((sum, report) => sum + Buffer.byteLength(report) + 1, 42);

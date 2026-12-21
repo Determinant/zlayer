@@ -12,9 +12,10 @@ from the retired `/source/` endpoint.
 ## Content and build
 
 `about/index.html` owns the public overview, installation steps and FAQ.
-`src/site/about.css` uses the existing B612 fonts and generated dark theme tokens;
-the page follows the popup's colors and typography without loading the application
-UI, map, workers or live feeds. Vite builds it as a second HTML entry, with all
+`src/site/about.css` uses the bundled B612 fonts and the app's named dark theme
+colors for the canvas, toolbar, links and primary action. The page stays dark
+independently of the workspace preference and loads no application UI, map,
+workers or live feeds. Vite builds it as a second HTML entry, with all
 product text and WebApplication JSON-LD present in the initial response. Native
 links and disclosure elements work without JavaScript. No client router or server
 rendering runtime is required. Its stylesheet is emitted under `/about/`, outside
@@ -33,10 +34,14 @@ and published glide hints, and distinguishes regional downloads from cached repo
 The data-source FAQ credits the providers, including FAA NMS for NOTAMs.
 
 `public/about/workspace.webp` is a 3200 × 2000 screenshot of the public app captured
-at 2× device pixel density, with route terrain contours and airport details open.
-It is shared by the README, product page and social previews. Its depicted dates
+at 2× device pixel density in dark mode. The **View Full Size** link opens the
+same image used by the README and social previews. Keep the getting-started
+example in sync with the pictured route (`KSQL KWVI KMRY`), with route terrain
+contours and Monterey airport details open. Its depicted dates
 are illustrative, not evidence of current source freshness or device qualification.
-Refresh it when the interface changes materially. The screenshot is outside the
+Refresh it when the interface changes materially. Update the `v` query in the
+About image, full-size link and preview metadata to the first eight hex digits
+of the new file's SHA-256 digest so readers bypass cached copies. The screenshot is outside the
 offline shell inventory, so it does not add a download requirement to app installation.
 
 ## URLs and crawler access

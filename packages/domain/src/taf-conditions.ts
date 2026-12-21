@@ -8,33 +8,51 @@ const unknown: Conditions = { ceiling: undefined, visibility: undefined };
 const severity: Record<FlightCategory, number> = { VFR: 0, MVFR: 1, IFR: 2, LIFR: 3 };
 const temporary = (group: TafGroup) => group.header.kind === 'TEMPO' || group.header.kind === 'PROB';
 
-/** Evaluate already-aligned source/decoded periods. Temporary changes never
- * mutate the prevailing timeline, and may overlap more than one baseline. */
-export function tafCategories(report: TafReport, groups: readonly TafGroup[]): (FlightCategory | undefined)[] {
-  const categories: (FlightCategory | undefined)[] = groups.map(() => undefined);
-  const prevailing: { start: number; end: number; conditions: Conditions }[] = [];
-  let previous = unknown;
-  for (const [index, group] of groups.entries()) {
-    if (temporary(group)) continue;
+export type TafPeriod = {
+  forecast: TafForecast;
+  /** Effective end in UTC seconds, including a transition to a new baseline. */
+  until: number;
+  temporary: boolean;
+  category: FlightCategory | undefined;
+};
+
+/** Keep one prevailing timeline for the full bulletin and point inspection.
+ * AWC can end the old group at the start of BECMG or extend it through the
+ * entire bulletin. Both baselines are possible through the transition. */
+export function tafPeriods(report: TafReport, groups: readonly TafGroup[], at?: number): TafPeriod[] | undefined {
+  const periods: TafPeriod[] = groups.map((group, index) => {
     const forecast = report.fcsts[index]!;
-    const conditions = conditionsFor(forecast, group.tokens, group.header.kind === 'BECMG' ? previous : unknown);
-    // Both baselines apply during a BECMG transition for a partial temporary group.
+    return { forecast, until: forecast.timeTo, temporary: temporary(group), category: undefined };
+  });
+  const prevailing: { period: TafPeriod; conditions: Conditions }[] = [];
+  for (const [index, period] of periods.entries()) {
+    if (period.temporary) continue;
+    const { forecast } = period, group = groups[index]!;
     const prior = prevailing.at(-1);
-    if (prior) prior.end = forecast.timeBec ?? forecast.timeFrom;
-    prevailing.push({ start: forecast.timeFrom, end: report.validTimeTo, conditions });
-    previous = conditions;
-    categories[index] = categoryFor(conditions);
+    if (prior) {
+      // Do not bridge a gap or reorder contradictory source groups.
+      if (forecast.timeFrom < prior.period.forecast.timeFrom || forecast.timeFrom > prior.period.forecast.timeTo) return;
+      prior.period.until = forecast.timeBec ?? forecast.timeFrom;
+    }
+    const base = group.header.kind === 'BECMG' ? prior?.conditions ?? unknown : unknown;
+    const conditions = conditionsFor(forecast, group.tokens, base);
+    period.category = categoryFor(conditions);
+    prevailing.push({ period, conditions });
   }
-  for (const [index, group] of groups.entries()) {
-    if (!temporary(group)) continue;
-    const forecast = report.fcsts[index]!;
-    const applicable = prevailing.filter(period => period.start < forecast.timeTo && period.end > forecast.timeFrom)
-      .map(period => categoryFor(conditionsFor(forecast, group.tokens, period.conditions)));
+  for (const [index, period] of periods.entries()) {
+    if (!period.temporary) continue;
+    const { forecast } = period;
+    // A bulletin summarizes the worst overlapping case. At a selected METAR
+    // time only the prevailing conditions possible at that instant apply.
+    const applicable = prevailing.filter(({ period: p }) => at === undefined
+      ? p.forecast.timeFrom < forecast.timeTo && p.until > forecast.timeFrom
+      : p.forecast.timeFrom <= at && at < p.until)
+      .map(({ conditions }) => categoryFor(conditionsFor(forecast, groups[index]!.tokens, conditions)));
     if (applicable.length && applicable.every(category => category !== undefined)) {
-      categories[index] = applicable.reduce((worst, category) => severity[category] > severity[worst] ? category : worst);
+      period.category = applicable.reduce((worst, category) => severity[category] > severity[worst] ? category : worst);
     }
   }
-  return categories;
+  return periods;
 }
 
 function conditionsFor(forecast: TafForecast, tokens: readonly WeatherToken[], base: Conditions): Conditions {

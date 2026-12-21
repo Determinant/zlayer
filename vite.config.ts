@@ -2,12 +2,12 @@ import react from '@vitejs/plugin-react';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 
-import { developmentProxy } from './tools/dev-proxy.ts';
+import { developmentProxy, localStationHistory } from './tools/dev-proxy.ts';
 import { offlineShell } from './tools/offline-shell.ts';
 import { terrainSamplerPrecision } from './tools/terrain-sampler-precision.ts';
 
 export default defineConfig(({ command }) => ({
-  plugins: [react(), offlineShell(), terrainSamplerPrecision()],
+  plugins: [react(), localStationHistory(), offlineShell(), terrainSamplerPrecision()],
   optimizeDeps: {
     // Resolve the pinned SQLite worker wrapper when the dev server starts.
     include: ['comlink'],

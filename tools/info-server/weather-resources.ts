@@ -4,12 +4,19 @@ import { AIRPORT_STATIONS_SOURCE, AIRPORT_STATIONS_MAX_BYTES, AIRPORT_STATIONS_R
 import { WIND_BLOCK_ARCHIVE_MAX_BYTES } from '../../src/layers/weather-awc/grids/wind-blocks';
 
 export const MiB = 1024 * 1024;
+export const REPORT_REFRESH_MS = 60_000;
+export const REPORT_LIMITS = {
+  metar: { checkAge: 90_000, publicationLag: 2 * 60_000 },
+  taf: { checkAge: 5 * 60_000, publicationLag: 5 * 60_000 },
+} as const;
+export const REPORT_MAX_AGE_MS = 10 * 60_000;
+export const REPORT_DOWNLOAD_LIMIT = 4 * MiB;
 export const GAIRMET_SOURCE = 'https://aviationweather.gov/data/cache/gairmets.cache.xml.gz';
 const GAIRMET_REFRESH_MS = 60_000;
 export const ADVISORY_MAX_AGE_MS = 10 * 60_000;
 export const advisoryRefreshAge = (product: string) => product === 'gairmet' ? GAIRMET_REFRESH_MS : 20_000;
 export type Resource = {
-  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'gfs' | 'radar' | 'prepared'; url: string; kind: 'json' | 'station-cache' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
+  key: string; upstream: 'awc' | 'nomads' | 'hrrr' | 'gfs' | 'radar' | 'prepared'; url: string; kind: 'json' | 'metar-history' | 'report-cache' | 'station-cache' | 'gairmet-cache' | 'pirep-cache' | 'index' | 'model-metadata' | 'range' | 'surface' | 'coverage-image' | 'radar-index' | 'radar-data' | 'prepared';
   ttl: number; maxBytes: number; range?: string; indexHash?: string; multipleGribs?: true;
   version?: ModelVersion;
   /** Ask intermediary caches to revalidate on acquisition; local TTL still applies. */
@@ -66,6 +73,7 @@ export function cacheProduct(resource: Resource): string {
   if (resource.upstream === 'nomads') return 'ifi-inputs';
   if (resource.kind === 'gairmet-cache') return 'gairmet';
   if (resource.kind === 'pirep-cache') return 'pireps';
+  if (resource.kind === 'report-cache') return path.endsWith('/metars.cache.xml.gz') ? 'metar' : 'taf';
   if (resource.kind === 'station-cache') return 'airport-stations';
   if (resource.kind === 'surface') return 'progs-inputs';
   if (resource.kind === 'coverage-image') return 'coverage';

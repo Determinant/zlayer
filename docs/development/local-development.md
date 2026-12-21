@@ -132,6 +132,15 @@ to `https://zlayer.fly`, preserving paths and queries. Local development shares
 the backend's prepared data through the public API; it starts no local backend or
 separate source cache.
 
+To test [station history](../../tools/info-server/weather.md#station-history)
+before deploying the endpoint, set `ZLAYER_DEV_LOCAL_HISTORY=1` in
+`.env.development.local`. On the first history request Vite runs the local
+info server handler with background updates disabled. History queries can
+contact AWC and save reports in `.cache/dev-history/`. Other requests still
+use the shared server. Restart Vite after backend edits. Remove this flag
+to use the deployed endpoint again. Explicit `INFO_API_ORIGIN` or
+`WEATHER_API_ORIGIN` takes precedence.
+
 To work on the [info backend](../../tools/info-server/README.md), run
 `npm run info:serve` in one terminal and
 `INFO_API_ORIGIN=http://127.0.0.1:8787 npm run dev` in another. This explicit local

@@ -21,6 +21,9 @@ test('TAF status distinguishes unavailable, offline, cached, expired and cancell
   assert.match(html({ online: false }), /No saved TAF · Offline/);
   assert.match(html({ entry: { error: '503' } }), /Refresh failed/);
   assert.match(html({ entry: { report } }), /Cached forecast/);
+  const amended = html({ entry: { report: { ...report, revisionType: 'AMD' } } });
+  assert.match(amended, />AMD</);
+  assert.match(amended, /<code>TAF KSFO TEST<\/code>/);
   assert.match(html({ entry: { report, checkedAt: now + 1 } }), /Cached forecast/);
   assert.match(html({ entry: { report, checkedAt: now - 300_001 } }), /Cached forecast/);
   assert.match(html({ entry: { report: { ...report, issueTime: '2026-09-18T18:00:00Z' }, checkedAt: now } }), /Cached forecast/);

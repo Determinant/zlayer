@@ -13,6 +13,7 @@ export * from './approach-associations.js';
 export * from './approach-routes.js';
 export * from './coded-terminal-procedures.js';
 export * from './taf.js';
+export * from './station-history.js';
 export * from './terrain.js';
 export * from './awc-weather.js';
 export * from './pireps.js';

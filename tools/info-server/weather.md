@@ -15,8 +15,10 @@ server never builds a forecast in response to a read.
 
 | Query | Response | Delivery lifetime |
 | --- | --- | --- |
-| `metars.geojson?ids=…` or `?bbox=…` | AWC METAR GeoJSON | 30 s |
-| `tafs.json?ids=…` or `?bbox=…` | AWC TAF JSON | 60 s |
+| `metars.geojson?ids=…` or `tafs.json?ids=…` | Latest reports from the corresponding global AWC index | Refresh every minute, retain for up to 10 min |
+| `metars.geojson?bbox=…` or METAR with `hours` | AWC METAR GeoJSON | 30 s |
+| `tafs.json?bbox=…` | AWC TAF JSON | 60 s |
+| `station-history.json?id=…` | [Archived observations and forecast versions](#station-history) for one station | 24 h ending at query time |
 | `airport-stations.json` | Daily international and US reporting station reference | 6 h |
 | `advisories/{sigmet,cwa}.json` | Normalized advisories | 60 s |
 | `advisories/gairmet-v3.json` | Complete G-AIRMET package across cycles | 10 min from publication |
@@ -57,7 +59,7 @@ overflow uses the latest representable date. Weather backoff lasts for the
 process lifetime. [FAA journals](deployment.md#durable-state) persist deadlines.
 
 Raw source, index and range requests stay internal. Unknown hosts, paths,
-parameters and multipart ranges fail locally. Only METAR/TAF map 204 to an
+parameters and multipart ranges fail locally. Only direct METAR/TAF queries map 204 to an
 empty result. Advisory GeoJSON needs a successful document, even for an empty
 feature collection. See the [AWC API](https://aviationweather.gov/data/api/)
 and [DAFS inventory](https://www.nco.ncep.noaa.gov/pmb/products/dafs/).
@@ -65,14 +67,57 @@ and [DAFS inventory](https://www.nco.ncep.noaa.gov/pmb/products/dafs/).
 ## Reports and stations
 
 METAR/TAF requests accept up to 100 station IDs or one bounding box.
-METAR history accepts `hours` from 1 to 24. Shared
-PWA document guards reject the entire response on a malformed record. Valid
-pass-through responses retain source bytes and extra properties. Plugins
-choose batches, nearby references and interpretations. These queries bypass
-numeric workers.
+METAR history accepts `hours` from 1 to 24. Plugins choose batches, nearby
+references and interpretations.
 
-[Latest METAR queries](metar-requests.ts) share station results and in-flight
-checks across ID lists. A new viewport requests only unchecked stations.
+The [report publishers](reports.ts) fetch AWC's full METAR and TAF XML caches
+at startup and every minute through the shared AWC queue. Each publishes
+independently. Latest ID requests read one in-memory index, including for
+missing stations. They cannot start upstream requests or populate a disk
+entry per viewport. The response limit is 4 MiB. A valid index with no matching
+station returns an empty collection or array.
+
+A [worker](report-source.ts) bounds each file to 4 MiB compressed, 32 MiB
+expanded, 15,000 unique stations and 16 MiB of serialized reports. It checks
+the envelope, record count and shared client contracts before replacing an
+index. The coded station field must match the XML station ID. AWC can mix
+two unknown positions in one file, with both coordinates equal to `-99.99`
+or both equal to `-99.999`. Omit those METAR points and clear those TAF
+coordinates. TAFs can omit coordinates. Other out-of-range coordinates
+still reject the publication.
+
+METAR heights use hundreds of feet and TAF heights use feet. Out-of-range
+numeric wind directions and negative speeds or gusts become unknown. If
+AWC drops the `M` or `P` on a visibility in statute miles, restore the bound
+only when the METAR observation gives the same value. Ignore later trends
+and remarks. Decoded TAF periods may arrive out of order. Match
+them to coded groups by change, time and probability, keeping only the raw
+forecast for display if the groups cannot be matched uniquely.
+
+`X-Weather-Published-At` carries the file's `Last-Modified` in epoch ms.
+`X-Weather-Checked-At` records the acquisition of that generation. Reject
+a new file already 2 min old for METAR or 5 min old for TAF, more than 30 s
+ahead, or older than the current generation. Failed or repeated downloads,
+reads and restarts preserve the last accepted times. Save validated gzip
+bytes and rebuild the index on restart. A failed disk write still allows
+live delivery. Missing indexes and publications or checks aged 10 min return
+503. The [health limits](maintenance.md#freshness-limits) flag delays sooner.
+
+Area and direct `hours` queries retain AWC source bytes and extra properties after
+shared client validation. Direct METAR or TAF queries retry a connection failure or HTTP 502/504 once
+within the shared request, before caching a failure. The retry uses the same
+AWC queue and original 45 s deadline. A 502/504 with a valid `Retry-After`
+keeps the requested delay on that query instead. Rate limits, validation
+failures and cancellation do not trigger this retry.
+
+When background updates are explicitly disabled, a server without a
+restored or manually started publisher still supports direct station queries.
+In this mode [latest METAR queries](metar-requests.ts) share station results and in-flight
+checks across ID lists. A full hit needs no upstream request. When fetching
+missing stations, the server includes requested stations with at most 2 s
+of reuse left to cover queue spacing. If a station expires while waiting,
+the server makes one shared recheck of just the expired stations, provided
+there is time left in the original 30 s window. The entire response must still be fresh.
 The disposable in-memory index holds up to 5,000 entries or 16 MiB estimated
 UTF-16 key/report weight, evicts least recently used entries and rejects
 expired or future checks. Merging preserves all requested features and
@@ -80,7 +125,7 @@ properties. Unidentified or unexpected stations fail the response.
 `X-Weather-Checked-At` uses the oldest contributing check, including empty
 results. Reuse cannot renew the 30 s lifetime. The 4 MiB limit, 32 concurrent
 fills, shared upstream queue, disk cache and shutdown rules still apply.
-History (`hours`), area and TAF queries use whole-query caching.
+History (`hours`), area and direct TAF queries use whole-query caching.
 
 [Airport stations](airport-stations.ts) take no parameters or ranges. Limit
 gzip and normalized output to 2 MiB each, expanded input to 8 MiB and records
@@ -96,6 +141,49 @@ has no background job or aggregate health gate.
 whole XML envelope, then publishes every original entry without interpretation,
 location filtering or deduplication. Health reports freshness, record count
 and failures. The PWA decodes locations and identifies reports it cannot plot.
+
+## Station history
+
+The [history worker](history-worker.ts) owns `station-history-v1.sqlite` under
+`WEATHER_CACHE_DIR`. Its 1 GiB page limit and WAL are separate from the weather
+file cache. Each validated live generation records a collection time and the
+changed stations in one transaction. A failure leaves latest reports available,
+sets `reports.<kind>.historyError` and causes the next generation to retry the
+full index. Startup restoration cannot create a new receipt time.
+
+The worker deduplicates station, product, observation or issue time and raw
+report hash including any separate TAF amendment or correction marker.
+Same-time corrections survive. It prunes reports older than 48 h
+by observation or issue time during ingestion. Retention gives the 24 h view
+access to earlier forecast versions. The [HTTP route](server.ts) accepts one
+3–5 character alphanumeric station ID and no ranges. HEAD reads only the archive.
+Results include 24 h of observations, TAF issues and earlier retained TAFs
+whose validity extends into the window. Return at most 2 MiB decoded and
+2,880 records per product. A failed read or size overflow returns 503.
+
+Live collection windows split after more than three minutes between accepted
+batches. When the live window has a gap, a GET can start a [station backfill](history-source.ts).
+The server shares work per station and admits two stations at once through
+the same AWC queue. The first read waits up to 1.8 s for imports before
+returning available rows and pending products. Later reads can pick up
+new rows or retry admission. The server keeps successful and empty checks
+for five minutes, longer when live collection continues uninterrupted from
+that check. Partial or failed checks retry on demand after one minute.
+
+- METAR uses XML with `hours=48` and a 20 s deadline. AWC GeoJSON can
+  return only the latest observation. Reject a different station, malformed
+  batch, 400 or more reports or more than 2 MiB before inserting any rows.
+- TAF uses JSON with `time=issue` and `date`. Walk back one minute before
+  each issue until reaching a forecast that carries into the window or an
+  empty result. Save each edition as it arrives. Limit the walk to ten
+  queries and 45 s, marking a truncated walk partial. Each response has a
+  128 KiB limit. Retain AWC database time and amendment or correction flags.
+
+Imports never update live coverage, health clocks or the latest indexes.
+The archive can miss intermediate revisions, same-minute replacements or
+reports at unlocated stations. An empty check describes AWC's response
+to that query and cannot guarantee absence of earlier editions.
+See the [wire contract](../../docs/data/contracts.md#station-weather-history).
 
 ## Advisories
 

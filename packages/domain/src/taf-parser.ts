@@ -79,7 +79,7 @@ export function parseTafGroups(raw: string): ParsedTaf {
   let state: 'forecast' | 'remarks' | 'ended' = 'forecast';
   // The opening validity belongs to the whole report, not the first decoded
   // prevailing interval (which may end at an earlier FM). Preserve all tokens.
-  const initial = /^\s*(?:TAF\s+)?(?:(?:AMD|COR)\s+)?[A-Z0-9]{3,4}\s+(?:(?:AMD|COR)\s+)?\d{6}Z\s+(\d{4})\s*\/\s*(\d{4})(?=\s|=|$)/i.exec(raw);
+  const initial = /^\s*(?:TAF\s+)?(?:(?:AMD|COR)\s+)?[A-Z0-9]{3,5}\s+(?:(?:AMD|COR)\s+)?\d{6}Z\s+(\d{4})\s*\/\s*(\d{4})(?=\s|=|$)/i.exec(raw);
   let header: TafGroupHeader = { kind: 'initial', ...(initial ? { from: initial[1]!, to: initial[2]! } : {}) };
   let start = 0, bodyStart = 0, index = 0;
   let complete = true, unavailable = false;

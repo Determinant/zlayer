@@ -231,9 +231,11 @@ G-AIRMET/AIRMET, CWA, TCF, station/airport/navigation, and related products.
 - Browser CORS is not permitted.
 - A custom user agent, bounded queries, delays between requests, and cadence-aware
   polling are requested.
-- Full current cache files are recommended for large/frequent datasets; advertised
-  cache cadence is one minute for several current datasets, ten minutes for TAFs,
-  and daily for stations.
+- AWC recommends full cache files for large or frequent queries. The advertised
+  cadence is one minute for current METAR and TAF XML and daily for stations.
+  The info server refreshes each report index independently every minute.
+  [Station history](../../tools/info-server/weather.md#station-history) can
+  recover gaps on demand with METAR XML lookback and point-in-time TAF queries.
 - Valid empty queries may return HTTP 204 (except GeoJSON) and must not be treated as a source outage.
 
 ZLayer uses one [info server](../../tools/info-server/README.md) for AWC,

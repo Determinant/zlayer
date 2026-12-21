@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState, type ComponentType, type ReactNode } from 'react';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { featureIdent, preferredWeatherStationId } from '@zlayer/domain';
+import { HistoryLink } from './history/dialog';
 import { OnDemandRefresh } from '../../core/layers/on-demand-refresh';
 import { stationReportLabel, NEARBY_STATION_RADIUS_NM, type NearbyStation, type WeatherReport } from './nearby-stations';
 
@@ -8,7 +9,7 @@ type CachedReport<Report> = { report?: Report; checkedAt?: number; missing?: boo
 export type ReportViewProps<Report> = {
   entry: CachedReport<Report> | undefined; loading: boolean; online: boolean; now: number;
   revision?: string | undefined; active?: boolean;
-  source?: ReactNode; emptyMessage?: string | undefined;
+  historyLink?: ReactNode; source?: ReactNode; emptyMessage?: string | undefined;
 };
 type StationClient<Report extends WeatherReport> = {
   get(stationId: string): CachedReport<Report> | undefined;
@@ -105,5 +106,6 @@ export function StationWeather<Report extends WeatherReport>({ feature, client, 
       : <>{description} for {selected.stationId}.</>}</p>
   </div>;
   return <View entry={entry} loading={busy} online={online} now={now}
+    historyLink={active && selected && <HistoryLink key={selected.stationId} station={selected.stationId} product={name}/>}
     source={source} emptyMessage={emptyMessage} revision={revision} active={active} />;
 }

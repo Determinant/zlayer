@@ -46,7 +46,6 @@
 
 .weather-source { display: grid; gap: var(--ui-space-related); margin-block: var(--ui-space-related); }
 
-.airport-weather > .ui-section-title { margin-bottom: var(--ui-space-related); }
 .airport-weather > dl { margin: var(--ui-space-related) 0 0; }
 
 .airport-weather-report {
@@ -148,10 +147,10 @@
   background: var(--overlay-97c7e4-a40);
 }
 
-.airport-weather [data-flight-category='VFR'] { color: var(--text-20c66b); }
-.airport-weather [data-flight-category='MVFR'] { color: var(--text-62a9ff); }
-.airport-weather [data-flight-category='IFR'] { color: var(--text-ff7070); }
-.airport-weather [data-flight-category='LIFR'] { color: var(--text-e97bf5); }
+:is(.airport-weather, .wx-dialog) [data-flight-category='VFR'] { color: var(--text-20c66b); }
+:is(.airport-weather, .wx-dialog) [data-flight-category='MVFR'] { color: var(--text-62a9ff); }
+:is(.airport-weather, .wx-dialog) [data-flight-category='IFR'] { color: var(--text-ff7070); }
+:is(.airport-weather, .wx-dialog) [data-flight-category='LIFR'] { color: var(--text-e97bf5); }
 
 .taf-category {
   font-size: var(--ui-text-meta);

@@ -5,7 +5,7 @@ import type { ReportViewProps } from '../station-weather';
 import { tafReportSummary } from './summary';
 import { formatTafLocalTime } from './local-time';
 
-export function TafReportView({ entry, loading, online, now, source, emptyMessage }: ReportViewProps<TafReport>) {
+export function TafReportView({ entry, loading, online, now, source, historyLink, emptyMessage }: ReportViewProps<TafReport>) {
   const report = entry?.report;
   const summary = tafReportSummary(entry, now);
   const { expired, cancelled, nil } = summary;
@@ -15,7 +15,7 @@ export function TafReportView({ entry, loading, online, now, source, emptyMessag
     : loading && online ? 'Loading TAF…' : emptyMessage ?? (!online ? 'No saved TAF · Offline'
     : entry?.error ? 'TAF unavailable · Refresh failed' : 'No TAF available for this airport.');
   return <section className="ui-section ui-section--divided airport-weather airport-taf" aria-label="TAF" aria-busy={loading}>
-    <h3 className="ui-section-title">TAF</h3>
+    <div className="wx-section-head"><h3 className="ui-section-title">TAF</h3>{historyLink}</div>
     {source}
     <p className="ui-meta airport-weather-status" role="status">
       <span className={expired || cached || cancelled ? 'is-cached' : report ? 'is-current' : undefined}>{label}</span>
@@ -25,6 +25,7 @@ export function TafReportView({ entry, loading, online, now, source, emptyMessag
       {report && loading && <span> · Refreshing…</span>}
     </p>
     {report && <div className="ui-meta taf-dates">
+      {report.revisionType && <span>{report.revisionType}</span>}
       <span>Issued <time dateTime={report.issueTime}>{formatTimestamp(report.issueTime, { now })}</time></span>
       <span>Valid {formatTimestampRange(report.validTimeFrom * 1000, report.validTimeTo * 1000, { now })}</span>
     </div>}

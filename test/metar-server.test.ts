@@ -62,6 +62,92 @@ test('history and area queries bypass latest-station reuse', async () => {
   assert.equal(calls[1], history.url); assert.equal(calls[2], nearby.url);
 });
 
+test('an outgoing batch includes expiring station checks without forcing a read for cache-only hits', async () => {
+  let now = 100_000;
+  const calls: string[] = [];
+  const read = createMetarRequests(async resource => {
+    calls.push(new URL(resource.url).searchParams.get('ids')!);
+    return payload(resource, now);
+  }, { now: () => now });
+  await read(query('KSFO'), signal);
+  now += 29_000;
+  assert.equal((await read(query('KSFO'), signal)).checkedAt, 100_000);
+  assert.equal((await read(query('KOAK,KSFO'), signal)).checkedAt, now);
+  assert.deepEqual(calls, ['KSFO', 'KOAK,KSFO']);
+});
+
+test('overlapping batches share one recheck of just the station that expired while waiting', async () => {
+  let now = 100_000;
+  const calls: string[] = [];
+  const read = createMetarRequests(async resource => {
+    const ids = new URL(resource.url).searchParams.get('ids')!;
+    calls.push(ids);
+    const result = payload(resource, now);
+    if (ids === 'KOAK') {
+      await Promise.resolve();
+      now += 7_000;
+    }
+    return result;
+  }, { now: () => now });
+  await read(query('KSFO'), signal);
+  now += 24_000;
+  const results = await Promise.all([read(query('KOAK,KSFO'), signal), read(query('KHWD,KOAK,KSFO'), signal)]);
+  assert.deepEqual(calls, ['KSFO', 'KOAK', 'KHWD', 'KSFO']);
+  for (const [index, result] of results.entries()) {
+    assert.equal(result.checkedAt, 124_000, 'oldest contributing check wins, even after repair');
+    assert.equal(JSON.parse(result.body.toString()).features.length, index + 2);
+  }
+});
+
+test('an expired station that cannot be rechecked still fails the whole batch', async () => {
+  let now = 100_000;
+  const calls: string[] = [];
+  const read = createMetarRequests(async resource => {
+    const ids = new URL(resource.url).searchParams.get('ids')!;
+    calls.push(ids);
+    if (ids === 'KOAK') now += 7_000;
+    else if (calls.length > 1) throw new HttpError(502, 'Station unavailable');
+    return payload(resource, now);
+  }, { now: () => now });
+  await read(query('KSFO'), signal);
+  now += 24_000;
+  await assert.rejects(read(query('KOAK,KSFO'), signal), /Station unavailable/);
+  assert.deepEqual(calls, ['KSFO', 'KOAK', 'KSFO']);
+});
+
+test('a second expiry during repair cannot loop or publish a partial response', async () => {
+  let now = 100_000, calls = 0;
+  const read = createMetarRequests(async resource => {
+    const reply = payload(resource, now);
+    if (++calls === 2) now += 7_000;
+    else if (calls === 3) now += 24_000;
+    return reply;
+  }, { now: () => now });
+  await read(query('KSFO'), signal);
+  now += 24_000;
+  await assert.rejects(read(query('KOAK,KSFO'), signal), /expired/);
+  assert.equal(calls, 3);
+});
+
+test('repair cannot outlive the remaining window or cache a late response', async t => {
+  let now = 100_000, calls = 0;
+  const timeout = new AbortController();
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    assert.equal(ms, 1_000);
+    return timeout.signal;
+  });
+  const read = createMetarRequests(async resource => {
+    if (++calls === 2) now += 29_000;
+    if (calls === 3) timeout.abort(new DOMException('Time limit', 'TimeoutError'));
+    return payload(resource, now);
+  }, { now: () => now });
+  await read(query('KSFO'), signal);
+  now += 5_000;
+  await assert.rejects(read(query('KOAK,KSFO'), signal), { name: 'TimeoutError' });
+  await read(query('KSFO'), signal);
+  assert.equal(calls, 4, 'a late check must be acquired again');
+});
+
 test('a slow missing station cannot freshen an expired contributing check', async () => {
   let now = 100_000;
   const read = createMetarRequests(async resource => {

@@ -281,6 +281,17 @@ function metarVisibilitySm(metar: MetarFeature): number | undefined {
   return parseVisibility(value);
 }
 
+/** AWC sometimes drops M/P from a decoded SM bound. Only recover it
+ * from a matching observation token, never from a trend or remark. */
+export function metarVisibilityBound(raw: string | undefined, miles: number | undefined): string | undefined {
+  if (!raw || miles == null || !/[MP]\d[\d/.]*SM/i.test(raw)) return;
+  for (const { value } of metarObservationTokens(raw)) {
+    const text = /^([MP]\d[\d/.]*)SM$/.exec(value)?.[1];
+    if (text && parseVisibility(text) === miles) return text;
+  }
+  return;
+}
+
 export function parseVisibility(value: string): number | undefined {
   const text = value.trim().toUpperCase().replace(/\s+/g, ' ');
   if (text.startsWith('M') && text.endsWith('+')) return undefined;

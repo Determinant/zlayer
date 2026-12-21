@@ -271,14 +271,14 @@ expired, NIL or cancelled reports never change membership or priority. A manual
 selection survives refreshes. A missing report remains unavailable for that
 station rather than substituting a farther airport's report.
 
-Default METAR acquisition uses AWC through the shared info server for map and
-card station batches, requesting the latest observation per station rather
-than two hours of history. The two-hour map-color age limit still applies.
-The server reuses latest-report station checks across overlapping ID lists.
-`X-Weather-Checked-At` preserves the oldest contributing upstream check time
-on cache hits; attempt time and observation time remain separate. Station batches
-and card refreshes retain the original AWC semantics. Older
-reports cannot replace newer usable observations. Saved reports from the retired
+The info server builds a global index of latest observations from AWC's
+METAR XML cache every minute. Map and card requests select explicit station
+IDs. The two-hour map-color age limit still applies. Heights in the response
+use hundreds of feet. AWC's unknown coordinate pair cannot supply a point.
+`X-Weather-Published-At` and `X-Weather-Checked-At` are the file publication
+and acquisition times in epoch milliseconds. Cache hits preserve both.
+Client attempt time and observation time remain separate. Older reports
+cannot replace newer usable observations. Saved reports from the retired
 direct adapters retain `source: NOAA` or `source: NWS` for honest offline labels;
 legacy raw-less NWS sensor records are discarded on restore. See the
 [plugin source contract](../../src/layers/metar-taf/README.md#source-access-and-report-presentation).
@@ -288,15 +288,50 @@ legacy raw-less NWS sensor records are discarded on restore. See the
 The report contract follows AWC TAF JSON: runtime-validated `TafReport` objects with `icaoId`,
 `issueTime`, epoch-second `validTimeFrom`/`validTimeTo`, `rawTAF` and `fcsts`.
 Forecast periods retain `timeFrom`, `timeTo`, `timeBec`, `fcstChange`, probability,
-visibility in statute miles and cloud bases/vertical visibility in feet. These
-units differ from the METAR GeoJSON representation. The original coded text is
+visibility in statute miles, cloud bases and vertical visibility in feet,
+wind direction in degrees true (0–360) or `VRB`, and speed and gust in knots.
+Wind fields may be absent or null. Known speeds and gusts must be nonnegative.
+METAR GeoJSON uses different height units. The original coded text is
 preserved; period colors are derived separately and never joined into METAR map
 categories. Missing or mismatched forecast data is shown without a category color.
 The forecast cache retains the latest issuance/amendment for each selected station;
 failed refreshes do not update the last successful check or erase a saved forecast.
-The gateway forwards AWC TAF JSON without joining or reconstructing bulletins.
+The server independently refreshes the full AWC TAF XML cache every minute
+and returns the same timing headers as METAR. Each station keeps its own
+coded forecast. Decoded periods are reordered by coded change, time and
+probability. An ambiguous match yields an empty `fcsts` array.
 Nearby TAF choices use the shared station reference and request explicit station IDs
 in a batch. Membership does not depend on the returned forecasts.
+
+## Station weather history
+
+`/info-server/api/weather/station-history.json?id=KSFO` returns a validated
+[StationHistory](../../packages/contracts/src/station-history.ts) for one exact
+station. Each coded header must identify that station. A matching token in
+the weather or remarks cannot establish identity. `asOf` anchors a 24 h
+window. Timestamps are UTC epoch milliseconds
+except the existing nested AWC TAF fields. Observations and forecast editions
+are sorted by observation or issue time. Ties put imports first, then
+order each group by first server receipt so a late import cannot supersede
+a live correction. `receivedAt` records first server receipt. `backfilled: true`
+marks an imported row. The separate METAR and TAF collection windows show
+live collection only. Optional `backfill` records each product's `checkedAt`
+and `ready`, `partial` or `failed` result. Optional `filling` lists products
+awaiting admission or completion.
+
+Observations include raw code, category, true wind direction, speed and gust in
+knots, altimeter in inHg, temperature, dew point and their difference in °C,
+ceiling status and feet AGL, and visibility in statute miles with the source
+qualifier when available. A measured ceiling requires a height. Unknown
+ceiling and no ceiling both use a null height and distinct status values.
+Missing measurements are null. A TAF edition retains the original
+report and decoded groups. The optional `revisionType` retains a standalone
+`AMD` or `COR` from the XML remarks even when absent from the coded header.
+A historical comparison requires both issuance and evidence of availability
+by observation time, with the observation inside the forecast's half-open
+validity interval. Either first server receipt or the matching AWC
+`dbPopTime` can establish availability. Forecasts can have multiple conditional
+groups valid at once.
 
 ## AWC advisories
 

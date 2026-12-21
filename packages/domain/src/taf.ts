@@ -1,15 +1,34 @@
 import type { FlightCategory, TafForecast, TafReport } from '@zlayer/contracts';
 import { parseTafGroups, type TafGroupHeader } from './taf-parser.js';
-import { tafCategories } from './taf-conditions.js';
+import { tafPeriods, type TafPeriod } from './taf-conditions.js';
 
 export type TafLine = {
   text: string;
   category: FlightCategory | undefined;
+  period?: TafPeriod;
   fm?: { token: string; time: string };
 };
 
-/** Keep the coded text; decoded AWC fields are used only to choose its color. */
-export function tafReportLines(report: TafReport): TafLine[] {
+/** AWC's XML cache may interleave or reverse decoded periods. Only publish
+ * them if the coded groups uniquely determine their order. */
+export function orderTafForecasts(report: TafReport): TafForecast[] {
+  const parsed = parseTafGroups(report.rawTAF);
+  const groups = parsed.groups.filter(group => group.header.kind !== 'remarks');
+  if (!parsed.complete || parsed.unavailable || groups.length !== report.fcsts.length) return [];
+  const remaining = new Set(report.fcsts);
+  const ordered: TafForecast[] = [];
+  for (const [index, group] of groups.entries()) {
+    const matches = [...remaining].filter(forecast => matchesForecast(group.header, forecast, index));
+    if (matches.length !== 1) return [];
+    remaining.delete(matches[0]!);
+    ordered.push(matches[0]!);
+  }
+  return ordered;
+}
+
+/** Without a time, preserve bulletin order and remarks. With a UTC time in
+ * milliseconds, put active prevailing lines before conditional alternatives. */
+export function tafReportLines(report: TafReport, atMs?: number): TafLine[] {
   const parsed = parseTafGroups(report.rawTAF);
   const lines: TafLine[] = parsed.groups.map(group => ({
     text: report.rawTAF.slice(group.start, group.end).trim(), category: undefined,
@@ -25,21 +44,28 @@ export function tafReportLines(report: TafReport): TafLine[] {
       (forecast.timeBec == null || forecast.timeBec >= forecast.timeFrom && forecast.timeBec <= forecast.timeTo)) &&
     groups.every((group, index) => matchesForecast(group.header, report.fcsts[index]!, index));
   if (!aligned) return lines;
-  const categories = tafCategories(report, groups);
+  const at = atMs === undefined ? undefined : atMs / 1000;
+  const periods = tafPeriods(report, groups, at);
+  if (!periods) return lines;
   for (const [index, group] of groups.entries()) {
     const line = lines[index]!;
-    line.category = categories[index];
+    line.period = periods[index]!;
+    line.category = line.period.category;
     if (group.header.kind === 'FM') {
       const { start, end } = group.header.source;
       line.fm = { token: report.rawTAF.slice(start, end), time: new Date(report.fcsts[index]!.timeFrom * 1000).toISOString() };
     }
   }
-  return lines;
+  if (at === undefined) return lines;
+  const active = lines.filter(({ period }) => period && period.forecast.timeFrom <= at && at < period.until);
+  if (!active.some(line => !line.period!.temporary)) return [];
+  return active.sort((a, b) => Number(a.period!.temporary) - Number(b.period!.temporary));
 }
 
 function matchesForecast(header: TafGroupHeader, forecast: TafForecast, index: number): boolean {
   const change = forecast.fcstChange?.trim().toUpperCase() ?? '';
   const decodedKind = change === 'INTER' ? 'TEMPO' : change;
+  if (header.kind !== 'BECMG' && forecast.timeBec != null) return false;
   if (index === 0) return header.kind === 'initial' && !decodedKind && !forecast.probability;
   switch (header.kind) {
     case 'FM':

@@ -14,7 +14,7 @@ const sha256 = /^[a-f0-9]{64}$/;
 const origins = new Set(['https://aviationweather.gov', 'https://nomads.ncep.noaa.gov', 'https://storage.googleapis.com',
   'https://noaa-hrrr-bdp-pds.s3.amazonaws.com', 'https://noaa-gfs-bdp-pds.s3.amazonaws.com',
   'https://noaa-mrms-pds.s3.amazonaws.com', 'https://tgftp.nws.noaa.gov']);
-const sourceKinds = new Set<Resource['kind']>(['json', 'station-cache', 'gairmet-cache', 'pirep-cache', 'index',
+const sourceKinds = new Set<Resource['kind']>(['json', 'report-cache', 'station-cache', 'gairmet-cache', 'pirep-cache', 'index',
   'model-metadata', 'range', 'surface', 'coverage-image', 'radar-index', 'radar-data']);
 
 function preparedRoute(resource: Resource) {

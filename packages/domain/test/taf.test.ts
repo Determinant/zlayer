@@ -160,3 +160,48 @@ test('FM annotations use decoded dates across month/year rollover and DD24 match
       forecast({ fcstChange: 'FM', timeFrom: Date.parse('2026-10-01T00:30:00Z') / 1000, timeTo: Date.parse('2026-10-01T18:00:00Z') / 1000 })] };
   assert.equal(tafReportLines(monthEnd)[1]?.fm?.time, '2026-10-01T00:30:00.000Z');
 });
+
+test('point inspection keeps the initial group without FM and scopes partial TEMPO to the selected baseline', () => {
+  const hour = 3600;
+  const temporary = forecast({ fcstChange: 'TEMPO', timeFrom: start + hour, timeTo: start + 4 * hour, visib: 3, clouds: [] });
+  const value = report('TAF KTEST 171720Z 1718/1818 P6SM SCT020 TEMPO 1719/1722 3SM', [forecast(), temporary]);
+  const at = (offset: number) => tafReportLines(value, (start + offset * hour) * 1000);
+  assert.deepEqual(at(0).map(l => l.category), ['VFR']);
+  assert.deepEqual(at(1).map(l => l.category), ['VFR', 'MVFR']);
+  assert.deepEqual(at(4).map(l => l.category), ['VFR']);
+  assert.deepEqual(at(24), []);
+  value.rawTAF += ' FM172000 P6SM BKN003';
+  value.fcsts.push(forecast({ fcstChange: 'FM', timeFrom: start + 2 * hour, clouds: [{ cover: 'BKN', base: 300 }] }));
+  assert.deepEqual(categories(value), ['VFR', 'LIFR', 'LIFR']);
+  assert.deepEqual(at(1.99).map(l => l.category), ['VFR', 'MVFR']);
+  assert.deepEqual(at(2).map(l => l.category), ['LIFR', 'LIFR']);
+  assert.deepEqual(at(2).map(l => l.text.split(' ')[0]), ['FM172000', 'TEMPO']);
+  assert.deepEqual(at(4).map(l => l.category), ['LIFR']);
+});
+
+test('BECMG transitions show both possibilities until completion for either AWC end-time convention', () => {
+  for (const timeTo of [start + 3600, start + 24 * 3600]) {
+    const value = report('TAF TEST 171720Z 1718/1818 P6SM BKN008 BECMG 1719/1720 SCT030 TEMPO 1719/1722 02020KT', [
+      forecast({ timeTo, clouds: [{ cover: 'BKN', base: 800 }] }),
+      forecast({ fcstChange: 'BECMG', timeFrom: start + 3600, timeBec: start + 7200, visib: null }),
+      forecast({ fcstChange: 'TEMPO', timeFrom: start + 3600, timeTo: start + 14400, visib: null, clouds: [] }),
+    ]);
+    const at = (seconds: number) => tafReportLines(value, (start + seconds) * 1000);
+    assert.deepEqual(at(3599).map(l => l.category), ['IFR']);
+    assert.deepEqual(at(3600).map(l => l.category), ['IFR', 'VFR', 'IFR']);
+    assert.equal(at(7199)[0]?.period?.until, start + 7200);
+    assert.deepEqual(at(7200).map(l => l.category), ['VFR', 'VFR']);
+    assert.equal(value.fcsts[0]?.timeTo, timeTo, 'keep original decoded fields');
+  }
+});
+
+test('neutral groups remain aligned without a category, invalid timelines stay raw', () => {
+  const value = report('TAF TEST 171720Z 1718/1818 12009KT VV///', [forecast({ wspd: 9, clouds: [] })]);
+  const line = tafReportLines(value, start * 1000)[0]!;
+  assert.equal(line.category, undefined);
+  assert.equal(line.period?.forecast.wspd, 9);
+  value.rawTAF += ' FM172000 P6SM SKC';
+  value.fcsts[0]!.timeTo = start + 1800;
+  value.fcsts.push(forecast({ fcstChange: 'FM', timeFrom: start + 7200 }));
+  assert.ok(tafReportLines(value, start * 1000).every(l => !l.period));
+});

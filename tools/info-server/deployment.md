@@ -78,7 +78,10 @@ Run the [artifact probe](#deployment-readiness) separately.
 | `NOTAMS_STATE_DIR` | `.cache/notams` locally, `/var/lib/zlayer-notams` under systemd, `/var/lib/notams` in Docker |
 
 Size the [cache filesystem](weather.md#cache-pressure) for concurrent generations,
-metadata and temporary writes. Budget separately for durable FAA state.
+metadata and temporary writes. Allow another 1 GiB plus the SQLite WAL for
+[station history](weather.md#station-history). Keep the database and its sidecars
+together across releases. Copy them with the service stopped or use a consistent
+filesystem snapshot. Budget separately for durable FAA state.
 Two forecast workers, radar and chart workers and resident NOTAM generations
 share the memory limit. Run the [captured-input replay](maintenance.md#captured-input-capacity-replay)
 under the intended limits. Keep the workload and measurements with the release.
@@ -207,7 +210,8 @@ substitute for a current publication. Review the probe's `warnings` and
 
 | Product | What the probe reads |
 | --- | --- |
-| Reports | KSFO METAR and TAF, plus a nonempty airport station catalog checked within 6 h and published at most 1 min ahead. This demand-driven catalog is outside aggregate readiness. |
+| Reports | Current METAR and TAF indexes and their KSFO queries, plus a nonempty airport station catalog checked within 6 h and published at most 1 min ahead. This demand-driven catalog is outside aggregate readiness. |
+| Station weather history | GET `/api/weather/station-history.json?id=KSFO`. Require a valid KSFO response within 2 MiB, `asOf` within the last minute (up to 30 s of clock skew ahead) and a null `historyError` for both report writers. |
 | Advisories and PIREPs | All three advisory families with no unresolved members, plus the complete aircraft-report source snapshot. The probe rechecks the delivered issues after reading health. |
 | Forecasts | Each model catalog and a current or future native slice, wind terrain and a regional block when advertised. |
 | Progs and coverage | Both chart catalogs, all referenced chart files, all 25 global pressure frames and a referenced coverage PNG. File lengths and hashes must match. Unpublished NDFD stops may remain. |
@@ -215,7 +219,11 @@ substitute for a current publication. Review the probe's `warnings` and
 | TFRs | The delivered national snapshot in every NMS mode. Only [fresh validity conflicts](maintenance.md#tfr-alerts) may remain as warnings. |
 | NMS | `disabled` requires disabled status and 503 for airport, navaid and regional queries. `staging` and `production` require the expected environment, complete continuity, no blocking issues, valid results for all three routes and current reconciliation without an active error. |
 
-A pending full sync can pass while live data remains healthy. Missing history
+The KSFO query can start an AWC [backfill](weather.md#station-history). A cold
+archive can pass while filling. A partial or failed import without an active
+retry produces a warning. Check again once the import finishes.
+
+A pending NMS full sync can pass while live data remains healthy. Missing history
 status, a failed attempt or stale deltas cannot. Check selector echoes and
 verify repeated reads and restart hits preserve source times and bytes for the
 same publication. Inspect failures with `journalctl -u zlayer-info`.

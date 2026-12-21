@@ -78,8 +78,7 @@ the reference catalog. Cached station checks avoid repeat requests
 when revisiting a view. Queries omit `hours`: requesting two hours of history
 downloads redundant observations and can reach AWC's 400-report limit in dense
 views. The two-hour map-color age limit remains independent of acquisition.
-The server also shares fresh station checks across overlapping viewers' lists;
-see its [cache contract](../../../tools/info-server/weather.md#reports-and-stations).
+Viewers share the server's [index of current reports](../../../tools/info-server/weather.md#reports-and-stations).
 Overlapping map/card station demand joins pending batches;
 one consumer cancelling does not abort another, and the last consumer cancels
 its work. The client admits at most two station batches across all consumers.
@@ -212,10 +211,11 @@ or the transient bounded response parse.
 
 Blank `VITE_ZLAYERS_METAR_URL` and `VITE_ZLAYERS_TAF_URL` use the same-origin
 `/info-server/api/weather/metars.geojson` and `/info-server/api/weather/tafs.json` routes. The
-[TypeScript info server](../../../tools/info-server/README.md) reads AWC, shares
-queries across viewers and keeps requested reports warm. Map and card
-requests use the same AWC source. The gateway preserves full coded reports and
-source fields; clients still validate and normalize the reports before display.
+[TypeScript info server](../../../tools/info-server/README.md) fetches each
+global AWC XML cache once per minute. Map and card requests select exact
+station IDs from the latest validated index. The gateway preserves the coded
+text and adapts the decoded fields to the existing GeoJSON and JSON contracts.
+Clients still validate and normalize reports before display.
 
 The same reports and category rules apply to international airports. Navigation's
 [AWC station catalog](../navigation/README.md#international-airport-weather-stations)
@@ -224,10 +224,10 @@ join by exact ICAO identifier; no nearby report colors another airport's pin.
 Catalog loading is shared and infrequent, while visible pins and selected cards
 retain the existing bounded station batches and report refresh cadence.
 
-Gateway responses carry `X-Weather-Checked-At`, the oldest contributing upstream
-check time. Cache hits retain it; the browser's attempt time remains separate.
-A failed update preserves saved reports with visible cached/error state. The
-gateway never labels an expired response fresh.
+Gateway responses carry `X-Weather-Checked-At` for the acquisition of the
+current file and `X-Weather-Published-At` for its publication. Cache hits,
+unchanged files and failed updates preserve both. The browser's attempt time
+remains separate. Saved reports retain their cached or error state on failure.
 
 METAR batches up to 100 stations with
 two requests in flight, latest reports and one-minute demand cadence; TAF
@@ -305,8 +305,9 @@ Nearby METARs and TAFs use the same station caches as other direct lookups.
 Saved station references preserve the choices offline, independently of which
 reports were saved; switching among fetched alternatives needs no extra request. Cached observations and forecasts remain available
 offline with their timestamps and stale state visible. Only fetched weather is
-saved; regional chart downloads do not prefetch weather. Acquisition uses the shared AWC gateway by default; report normalization and offline
-caching remain in the app. There is no scheduled weather publisher.
+saved. Regional chart downloads do not prefetch weather. The gateway
+prepares the current indexes. Report display and offline caching remain in
+the app.
 
 TAF text stays coded below METAR, with one colored line per forecast period and no
 separate decoded TAF panel. Cached, expired, cancelled, missing and failed-refresh
@@ -332,6 +333,43 @@ so month/year rollover and daylight saving are handled as dated instants rather
 than guessed from the current date.
 See the [AWC API schema](https://aviationweather.gov/data/schema/openapi.yaml) and
 [ForeFlight flight categories](https://support.foreflight.com/hc/en-us/articles/204019615-What-do-the-colors-of-the-Flight-Category-dots-mean).
+
+## Station history
+
+The quiet **24h** control beside each report heading opens a
+[history dialog](history/dialog.tsx) for that section's selected station.
+METAR opens **Trends**, TAF opens **TAF log**. Each dialog keeps the same
+station across tabs. It never pairs an observation with a neighboring
+station's forecast. It reads the [archive](../../../tools/info-server/weather.md#station-history)
+on open, manual refresh and reconnect. During a backfill, the dialog checks
+for additional rows every two seconds for up to 26 follow-up reads and marks
+partial or failed imports. Closing or changing stations stops the checks.
+The server can finish the shared import. Map movement and card refreshes
+do not request history.
+
+The [chart](history/chart.tsx) shares a UTC axis for true wind direction,
+speed and gust, altimeter, temperature and dew point, spread, ceiling and
+visibility. Arrows point toward the wind source. Hover, tap or drag to
+inspect the nearest actual report. Arrow keys and Prev/Next step through
+individual reports including same-time corrections. Home and End select
+the first and last. The curve shows the latest correction at a time and
+breaks at missing measurements, unfilled collection gaps or over 90 minutes
+between reports. **METAR log** opens an exact report on the chart.
+
+**Trends** offers forecast versions already issued, available and valid at
+the observation time. First receipt or the AWC database timestamp establishes
+availability. Show the active prevailing group first, including the initial
+group when there is no FM, followed by any temporary alternatives. A matched
+group can show wind even if its flight category is unknown. When the groups
+cannot be aligned, label the full coded TAF and omit the comparison fields.
+**TAF log** includes later amendments and versions carried into the 24 h window.
+
+History uses the plugin slot `zlayer-plugin:metar:history` for up to five
+recent station snapshots within 192 Ki UTF-16 code units. Storage is optional.
+Offline and failed refreshes retain the saved window with its timestamp.
+The client never promotes historical rows to live reports. See the
+[archive tests](../../../test/report-cache.test.ts) and
+[browser tests](../../../test/e2e/station-history.spec.ts).
 
 ## Report parsing
 
@@ -376,18 +414,26 @@ and `T EMPO` are recognized as invalid headers. They do not become weather on an
 otherwise colored prevailing line, even if the provider drops their periods.
 This bounded list detects uncertainty; it does not correct arbitrary spelling.
 
-The separate evaluator operates only after every source group matches the decoded
-period's kind, probability and published time bounds. FM begins with unknown
-conditions rather than inheriting omitted fields. BECMG carries unchanged elements
-forward; its transition can overlap both old and new prevailing conditions.
-Temporary changes evaluate against every overlapping prevailing period without
-modifying the baseline. Missing information and mismatched periods retain neutral
-colors; the original report and AWC fields are never rewritten.
+The evaluator matches each group by kind, probability and time bounds.
+FM starts a new baseline with omitted conditions unknown. BECMG carries
+unchanged elements forward. Both baselines are possible from transition
+start until `timeBec`, even if AWC ends the previous group at transition
+start or extends it to the end of the bulletin. The evaluator keeps effective
+end times separate from the decoded fields. Gaps or reversed prevailing
+groups prevent alignment.
+
+Temporary groups leave the baseline untouched. The full bulletin summarizes
+each temporary group using the worst category across its overlapping
+baselines. Trends evaluates it only against baselines possible at the
+selected instant. Missing information keeps the category neutral.
+
 The initial raw validity interval must match the whole report's decoded bounds,
 and the first decoded period must start there. Its end may precede the report's
 end at an FM change. Missing or mismatched initial validity and decoded periods
-outside the report stay neutral. Three- and four-character source station headers,
-amendment/correction markers and wrapped validity separators remain supported.
+outside the report stay neutral. Source station headers accept three to five
+alphanumeric characters, amendment or correction markers and wrapped
+validity separators. Display the XML `AMD` or `COR` marker separately,
+even when it is absent from the coded header.
 
 Interpretation is bounded to 64 KiB and 4,096 tokens per report, and 128 TAF source
 groups. Exceeding a bound keeps the complete raw report available: TAF remains

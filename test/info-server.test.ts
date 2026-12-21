@@ -101,6 +101,51 @@ test('concurrent HTTP requests share one upstream read; hits retain the source-c
   assert.equal((await fetch(app.origin + metar, { method: 'POST' })).status, 405);
 });
 
+test('report queries share a transient upstream retry before the gateway caches a failure', async t => {
+  let now = WEATHER_NOW;
+  const calls = new Map<string, number>();
+  const app = await http(t, async input => {
+    const url = new URL(String(input)), id = url.searchParams.get('ids')!;
+    calls.set(id, (calls.get(id) ?? 0) + 1);
+    if (calls.get(id) === 1) {
+      now += 1_000;
+      if (id === 'KMMH') throw new TypeError('Connection failed');
+      return new Response(null, { status: id === 'KSFO' ? 504 : 502 });
+    }
+    return Response.json(url.pathname.endsWith('/taf') ? [] : collection);
+  }, () => now);
+  for (const path of [metar, metar.replace('KSFO', 'KMMH'), '/api/weather/tafs.json?ids=KOAK']) {
+    const replies = await Promise.all([fetch(app.origin + path), fetch(app.origin + path)]);
+    for (const reply of replies) {
+      assert.equal(reply.status, 200);
+      assert.equal(reply.headers.get('x-weather-checked-at'), String(now));
+      await reply.arrayBuffer();
+    }
+  }
+  assert.deepEqual(Object.fromEntries(calls), { KSFO: 2, KMMH: 2, KOAK: 2 });
+});
+
+test('report retries stay bounded and respect upstream delays, invalid data and cancellation', async () => {
+  for (const [status, retryAfter, attempts] of [[502, undefined, 2], [504, '30', 1],
+    [200, undefined, 1], [403, undefined, 1], [503, '30', 1]] as const) {
+    let calls = 0;
+    const upstream = createUpstream({ signal, spacing: 0, fetch: async () => {
+      calls++;
+      return new Response('{}', { status, headers: retryAfter ? { 'Retry-After': retryAfter } : {} });
+    } });
+    await assert.rejects(upstream(resourceFor(metar)), (error: unknown) =>
+      error instanceof HttpError && (!retryAfter || error.retryAfter >= Number(retryAfter)));
+    assert.equal(calls, attempts, String(status));
+  }
+  const controller = new AbortController();
+  let calls = 0;
+  const upstream = createUpstream({ signal, spacing: 0, fetch: async () => {
+    calls++; controller.abort(); throw new TypeError('Disconnected');
+  } });
+  await assert.rejects(upstream(resourceFor(metar), controller.signal), { name: 'AbortError' });
+  assert.equal(calls, 1);
+});
+
 test('overlapping latest METAR queries share station checks and retain the oldest contributing source time', { timeout: 10_000 }, async t => {
   let now = WEATHER_NOW;
   const calls: string[][] = [];

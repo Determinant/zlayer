@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { isAirportStations, AIRPORT_STATIONS_REFRESH_MS, isGlobalPressureCatalog, isGlobalPressureArtifact, GLOBAL_PRESSURE_PROCESSING, isRecord, isSurfaceCatalog, isSurfaceArtifact, isProgsCoverageCatalog, isRadarCatalog,
   isPirepSourceSnapshot, isRadarContours, isRadarMotionCatalog, isRadarMotionSnapshot, isAwcAdvisorySnapshot,
-  isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, decodeTfrSnapshot, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
+  isNotamFeedStatus, isNotamAirportSnapshot, isNotamNavaidSnapshot, isNotamRegionSnapshot, isMetarFeatureCollection, isTafReport, isStationHistory, STATION_HISTORY_BYTES, decodeTfrSnapshot, isTfrSnapshot, TFR_STALE_MS, RADAR_MAX_AGE } from '@zlayer/contracts';
 import { isNativeCatalog, decodeNativeCatalog, isPublishedNativeCatalog } from '../src/layers/weather-awc/grids/native-catalog';
 import { windBlockGroups, windBlockKey, windBlockPath, windBlockGeometry, decodeWindBlock } from '../src/layers/weather-awc/grids/wind-blocks';
 import { forecastPath, gridKey } from '../src/layers/weather-awc/grids/identity';
@@ -122,7 +122,7 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
     return undefined;
   };
   for (const name of ['clouds', 'icing', 'winds', 'progs.analysis', 'progs.forecast', 'progs.coverage', 'progs.global-pressure', 'radar', 'radarMotion',
-    'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps']) {
+    'advisory.gairmet', 'advisory.sigmet', 'advisory.cwa', 'pireps', 'metar', 'taf']) {
     const state: unknown = health.readiness.sources[name];
     assert.ok(isRecord(state), `${name}: readiness status missing`);
     assert.equal(state.available, true, `${name}: unavailable`);
@@ -239,6 +239,19 @@ export async function checkInfoApi(origin: string, notams: 'disabled' | 'staging
   fresh(pireps.checkedAt, INFO_FRESHNESS.advisory, 'PIREPs source check');
   const reports = (await read('/api/weather/metars.geojson?ids=KSFO')).json(); assert.ok(isMetarFeatureCollection(reports));
   const tafs = (await read('/api/weather/tafs.json?ids=KSFO')).json(); assert.ok(Array.isArray(tafs) && tafs.every(isTafReport));
+  const archive = await read('/api/weather/station-history.json?id=KSFO');
+  const history = archive.json();
+  assert.ok(archive.body.length <= STATION_HISTORY_BYTES && isStationHistory(history) && history.station === 'KSFO',
+    'Invalid KSFO station history');
+  fresh(history.asOf, 60_000, 'Station history response');
+  for (const product of ['metar', 'taf'] as const) {
+    const status = isRecord(health.reports) ? health.reports[product] : undefined;
+    assert.ok(isRecord(status) && status.historyError === null, `${product} history writer unavailable`);
+    const imported = history.backfill?.[product];
+    if (imported && imported.status !== 'ready' && !history.filling?.includes(product)) {
+      warnings.push(`${product}-history:${imported.status}`);
+    }
+  }
   const document = (await read('/api/notams/tfrs')).json();
   assert.ok(isTfrSnapshot(document), 'Invalid TFR snapshot');
   const tfrs = decodeTfrSnapshot(document);

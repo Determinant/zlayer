@@ -7,7 +7,7 @@ import { formatObservationTime } from './format';
 import { metarDetailRows } from './details';
 import { useMetarDeclination } from './use-declination';
 
-export function MetarReportView({ entry, loading, online, now, source, emptyMessage, revision, active = true }: ReportViewProps<MetarFeature>) {
+export function MetarReportView({ entry, loading, online, now, source, historyLink, emptyMessage, revision, active = true }: ReportViewProps<MetarFeature>) {
   const properties = entry?.report ? metarWeatherProperties(entry.report) : undefined;
   const observedAt = properties?.metarObservedAt;
   const declination = useMetarDeclination(entry?.report?.geometry.coordinates, observedAt, revision, active);
@@ -16,7 +16,7 @@ export function MetarReportView({ entry, loading, online, now, source, emptyMess
   const label = entry?.report ? cached ? 'Cached report' : weather.label
     : loading && online ? 'Loading METAR…' : emptyMessage ?? 'No METAR available for this airport.';
   return <section className="ui-section airport-weather" aria-label="METAR" aria-busy={loading}>
-    <h3 className="ui-section-title">METAR</h3>
+    <div className="wx-section-head"><h3 className="ui-section-title">METAR</h3>{historyLink}</div>
     {source}
     <div className="airport-weather-report">
       {observedAt && <time dateTime={observedAt}>{formatObservationTime(observedAt, now)}</time>}

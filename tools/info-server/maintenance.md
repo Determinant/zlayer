@@ -39,6 +39,7 @@ can be shorter than the health limit.
 | NDFD coverage | Check 10 min, analysis 6 h | At least one saved image. Published and unpublished stops both count toward the horizon. Even an unpublished analysis must be current. |
 | Global pressure | Check 10 min, run 18 h | Forecast horizon reaches now. |
 | National radar and motion | Check and observation 15 min | Require CONUS and a current published motion scan. The probe also checks collection time. A scan may have zero tracks. |
+| METAR and TAF | Checks 90 s and 5 min respectively, AWC file ages 3 min and 6 min | Both station indexes must be available. See [report recovery](weather.md#reports-and-stations) for delivery limits. |
 | Advisories and PIREPs | Check 10 min | Each family must be available. PIREP delivery covers the complete source, including reports the PWA cannot plot. |
 | TFRs | Index 6 min, details 15 min | Check per-notice errors even when the index is fresh. |
 | Enabled NMS | Check 6 min, full sync 24 h 10 min | Complete collection continuity, no blocking records or active reconciliation error. |
