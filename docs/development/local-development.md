@@ -60,7 +60,7 @@ Invalid preference fields default independently; unavailable chart choices fall 
 without overwriting the saved choice, and denied storage leaves session controls usable.
 These preferences are per origin, not cookies or cross-device sync. Legacy terminal/
 flyway choices become sectional plus that overlay; base-map-only stays off.
-See [layer plugins](../architecture/layer-plugins.md) and [fix display](../../src/layers/navigation/fix-display.md) for display rules.
+See [layer plugins](../architecture/layer-plugins.md) and [fix display](../../src/layers/navdata/fix-display.md) for display rules.
 Route drafts use `zlayer-plugin:routes:draft` with version 2 entry records, migrating
 the former `zlayer-route-draft-v1` slot and preserving
 entry IDs and exact feature pins; see [route persistence](../../src/layers/routes/README.md#persistence-and-compatibility).
@@ -309,7 +309,7 @@ races. A small hook scheduler covers lifecycle behavior; server-rendered markup 
 labels/states, not real focus, layout, touch or DOM events. Avoid fixed-delay sleeps,
 source-text assertions and incidental markup ordering.
 
-`npm run test:notams:corpus` runs the [frozen 1,000-airport NOTAM audit](../../src/layers/notams/README.md#frozen-1000-airport-regression)
+`npm run test:notams:corpus` runs the [frozen 1,000-airport NOTAM audit](../../src/layers/notams/validation.md#frozen-1000-airport-regression)
 and the [U.S. ARTCC area/obstruction replay](../../test/fixtures/notams-us-artcc/README.md).
 Both are also included in `npm test` and CI verification. The compressed local
 fixture requires no network, credentials or browser; focused semantic cases run
@@ -418,7 +418,7 @@ service and per-test fixtures remain enabled. Do not use this option for native
 weather, prog, radar or full-suite verification. `ZLAYER_TEST_SKIP_WEATHER=1`
 instead disables report/forecast weather endpoints and is only suitable for
 non-weather tests. The independent airport-station reference fixture remains
-available so Navigation discovery can run without native weather preparation.
+available so NavData discovery can run without native weather preparation.
 
 On Linux without `DISPLAY`, pass `--headed` in an affected group to have the runner
 use Xvfb for that group. The standard single-suite commands still prepare their own
@@ -472,7 +472,7 @@ Interactive browser fixtures, served by Vite but excluded from ordinary builds:
 - `/test/browser/ahrs-drums.html`: rolling instrument digits and rollover transitions.
 - `/test/browser/graphics.html`: pixel/alpha checks and worker-transfer benchmarks.
 
-Publisher commands run in `faa-regs`, not this app. `npm run build:nav` rebuilds
+Run publisher commands from the `faa-downloader` root. `npm run build:nav` rebuilds
 current navigation, preferred/TEC routes, SID/STAR topology and packaged history;
 local dated rebuilds use the source options in [contracts](../data/contracts.md).
 Build missing supplement metadata with

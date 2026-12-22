@@ -2,21 +2,17 @@
 
 [Documentation](../../../docs/README.md) / Plugins / obstructions
 
-Route context follows the optional Routes public API through the
-[core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
-Disabling Routes removes corridor context while viewport/height-based display continues.
+**Obstructions** shows FAA Daily Digital Obstacle File points. It defaults
+to on and saves its setting independently of Terrain and NavData.
 
-The independent `src/layers/obstructions/` module adds FAA Daily Digital Obstacle
-File points to the map. Its **Obstructions** switch is enabled by default and
-persists independently of terrain and navigation switches.
-
-Symbols and labels appear throughout the viewport according to height **AGL**,
-independently of their MSL elevation or proximity to a route. A route is not
-required. Taller structures stay visible farther out; the 500-foot floor starts
-at the VFR waypoint (`VPxxx`) zoom threshold:
+Across the viewport, visibility depends on height **above ground** (AGL).
+Labels show top elevation **above mean sea level** (MSL) and height AGL.
+From zoom 7 up, points can appear without a route. The 500 ft cutoff
+starts at the VFR waypoint (`VPxxx`) zoom threshold.
 
 | Map zoom | Minimum height AGL |
 | --- | --- |
+| Below 7 | Route corridor only |
 | 7 to below 8 | 2,000 ft |
 | 8 to below 9 | 1,500 ft |
 | 9 to below 10 | 1,000 ft |
@@ -28,11 +24,12 @@ selects eligible points before sending them to the map; matching map filters and
 opacity expressions update symbols and labels as the view zooms, including while
 updated worker results are pending.
 
-At wider zooms, a route **additionally** shows obstructions at least 500 feet AGL
-using the terrain corridor's opacity: full strength within 4 NM of displayed route
-geometry, smoothly fading to zero at 8 NM. Once an obstruction qualifies by its AGL
-zoom threshold, it is fully visible regardless of route distance. Below zoom 7,
-only route context is shown. Route recommendations use the same preview plans as terrain.
+The route corridor adds obstacles at least 500 ft AGL along displayed routes,
+even below zoom 7. [Routes](../routes/README.md) supplies the plans through the
+[plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+Disabling Routes removes only this corridor. As in [Terrain](../terrain/README.md#route-display),
+opacity is full within 4 NM and fades smoothly to zero at 8 NM. Once an obstruction qualifies by its AGL
+zoom threshold, it is fully visible regardless of route distance. Route recommendations use the same preview plans as terrain.
 Displayed planning connections across unresolved gaps, approach depictions and
 extensions participate just as they do in Terrain; they do not resolve the gap or
 add flown distance. Endpoints are rounded, and dateline crossings wrap correctly.
@@ -55,8 +52,8 @@ immediately remove old corridor contributions while retaining height-eligible
 points. A warm buffer survives an obsolete refill failure. Status counts exclude
 prefetched points and use current viewport/height/corridor eligibility. Disable or
 unmount releases the worker. Each request covers at most four viewport areas before
-clipping; local density determines feature count. Navigation still retains complete
-reference data and an eligible render collection; it does not stream by viewport.
+clipping; local density determines feature count. NavData retains complete
+collections for requested layers and prepares eligible features for rendering.
 
 Map-source processing failures are separate from worker/download failures. They
 hide the failed display, report an error and retry the retained collection once
@@ -157,7 +154,7 @@ recovery. `/test/browser/obstructions.html` is the visual fixture.
 
 ## Publisher numeric index
 
-The `faa-regs` publisher emits an optional `index` beside the authoritative gzip
+The `faa-downloader` publisher emits an optional `index` beside the authoritative gzip
 GeoJSON after validating the entire source, including duplicates and invalid
 records below the 500 ft floor. Both artifacts come from the same source traversal.
 `index` contains `format: "zlayer-obstructions"`, `version: 1`,
@@ -180,9 +177,10 @@ Records retain source ordering; duplicate checks do not assume sorted IDs.
 Zero eligible records produce a valid 8-byte index. Changes to fields, symbol
 semantics or the height floor require a new index version.
 
-Publisher implementation lives in the sibling `faa-regs` checkout's
-`build-obstacles.ts` and `lib/obstacle-index.ts`; publishing a new feed is a separate
-operation. `test/fixtures/obstructions/publisher-v1.*` records a synthetic CSV and
-actual publisher output used by client interoperability tests. Legacy conversion,
-offline cache reuse and code-upgrade migration (including denied publication), malformed parent/artifact identities, duplicate retained IDs,
-pre-download admission and exact allocation are covered by `test/obstructions.test.ts`.
+The publisher uses `build-obstacles.ts` and `lib/obstacles/obstacle-index.ts`
+in `faa-downloader`. Publishing a new feed is a separate operation.
+`test/fixtures/obstructions/publisher-v1.*` pairs a synthetic CSV with
+actual publisher output. `test/obstructions.test.ts` covers interoperability,
+legacy conversion, offline reuse, upgrade migration (including denied
+publication), malformed parent and artifact identities, duplicate retained
+IDs, pre-download admission and exact allocation.

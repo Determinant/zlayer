@@ -1,10 +1,9 @@
 # Route point identification
 
-Status: **implemented locally**. The [route guide](README.md#alternative-point-identification)
-describes the editing controls. This guide defines radial/bearing input, geometry,
-saved references and export precision, with design rationale and remaining
-qualification from the original proposal. External application/device qualification
-remains separate from local automated checks.
+The [route guide](README.md#alternative-point-identification) covers the
+editing controls. This guide explains the implemented radial and bearing
+syntax, geometry, saved references and export precision. Local automated
+checks leave external applications and physical devices unqualified.
 
 ## One position, several descriptions
 

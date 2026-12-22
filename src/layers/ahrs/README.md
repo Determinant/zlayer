@@ -2,19 +2,16 @@
 
 [Documentation](../../../docs/README.md) / Plugins / ahrs
 
-The optional Routes public API supplies the committed route for the HSI through the
-[core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
-Disabling Routes removes route guidance while AHRS and its independent GPS lease remain active.
+**Experimental. The instruments have not been validated in flight.**
+[Validation](validation.md) separates synthetic tests, browser integration,
+native/WASM agreement and the remaining physical checks.
 
-This folder owns the estimator, browser motion adapter, calibration, attitude and
-GPS instruments, HSI, controls and local recordings. It has no runtime or build
-dependency on the standalone `zlayer-ahrs` repository. ZLayer code uses the project's
-[AGPL-3.0-only license](../../../LICENSE). The live estimation core vendors
-[PX4 EKF2 v1.17.0](estimator/px4/README.md) under its retained BSD-3-Clause
-notices; the shipped [third-party notice](../../../public/licenses/px4.txt) covers the binary.
-Offline replay requires the matching estimator revision; see the
-[recording contract](recording.md#offline-estimator-replay).
-The tool is experimental and has not been validated in flight.
+AHRS runs the motion adapter, calibration, estimator, attitude and GPS
+instruments, HSI and local recorder. It can run with Ownship and Routes
+disabled. The HSI follows the committed plan from [Routes](../routes/README.md).
+Disabling Routes clears guidance while the instruments keep their GPS lease.
+[Ownship](../ownship/README.md) can request heading assistance separately
+through the [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
 
 ## Contents
 
@@ -28,18 +25,20 @@ The tool is experimental and has not been validated in flight.
 - [Relative magnetic fusion](#relative-magnetic-fusion)
 - [Verification](#verification)
 
-The [PX4 port guide](estimator/px4/README.md) owns the upstream pin, browser
-capabilities, patches, build and estimation strategy. See [validation](validation.md)
-for checks and unresolved evidence gaps, and [recordings](recording.md) for capture/replay.
+The [PX4 port guide](estimator/px4/README.md) documents the EKF2 v1.17.0
+pin, browser adaptations, build and estimation strategy. The vendored code
+retains its BSD-3-Clause notices, including the [binary notice](../../../public/licenses/px4.txt).
+ZLayer code uses [AGPL-3.0-only](../../../LICENSE). Building and running AHRS
+requires no standalone `zlayer-ahrs` checkout. [Recordings](recording.md)
+support [offline replay](recording.md#offline-estimator-replay) with the
+matching estimator revision.
 
 ## Display principles
 
-**Show what is available and flag its limitations.** Availability and confidence
-are separate decisions for each reading. A red cross communicates uncertainty or
-a missing input; it must not blank other information that the instruments can
-still provide. Keep available attitude, heading and route information visible
-beneath the warning. Leave a value unavailable only when its own required inputs
-or usable retained reference are missing.
+**Judge each reading separately.** A red cross flags uncertainty or missing
+input. It must leave usable attitude, heading and route information visible
+beneath the warning. Blank a reading only when its own inputs and usable
+retained reference are missing.
 
 **The HSI should have a smooth geographic heading whenever one can be established.**
 Usable GPS track can initialize an estimated heading; calibrated gyros carry it

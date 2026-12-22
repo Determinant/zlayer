@@ -1,4 +1,4 @@
-import type { AirspaceLimit, NotamQuery, NotamSnapshot, NotamRecord, TfrArea, TfrNotice } from '@zlayer/contracts';
+import type { AirspaceLimit, NavigationLayerId, NotamQuery, NotamSnapshot, NotamRecord, TfrArea, TfrNotice } from '@zlayer/contracts';
 import type { LayerStore } from '../../core/layers/store';
 import type { MapContextAction } from '../../core/map/selection';
 
@@ -24,18 +24,23 @@ export type NotamMapPreview = {
   highlight(key: string): () => void;
   release(): void;
 };
-export type NotamsApi = {
-  contextActions(point: { x: number; y: number }): MapContextAction[];
+/** Airport, navaid and plate readers only need notice queries and chart feedback. */
+export type NotamReaderApi = {
   readonly state: LayerStore<NotamsState>;
   /** Temporary geometry/direction cues accepted by the map; empty on clear, failure or teardown. */
   readonly charted: LayerStore<readonly string[]>;
   /** Complete national TFR notices whose boundaries the current map has accepted. */
   readonly chartedTfrs: LayerStore<readonly TfrNotice[]>;
-  /** Shared national source and clock; consumers do not acquire another TFR feed. */
-  readonly tfrs: LayerStore<TfrDisplayState>;
   /** Each mounted consumer owns a release function; offline demand still updates time labels. */
   retain(query: NotamQuery, online: boolean): () => void;
   /** Visible readers lease temporary map context separately from cached query demand. */
   previewChart(): NotamMapPreview;
+};
+
+export type NotamsApi = NotamReaderApi & {
+  readonly navDataDemand?: LayerStore<readonly NavigationLayerId[]>;
+  contextActions(point: { x: number; y: number }): MapContextAction[];
+  /** Shared national source and clock for route profiles. */
+  readonly tfrs: LayerStore<TfrDisplayState>;
   retry(): void;
 };

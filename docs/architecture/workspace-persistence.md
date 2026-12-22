@@ -33,11 +33,19 @@ lifecycles.
 | Offline inventory and editions | Browsing cycle selection, saved regions and their committed data editions, document caches, recordings | Dedicated IndexedDB/Cache Storage owners; see [offline storage](../features/offline-storage.md) |
 
 Plugin UI keys use `zlayer-plugin:<plugin-id>:<key>` and `{ version: 1, value }`.
-This includes routes, plates, AHRS, terrain's last altitude and navigation's feature
+This includes routes, plates, AHRS, terrain's last altitude and NavData's feature
 tabs. Host UI records (panels, selection, map orientation, activation and shell) retain
 `zlayer-ui:<key>`. Core assigns plugin namespaces and performs record I/O; features
 own decoding and migration. The [plugin storage contract](layer-plugins.md#persistent-state)
 describes isolation and the compatibility reads from former global keys.
+
+## Renamed plugins
+
+NavData recognizes its former `navigation` ID in the disabled plugin list.
+The next activation change writes `navdata`. Preferences and detail tabs read
+the current namespace first, then the former namespace, then older global keys.
+Validated legacy records migrate on read. The station cache can read its
+former slot and writes the current slot on refresh.
 
 ## Saving and restoration
 

@@ -74,9 +74,9 @@ alone. Graphical TFRs use a separate FAA source, lock and journal.
 
 | GET or HEAD under `/info-server/api/notams/` | Scope |
 | --- | --- |
-| [`airports?faaId=SFO&icaoId=KSFO`](../../src/layers/notams/README.md#airport-query-contract) | Supply at least one airport identifier. |
-| [`navaids?navaidId=SAU`](../../src/layers/notams/README.md#navaid-query-contract) | Exact domestic affected station. Excludes airport filings and procedure dependencies. |
-| [`regions?artccId=ZOA&firId=KZOA`](../../src/layers/notams/README.md#regional-query-contract) | Supply either or both filing locations. Results combine both sets. FIR-only coverage is incomplete. |
+| [`airports?faaId=SFO&icaoId=KSFO`](../../src/layers/notams/collection.md#airport-query-contract) | Supply at least one airport identifier. |
+| [`navaids?navaidId=SAU`](../../src/layers/notams/collection.md#navaid-query-contract) | Exact domestic affected station. Excludes airport filings and procedure dependencies. |
+| [`regions?artccId=ZOA&firId=KZOA`](../../src/layers/notams/collection.md#regional-query-contract) | Supply either or both filing locations. Results combine both sets. FIR-only coverage is incomplete. |
 | [`tfrs`](../../src/layers/notams/README.md#persistent-tfr-chart) | National graphical snapshot with boundaries, schedules, text and any unresolved details. |
 
 The first three return 503 when NMS is disabled, misconfigured or still

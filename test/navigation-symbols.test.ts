@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createExpression } from '@maplibre/maplibre-gl-style-spec';
-import { FIX_ICON_IMAGE, NAVAID_ICON_IMAGE, NAVIGATION_ICON_IDS } from '../src/layers/navigation/symbols';
+import { FIX_ICON_IMAGE, NAVAID_ICON_IMAGE, NAVIGATION_ICON_IDS } from '../src/layers/navdata/map/symbols';
 
 test('FAA waypoint types and RNAV charting remarks select stars, including RNAV reporting points', () => {
   const compiled = createExpression(FIX_ICON_IMAGE, 'layers[0].layout.icon-image');

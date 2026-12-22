@@ -2,11 +2,10 @@
 
 [AWC Weather](../README.md) / Observations
 
-PIREPs is an independently toggled weather product, initially off, with its own
-core tab beside Radar and Progs. It includes the aircraft reports available in
-AWC's feed, preserving routine/urgent PIREP, AIREP and other supplied report types.
-AWC describes coverage as primarily the US and North Atlantic; this is not a
-CONUS-only product and empty space does not establish an absence of weather.
+The **PIREP** tab opens beside Radar and Progs. Its switch defaults to off.
+AWC supplies routine and urgent PIREPs, AIREPs and other aircraft reports,
+primarily over the US and North Atlantic. Reports can appear outside CONUS.
+An empty map cannot rule out weather.
 
 ## Source and delivery
 
@@ -328,9 +327,15 @@ remarks and partial descriptions cannot supply the location. Missing or ambiguou
 airports stay unresolved, and bare published identifiers such as `DEP` or `DEP4`
 retain reference precedence.
 
-`location-references.ts` indexes the workspace's edition-qualified airport/NAVAID
-and five-letter fix data. PIREP enablement requests these even with navigation symbols
-hidden, sharing the navigation caches without requesting unrelated airway topology.
+### Reference data
+
+Once weather is active, enabling PIREPs requests regional airports, NAVAIDs
+and fixes through the [workspace bridge](../../../workspace/use-navdata-demand.ts).
+This works with NavData disabled and leaves hidden symbols and airway topology
+off. [Location references](location-references.ts) index the edition-qualified
+collections, including five-letter fixes. Disabling PIREPs releases its share
+of the demand. Other consumers can keep the same collections.
+
 The airport and NAVAID collections must arrive before resolving standard references, avoiding transient airport/VOR
 alias confusion. A unique VOR takes precedence over a three-letter airport alias;
 an exact ICAO airport ID stays an airport reference. The FAA's K-prefixed VHF form

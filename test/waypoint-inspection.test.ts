@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { Map as MapLibreMap } from 'maplibre-gl';
 import type { FeatureCollection } from 'geojson';
 import type { GeoPointFeature } from '@zlayer/contracts';
-import { createWaypointInspectionLayer } from '../src/layers/navigation/waypoint-inspection';
+import { createWaypointInspectionLayer } from '../src/layers/navdata/map/waypoint-inspection';
 import { focusedLayerId } from '../src/core/map/focus';
 
 test('inspection keeps labels with coordinates and hides failed or pending clears', async t => {

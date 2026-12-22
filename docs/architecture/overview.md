@@ -9,7 +9,7 @@ durable FAA NMS and graphical TFR snapshots with separate request-admission stat
 It has no account service or per-user backend.
 
 ```text
-FAA sources ──► faa-regs builder ──► dated static files ──► charts.tedyin.com ──► PWA
+FAA sources ──► faa-downloader ────► dated static files ──► charts.tedyin.com ──► PWA
 AWC reports / advisories ────────────────────► TypeScript info server ──────────┘
 AWC/WPC analysis / forecast GeoJSON ─────────► TypeScript info server ──────────┘
 NOAA IFI on NOMADS ──────────────────────────► TypeScript info server ──────────┘
@@ -37,7 +37,7 @@ Device Motion API ────────────────────�
 
 ### Publishers
 
-- `faa-regs` builds chart MBTiles, normalized navigation GeoJSON, airway JSON, the
+- `faa-downloader` builds chart MBTiles, normalized navigation GeoJSON, airway JSON, the
   complete d-TPP catalog, and combined electronic paper TPPs. Optional exports include
   preferred/TEC routes, terminal/approach geometry, route history and magnetic-model
   coefficients. Feed-wide terrain and obstruction products have independent versions.
@@ -89,7 +89,7 @@ Immutable reference loaders use `ResourceCache` for in-flight coalescing, bounde
 retention and retry after failure. Durable JSON reads choose one policy:
 `cache-first`, `network-first` with a validated fallback, `network-only` for a
 required refresh, or `cache-only` for legacy saved references. Required persistence
-and pinning the validated response are independent of that read policy. Navigation caches raw exports before deriving
+and pinning the validated response are independent of that read policy. NavData caches raw exports before deriving
 coverage views. Route planning and recommendations share resource loading and reuse
 resolvers for identical inputs while preserving their distinct product/retry policies.
 `WorkerClient` owns RPC deadlines, error/messageerror handling and termination for
@@ -103,7 +103,7 @@ Its presentation can be map imagery, weather circles and airport details, or a s
 procedure panel. A MapLibre style layer is only a rendering primitive within a product.
 
 Source is grouped by product under `src/layers/`: `charts/`, `metar-taf/`,
-`weather-awc/`, `plates/`, `notams/`, `navigation/`, `routes/`, `glide/`, `terrain/`,
+`weather-awc/`, `plates/`, `notams/`, `navdata/`, `routes/`, `glide/`, `terrain/`,
 `obstructions/`, `ownship/`, `ahrs/`, and `ruler/`. Each folder
 exposes internal entry points; these are still evolving, not a stable framework API.
 Map adapters and the chart service-worker adapter have separate entry points so the
@@ -177,7 +177,7 @@ their catalogs. HTTP forecast reads only serve saved output; report/advisory
 queries share their own cached acquisition. The
 [weather guide](../../tools/info-server/weather.md) describes update and storage limits.
 
-[FAA NMS collection](../../src/layers/notams/README.md#info-server-integration)
+[FAA NMS collection](../../src/layers/notams/collection.md#info-server-integration)
 runs optionally in that same info server process and exposes read-only `/info-server/api/notams/` routes.
 Its credentials, request admission and durable dataset/quota state are owned by a
 separate NMS module, outside weather cache eviction and release cache swaps.

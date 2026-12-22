@@ -4,7 +4,7 @@ import type { FeatureCollection } from 'geojson';
 import type { Map as MapLibreMap, LayerSpecification } from 'maplibre-gl';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { nearbyVorStations, radialReference } from '@zlayer/domain';
-import { createNavaidIdentificationLayer, identificationGeoJson } from '../src/layers/navigation/identification-layer';
+import { createNavaidIdentificationLayer, identificationGeoJson } from '../src/layers/navdata/identification/identification-layer';
 
 const point: GeoPointFeature = { type: 'Feature', properties: { kind: 'fix', ident: 'POINT' },
   geometry: { type: 'Point', coordinates: [-179.8, 0] } };

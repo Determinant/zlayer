@@ -38,6 +38,15 @@ test('identical local names and document IDs stay isolated across plugin scopes 
   assert.throws(() => layerPlugins([first, first].map(storage => ({ definition: { id: 'first', title: 'First' }, storage }))), /Duplicate layer plugin/);
 });
 
+test('plugin registration reserves former storage IDs before reading preferences', () => {
+  const renamed = (id: string) => ({ definition: { id, title: id },
+    storage: createPluginStorage(id, undefined, { previousId: 'former' }) });
+  const former = { definition: { id: 'former', title: 'Former' } };
+  assert.throws(() => layerPlugins([renamed('one'), former]), /Duplicate layer plugin/);
+  assert.throws(() => layerPlugins([former, renamed('one')]), /Duplicate layer plugin/);
+  assert.throws(() => layerPlugins([renamed('one'), renamed('two')]), /Duplicate layer plugin/);
+});
+
 test('UI migration copies valid intent once; current invalid/newer records never resurrect legacy choices', t => {
   const { values } = setup(t);
   const scope = createPluginStorage('test', name => name === 'open' ? 'legacy-open' : undefined);
@@ -240,4 +249,32 @@ test('view retention bounds identities, preserves other records and cannot resur
   assert.equal(scope.ui('view:a', true, isBoolean).read(), false);
   assert.equal(scope.ui('view:c', false, isBoolean).read(), true);
   assert.equal([...values.keys()].filter(key => key.startsWith('zlayer-plugin:bounded:view:')).length, 2);
+});
+
+test('NavData adopts Navigation settings, tabs, station cache and disabled intent', async t => {
+  const { values } = setup(t);
+  const { pluginStorage } = await import('../src/layers/navdata/storage');
+  const { navDataPreferences } = await import('../src/layers/navdata/preferences');
+  const { pluginActivation } = await import('../src/core/layers/activation');
+  const policy = pluginActivation([{ definition: { id: 'navdata', title: 'NavData' }, storage: pluginStorage }]);
+  assert.deepEqual(policy.normalize(['navigation']), ['navdata']);
+  assert.deepEqual(policy.change(['navigation'], 'navdata', true), []);
+  values.set('zlayers-map-preferences-v1', JSON.stringify({ visibility: { airports: true } }));
+  values.set('zlayer-plugin:navigation:preferences', JSON.stringify({ version: 2, visibility: { airports: false } }));
+  assert.equal(navDataPreferences.read().visibility.airports, false);
+  assert.equal(JSON.parse(values.get('zlayer-plugin:navdata:preferences')!).visibility.airports, false);
+  values.set('zlayer-plugin:navigation:airport-stations', 'saved');
+  const stations = pluginStorage.slot('airport-stations');
+  assert.equal(stations.read(), 'saved');
+  stations.write('updated');
+  assert.equal(stations.read(), 'updated');
+  const name = 'feature-tab:KSNS';
+  values.set('zlayer-ui:' + name, JSON.stringify({ version: 1, value: 'plates' }));
+  values.set('zlayer-plugin:navigation:' + name, JSON.stringify({ version: 1, value: 'notams' }));
+  const tab = pluginStorage.ui<string>(name, 'info', (value): value is string => typeof value === 'string');
+  assert.equal(tab.read(), 'notams');
+  assert.equal(values.has('zlayer-plugin:navigation:' + name), false);
+  assert.equal(values.has('zlayer-ui:' + name), false);
+  tab.write('info');
+  assert.equal(tab.read(), 'info');
 });

@@ -26,16 +26,20 @@ export function createNotamsPlugin() {
   const clearSelection = () => selection.publish([]);
   let inspectAt: ((point: { x: number; y: number }) => TfrAreaSelection[]) | undefined;
   const previews = createNotamMapPreviews();
+  const navDataDemand = selectLayerStore(previews.state, records => records.length ? ['airports', 'navaids'] as const : [] as const);
   const content = combineLayerStores(previews.state, client.state, (records, state) => ({ records, now: state.now }));
   const highlighted = combineLayerStores(content, previews.highlighted, (content, highlighted) => ({ ...content, highlighted }));
   const mapInput = combineLayerStores(highlighted, references, (content, references) => ({ ...content, references }));
   const tfrInput = combineLayerStores(tfrs.state, previews.highlightedTfr, (state, highlighted) => ({ ...state, highlighted }));
-  const stop = () => { clearSelection(); previews.clear(); client.stop(); tfrs.stop(); };
+  const stop = () => {
+    clearSelection(); previews.clear(); client.stop(); tfrs.stop();
+    previous = undefined; resolve = undefined;
+  };
   return {
     definition: { id: 'notams', title: 'NOTAMs' }, storage: pluginStorage, input,
     publicApi(scope) {
       client.start(); tfrs.start(); scope.add(stop);
-      return { contextActions: scope.command(point => {
+      return { navDataDemand: scope.store(navDataDemand), contextActions: scope.command(point => {
         const selected = inspectAt?.(point) ?? [];
         if (!selected.length) return [];
         return [{ id: 'notams:inspect-tfr', label: 'Inspect TFRs', select: scope.command(() => {

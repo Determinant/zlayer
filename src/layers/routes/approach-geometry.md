@@ -43,7 +43,7 @@ Keep responsibilities in the existing boundaries:
 
 | Component | Responsibility |
 | --- | --- |
-| `faa-regs/lib/approach-routes.ts` | Decode source fields, resolve scoped references, preserve branches, and report missing source data. No drawing assumptions. |
+| `faa-downloader/lib/nav/approach-routes.ts` | Decode source fields, resolve scoped references, preserve branches, and report missing source data. No drawing assumptions. |
 | `packages/contracts/src/approach-routes.ts` | Validate the exported meanings, units, reference identities and data revision. |
 | `packages/domain` | Select an entry and interpret its ordered legs using reusable geometry functions and one schematic policy. |
 | Route/map/terrain adapters | Consume the shared result. No second interpretation of FAA leg semantics. |

@@ -2,8 +2,13 @@ import { LayerScope, type Dispose } from './scope';
 import { createLayerStore, type LayerStore } from './store';
 import type { LayerEvents } from './events';
 
+type Binding<T> = { getSnapshot(): unknown; publish: (value: T) => void };
+
 export type PluginBridge<Apis> = {
   get<K extends keyof Apis & string>(id: K): Apis[K] | undefined;
+  bindApi<K extends keyof Apis & string>(id: K, target: Binding<Apis[K] | undefined>): Dispose;
+  bindStore<K extends keyof Apis & string, T>(id: K, select: (api: Apis[K]) => LayerStore<T> | undefined,
+    target: Binding<T>, fallback: T): Dispose;
   /** Called immediately, on provider changes, and when explicitly retrying a failure. */
   watch<K extends keyof Apis & string>(id: K,
     connect: (api: Apis[K] | undefined, scope: PluginScope) => void): Dispose;
@@ -66,6 +71,11 @@ export class PluginScope extends LayerScope {
 type Provider = { api: unknown; scope: PluginScope };
 type Watch = { update(): void; retry(): void };
 
+/** A disconnect disposes the old connection before reporting the missing provider. */
+function resetBinding<T>(target: Binding<T>, fallback: T) {
+  if (!Object.is(target.getSnapshot(), fallback)) target.publish(fallback);
+}
+
 /** The same recovery policy for a plugin registration and workspace-owned scopes. */
 function createConnectionRecovery(report: (error: unknown) => void) {
   const failed = new Map<Watch, PluginConnectionFailure>();
@@ -107,8 +117,20 @@ export class PluginRegistry<Apis> {
   }
 
   #forScope(owner: LayerScope, onFailure: (watch: Watch, failure: PluginConnectionFailure | undefined) => void): PluginBridge<Apis> {
-    return {
+    const bridge: PluginBridge<Apis> = {
       get: id => owner.signal.aborted ? undefined : this.#providers.get(id)?.api as Apis[typeof id] | undefined,
+      bindApi: (id, target) => bridge.watch(id, (api, connection) => {
+        if (api === undefined) return resetBinding(target, undefined);
+        connection.add(() => resetBinding(target, undefined));
+        target.publish(api);
+      }),
+      bindStore: (id, select, target, fallback) => bridge.watch(id, (api, connection) => {
+        if (api === undefined) return resetBinding(target, fallback);
+        connection.add(() => resetBinding(target, fallback));
+        const source = select(api);
+        if (source) connection.observe(source, target.publish);
+        else resetBinding(target, fallback);
+      }),
       watch: (id, connect) => {
         if (owner.signal.aborted) return () => {};
         let previous: Provider | undefined;
@@ -155,6 +177,7 @@ export class PluginRegistry<Apis> {
         return stop;
       },
     };
+    return bridge;
   }
 
   registration<K extends keyof Apis & string>(id: K,

@@ -110,7 +110,7 @@ details open the selected procedure or minimums page directly. Layers show their
 data source and valid time, and flag stale, incomplete or unavailable data. The
 [design principles](docs/product/direction.md) explain these choices.
 
-`faa-regs` generates the FAA chart, NASR and d-TPP feed. ZLayer reads chart coverage
+`faa-downloader` generates the FAA chart, NASR and d-TPP feed. ZLayer reads chart coverage
 from its manifests and provides the map, routing, weather, procedure viewer and
 offline storage. The basemap stays visible outside the available chart coverage.
 

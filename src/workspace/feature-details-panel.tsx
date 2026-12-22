@@ -2,9 +2,9 @@ import type { GeoPointFeature, ProcedureResourceRecord } from '@zlayer/contracts
 import { radialReference, featureIdent, routeIdentificationKey, type NearbyVor } from '@zlayer/domain';
 import type { CatalogReadSource, SavedSupplement } from './read-context';
 import { PANEL_LAYOUT } from './panel-layout';
-import { FeatureDetailCard } from '../layers/navigation/detail-card';
-import { AirportRunways } from '../layers/navigation/airport-runways';
-import { NearbyNavaids } from '../layers/navigation/nearby-navaids';
+import { FeatureDetailCard } from '../layers/navdata/details/detail-card';
+import { AirportRunways } from '../layers/navdata/details/airport-runways';
+import { NearbyNavaids } from '../layers/navdata/identification/nearby-navaids';
 import { AirportPlates, type ProcedureSelection } from '../layers/plates';
 import { hasAirportPlates } from '../layers/plates/data';
 import { AirportWeather, AirportRunwayWeather, type MetarClient } from '../layers/metar-taf';
@@ -14,7 +14,7 @@ import { RouteIdentificationChoices } from '../layers/routes/identification-pick
 import { routePointForFeature } from '../layers/routes/selection';
 import { WaypointElevation } from '../layers/terrain/waypoint-elevation';
 import type { WeatherStationReference } from '../layers/metar-taf/airport-weather';
-import type { NotamsApi } from '../layers/notams/public';
+import type { NotamReaderApi } from '../layers/notams/public';
 import { useAirportNotamView, NavaidNotams, airportNotamQuery, airportNotamRegion, PlateNotamCount } from '../layers/notams/ui';
 
 type FeatureDetailsPanelProps = {
@@ -31,7 +31,7 @@ type FeatureDetailsPanelProps = {
   route: FeatureRoute;
   onClose: () => void;
   onOpenProcedure: (selection: ProcedureSelection) => void;
-  notamsApi?: NotamsApi | undefined;
+  notamsApi?: NotamReaderApi | undefined;
   features?: { routes: boolean; weather: boolean; terrain: boolean; plates: boolean };
 };
 
@@ -40,7 +40,7 @@ export function FeatureDetailsPanel({ feature, catalog, metarClient, airportStat
   editionUnavailable = false, identification, onIdentificationChange, route, onClose, onOpenProcedure, notamsApi,
   features = { routes: true, weather: true, terrain: true, plates: true } }: FeatureDetailsPanelProps) {
   const ident = featureIdent(feature);
-  const notamQuery = hasAirportPlates(feature) ? airportNotamQuery(feature.properties) : undefined;
+  const notamQuery = airportNotamQuery(feature);
   const airportNotams = useAirportNotamView({ api: notamsApi, query: notamQuery, region: airportNotamRegion(feature.properties) });
   const point = features.routes ? routePointForFeature(route.plan, feature, route.pointId) : undefined;
   const entry = point && route.plan.entries.find(value => value.id === point.source.entryId);

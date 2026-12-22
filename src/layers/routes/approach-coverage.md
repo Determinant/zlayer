@@ -248,10 +248,16 @@ complete or operationally validated geometry.
 
 ## Audit method and reproduction
 
-Use Node/tsx dependencies and Python 3's standard library with a complete matching
-cycle directory. The audit requires `tpp/catalog.json`,
-`nav/terminal-procedures.json`, `nasr/FAACIFP18`, and the matching CIFP ZIP containing
-the FAA excluded-procedure workbook. It validates source editions before scanning.
+Run the [IAP audit](../../../tools/audit-iap-coverage.mjs) with Node/tsx and
+Python 3's standard library. Put these files from one cycle in the input directory.
+
+- `tpp/manifest.json` and the chart catalog it names (legacy default `tpp/catalog.json`)
+- `nav/manifest.json` and the `terminal-procedures` file it names
+- `nasr/FAACIFP18` and `nasr/CIFP_YYMMDD.zip` with the excluded-procedure workbook
+
+The audit checks editions and, for schema 2, file hashes and the link between
+chart associations and the terminal product. [Rebuild navigation before the
+chart catalog](terminal-procedures.md#build-and-refresh) when those differ.
 
 ```sh
 node --import=tsx tools/audit-iap-coverage.mjs tmp/iap-matching-cycle-2609 tmp/ca-iap.json CA
@@ -259,9 +265,9 @@ node --import=tsx tools/audit-iap-coverage.mjs tmp/iap-matching-cycle-2609 tmp/a
 node --import=tsx tools/audit-iap-coverage.mjs tmp/iap-matching-cycle-2609 tmp/us-iap.json '*'
 ```
 
-The example directory contains the rebuilt approach export and links to the
-original cycle's catalog and NASR inputs. Rebuild with the current
-`faa-regs/lib/approach-routes.ts` before measuring changes that require new fields.
+The example uses a rebuilt approach export and links to the matching catalog
+and NASR inputs. For changes that need new source fields, rebuild with the
+current `faa-downloader/lib/nav/approach-routes.ts` before comparing results.
 Each command writes detailed JSON and a companion chart CSV, including source and
 implementation hashes. Keep generated scans, plate downloads, comparison ledgers
 and dated working reports in ignored `tmp/` or outside the repository.

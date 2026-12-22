@@ -5,7 +5,7 @@
 ZLayer builds to a static `dist/` and deploys a small Node 24 info gateway
 behind an HTTPS reverse proxy. The [Docker hosting setup](#docker-hosting-and-staged-migration)
 uses Caddy; an nginx API snippet is also provided. It has no dependency on a local
-`faa-regs` checkout. App code, lazy viewers, PDF.js/MapLibre/SQLite workers,
+`faa-downloader` checkout. App code, lazy viewers, PDF.js/MapLibre/SQLite workers,
 WASM, UI fonts and icons are bundled locally and precached by the production service worker.
 `tools/dev-proxy.ts` is development tooling, not part of the deployment.
 

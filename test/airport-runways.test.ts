@@ -4,7 +4,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { windForRunway } from '../src/layers/metar-taf/metar/runway-wind';
-import { AirportRunways } from '../src/layers/navigation/airport-runways';
+import { AirportRunways } from '../src/layers/navdata/details/airport-runways';
 import { RunwayWind, createRunwayWeather, bestWindRunwayEnds } from '../src/layers/metar-taf';
 
 function renderRunways(feature: GeoPointFeature) {

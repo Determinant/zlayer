@@ -92,7 +92,7 @@ for (const touch of [false, true]) test.describe(`selection focus (${touch ? 'to
     await expect(marker(page).locator('.selection-marker-label')).toHaveText('CMA');
     await page.getByLabel('Settings and offline downloads').click();
     await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
-    const navigation = page.locator('.plugin-row[data-plugin="navigation"]').getByRole('switch');
+    const navigation = page.locator('.plugin-row[data-plugin="navdata"]').getByRole('switch');
     await navigation.click();
     await expect(marker(page)).toHaveCount(0);
     await navigation.click();

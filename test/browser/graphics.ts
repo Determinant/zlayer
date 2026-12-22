@@ -7,8 +7,8 @@ import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contrac
 import { createRouteResolver } from '@zlayer/domain';
 import { createMbtilesReader } from '../../src/layers/charts/mbtiles-reader';
 import { renderRegionalTile } from '../../src/layers/charts/regional-tiles';
-import { installNavigationLayers } from '../../src/layers/navigation/renderer';
-import { createNavigationIcon, NAVIGATION_ICON_IDS } from '../../src/layers/navigation/symbols';
+import { installNavigationLayers } from '../../src/layers/navdata/map/renderer';
+import { createNavigationIcon, NAVIGATION_ICON_IDS } from '../../src/layers/navdata/map/symbols';
 import { installMetarLayers } from '../../src/layers/metar-taf/metar/renderer';
 import { installRouteLayers } from '../../src/layers/routes/map-layers';
 import { syncRoute } from '../../src/layers/routes/renderer';

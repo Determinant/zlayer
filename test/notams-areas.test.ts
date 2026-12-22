@@ -117,8 +117,19 @@ test('reference polygons resolve every vertex and invalidate geometry when navig
 test('named centers need exact published identities; airport associations disambiguate a co-named VOR', () => {
   const airport: GeoPointFeature = { type: 'Feature', id: 'airport:TST', geometry: { type: 'Point', coordinates: [-77.1, 39.1] },
     properties: { kind: 'landing-facility', faaId: 'TST', icaoId: 'KTST' } };
-  const references = createNotamAreaReferences(navigation([station()], [airport]));
+  const data = navigation([station()], [airport]);
+  const references = createNotamAreaReferences(data);
   const record = notice({ text: 'AIRSPACE PJE WI AN AREA DEFINED AS 2NM RADIUS OF TST SFC-6500FT' });
+  const onlyStations = createNotamAreaReferences({ navaids: data.navaids! });
+  const onlyAirports = createNotamAreaReferences({ airports: data.airports! });
+  assert.equal(notamArea(record, onlyStations), undefined);
+  assert.equal(notamArea({ ...record, icaoLocations: [] }, onlyAirports), undefined);
+  assert.deepEqual(notamArea(record, onlyAirports)?.labelPosition, airport.geometry.coordinates);
+  const partial = navigation([station()]);
+  partial.airports!.meta.truncated = true;
+  assert.equal(notamArea(record, createNotamAreaReferences(partial)), undefined);
+  assert.deepEqual(onlyStations({ ident: 'TST', kind: 'navaid' }, record), station().geometry.coordinates);
+  assert.deepEqual(onlyAirports({ ident: 'TST', kind: 'airport' }, record), airport.geometry.coordinates);
   assert.deepEqual(notamArea(record, references)?.labelPosition, airport.geometry.coordinates);
   assert.equal(notamArea({ ...record, icaoLocations: [] }, references), undefined);
   assert.deepEqual(notamArea({ ...record, text: record.text.replace('OF TST', 'OF KTST') }, references)?.labelPosition, airport.geometry.coordinates);

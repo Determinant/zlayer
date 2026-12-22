@@ -4,7 +4,7 @@ import test from 'node:test';
 import { fetchChartCatalog, isInsideChartCoverage } from '../src/workspace/catalog/catalog';
 import { resource as historyResource } from './helpers/route-history';
 import { cacheFixture } from './helpers/cache';
-import { fetchNavigation } from '../src/layers/navigation/api';
+import { fetchNavigation } from '../src/layers/navdata/api';
 import { jsonIdentity } from '../src/core/data/json-identity';
 
 for (const layout of ['flat-packages', 'packages', 'mbtiles', 'legacy-404', 'legacy-410', 'legacy-cors'] as const) {

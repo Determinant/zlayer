@@ -1,6 +1,6 @@
 # NOTAM source comparison
 
-[NOTAM guide](README.md#collection-and-delivery)
+[NOTAM guide](collection.md#collection-and-delivery)
 
 This contract governs source-conflict decisions and equal-revision reconciliation. It establishes when
 two retained representations supply the same content; it is not a validator of
@@ -119,7 +119,7 @@ These boundaries apply even when one variant appears more detailed or plausible:
   may witness omitted schedule metadata; all retained renderings and supplied
   structured days/endpoints must agree. This rule applies by evidence, including
   MIL/INTL notices, rather than by preferring an ICAO translation label. See the
-  [schedule contract](README.md#collection-and-delivery) and the retained
+  [schedule contract](collection.md#collection-and-delivery) and the retained
   [October 13 source pairs](../../../test/fixtures/notams-schedule-2026-10-13.json).
   Schedule omission and Q-code/purpose qualification can compose: every retained
   envelope must bind identity, interval and primary body, all supplied schedules
@@ -652,10 +652,10 @@ whole-dataset release replay or a claim that production was deployed or healthy.
 | Purpose | Supplied `M → B → BO → NBO` upgrade chain | Record-bound complete notice; compare against the highest supplied purpose, retain every raw variant; missing/unknown values cannot be ranked |
 | Distribution annotation | Two exact terminal USNOF disclaimer forms described below | Active INTL NOTAMN; full enclosing notice/body agreement; originals retained |
 | Quality warnings and operational prose | Full content remains significant | `NOTAM SUBJECT TO QUERY`, exceptions, limitations and unfamiliar annotations are not ignorable formatting |
-| FDC ODP continuation | Complete native notice plus agreeing ICAO airport, interval and body | [Continuation comparison](README.md#collection-and-delivery) consumes every token. Only exact footer/heading pairs or heading-only repeats after a period can vary. The observed Q placeholder is limited to the latter form. |
+| FDC ODP continuation | Complete native notice plus agreeing ICAO airport, interval and body | [Continuation comparison](collection.md#collection-and-delivery) consumes every token. Only exact footer/heading pairs or heading-only repeats after a period can vary. The observed Q placeholder is limited to the latter form. |
 | Unknown representation | No inferred equivalence | Keep bounded evidence and report `unproven`; known differing fields report `contradictory` |
 
-The existing [collection contract](README.md#collection-and-delivery) additionally
+The existing [collection contract](collection.md#collection-and-delivery) additionally
 owns schedule supplementation, estimated-end derivation, cancellation, association
 projection, truncation and replay. These are independent of text equivalence.
 

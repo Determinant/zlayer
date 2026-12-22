@@ -2,7 +2,7 @@ import type { ExpressionSpecification, GeoJSONSource, Map as MapLibreMap } from 
 import type { FeatureCollectionResponse } from '@zlayer/contracts';
 import { labelLayer, withMapLabelKeys } from '../../../core/map/label';
 import { addFocusableLayer, focusedLayerId } from '../../../core/map/focus';
-import { AIRPORT_MIN_ZOOM, AIRPORT_DISPLAY_FILTER, AIRPORT_PRIORITY_ATTRIBUTION } from '../../navigation/map-contract';
+import { AIRPORT_MIN_ZOOM, AIRPORT_DISPLAY_FILTER, AIRPORT_PRIORITY_ATTRIBUTION } from '../../navdata/map-contract';
 
 const WEATHER_FILTER: ExpressionSpecification = ['all', ['has', 'displayFlightCategory'], AIRPORT_DISPLAY_FILTER];
 

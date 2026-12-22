@@ -2,7 +2,7 @@ import type { GlideApi } from '../layers/glide/public';
 import type { OwnshipApi } from '../layers/ownship/public';
 import type { AhrsApi } from '../layers/ahrs/public';
 import type { RoutesApi } from '../layers/routes/public';
-import type { NavigationApi } from '../layers/navigation/public';
+import type { NavDataApi } from '../layers/navdata/public';
 import type { PlatesApi } from '../layers/plates/public';
 import type { RulerApi } from '../layers/ruler/public';
 import type { MetarApi } from '../layers/metar-taf/public';
@@ -14,7 +14,7 @@ import type { NotamsApi } from '../layers/notams/public';
 /** Compile-time catalog only; core never imports feature types or implementations. */
 export type WorkspacePluginApis = {
   routes: RoutesApi;
-  navigation: NavigationApi;
+  navdata: NavDataApi;
   plates: PlatesApi;
   ruler: RulerApi;
   metar: MetarApi;

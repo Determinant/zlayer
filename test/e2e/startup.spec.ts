@@ -54,7 +54,7 @@ test('keeps the workspace covered through lazy map code, navigation data, and th
   await expect(page.getByLabel('Search navigation data')).toBeDisabled();
   await expect(page.locator('.maplibregl-canvas')).toHaveCount(0);
   await expect(step(page, 'Workspace')).toContainText('Ready');
-  await expect(step(page, 'Navigation')).toContainText('Loading…');
+  await expect(step(page, 'NavData')).toContainText('Loading…');
   await expect(splash(page).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 3 steps finished');
   await expect(step(page, 'Terrain')).toHaveCount(0);
   await expect(step(page, 'Routes')).toHaveCount(0);
@@ -100,7 +100,7 @@ test('waits for map tiles after core data is ready', async ({ page }, testInfo) 
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
   await expect(page.locator('#startup-status')).toHaveText('Preparing your map…');
-  await expect(step(page, 'Navigation')).toContainText('Ready');
+  await expect(step(page, 'NavData')).toContainText('Ready');
   await expect(step(page, 'Map')).toContainText('Loading…');
   await expect(splash(page).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '2 of 3 steps finished');
   for (const [width, height] of [[320, 568], [568, 320], [1280, 900]] as const) {
@@ -122,7 +122,7 @@ test('optional navigation failures settle startup and leave the workspace usable
   await page.route('**/nav/navaids.geojson*', route => route.fulfill({ status: 503, body: 'Unavailable' }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
-  await expect(step(page, 'Navigation')).toContainText('Limited data');
+  await expect(step(page, 'NavData')).toContainText('Limited data');
   await expect(splash(page).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '2 of 3 steps finished');
   tiles.release();
   await expect(splash(page)).toHaveCount(0);
@@ -162,13 +162,13 @@ test('a stalled request offers an explicit way in and never covers the workspace
 
 test('disabled plugins do not appear as startup work', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1,
-    value: ['charts', 'terrain', 'plates', 'obstructions', 'navigation', 'metar', 'routes', 'ruler', 'ownship', 'ahrs'] })));
+    value: ['charts', 'terrain', 'plates', 'obstructions', 'navdata', 'metar', 'routes', 'ruler', 'ownship', 'ahrs'] })));
   const tiles = await hold(page, '**/basemap.png');
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
   await expect(splash(page).getByRole('listitem')).toHaveCount(2);
   await expect(splash(page).getByRole('progressbar')).toHaveAttribute('aria-valuetext', '1 of 2 steps finished');
-  await expect(step(page, 'Navigation')).toHaveCount(0);
+  await expect(step(page, 'NavData')).toHaveCount(0);
   tiles.release();
   await expect(splash(page)).toHaveCount(0);
 });
@@ -187,7 +187,7 @@ test('restored airport reports start after opening and stay usable while request
   const tiles = await hold(page, '**/basemap.png');
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
-  await expect(step(page, 'Navigation')).toContainText('Ready');
+  await expect(step(page, 'NavData')).toContainText('Ready');
   await expect(step(page, 'METAR/TAF')).toHaveCount(0);
   expect(metar.requested() || taf.requested()).toBe(false);
   tiles.release();
@@ -226,7 +226,7 @@ test('a restored AWC layer starts after the map opens and reports progress in it
   const tiles = await hold(page, '**/basemap.png');
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
-  await expect(step(page, 'Navigation')).toContainText('Ready');
+  await expect(step(page, 'NavData')).toContainText('Ready');
   await expect(step(page, 'AWC Weather')).toHaveCount(0);
   expect(gridRequests).toEqual([]);
   await expect(step(page, 'Terrain')).toHaveCount(0);
@@ -252,7 +252,7 @@ test('map METAR requests wait for the workspace even when the overlay is enabled
   const metar = await hold(page, '**/api/weather/metars.geojson?*');
   await page.goto('/', { waitUntil: 'domcontentloaded' });
   await tiles.started();
-  await expect(step(page, 'Navigation')).toContainText('Ready');
+  await expect(step(page, 'NavData')).toContainText('Ready');
   expect(metar.requested()).toBe(false);
   tiles.release();
   await expect(splash(page)).toHaveCount(0);

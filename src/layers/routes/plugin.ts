@@ -27,6 +27,7 @@ export function createRoutesPlugin() {
   const notams = createLayerStore<NotamsApi | undefined>(undefined);
   const profileFocus = createLayerStore<PointGeometry['coordinates'] | undefined>(undefined);
   const flightProfile = createLayerStore<FlightProfile | undefined>(undefined);
+  const bar = { terrain, weather, notams, onProfileFocus: profileFocus.publish, onFlightProfile: flightProfile.publish };
   const empty = emptyRoutePlan(), noRoutes: readonly RoutePlan[] = [];
   const plan = selectLayerStore(input, state => state?.route ?? empty);
   const preview = selectLayerStore(input, state => state?.routePreview);
@@ -48,23 +49,11 @@ export function createRoutesPlugin() {
     },
     connect(bridge, scope) {
       scope.add(() => profileFocus.publish(undefined));
-      bridge.watch('terrain', (api, connection) => {
-        terrain.publish(api);
-        connection.add(() => terrain.publish(undefined));
-      });
-      scope.add(() => terrain.publish(undefined));
-      bridge.watch('weather-awc', (api, connection) => {
-        weather.publish(api);
-        connection.add(() => weather.publish(undefined));
-      });
-      scope.add(() => weather.publish(undefined));
-      bridge.watch('notams', (api, connection) => {
-        notams.publish(api);
-        connection.add(() => notams.publish(undefined));
-      });
-      scope.add(() => notams.publish(undefined));
+      bridge.bindApi('terrain', terrain);
+      bridge.bindApi('weather-awc', weather);
+      bridge.bindApi('notams', notams);
     },
-    terrain, weather, notams, editing, profileFocus, flightProfile, definition: { id: 'routes', title: 'Routes' }, input, storage: pluginStorage,
+    bar, editing, profileFocus, flightProfile, definition: { id: 'routes', title: 'Routes' }, input, storage: pluginStorage,
     mapContribution: { id: 'routes', async load(context) {
       // Preserve only requests that predate activation. Actions during the import
       // still need to change the map view once the renderer can attach.
@@ -75,5 +64,6 @@ export function createRoutesPlugin() {
         bindMapLayer(createProfileMarkerLayer(), profileFocus)];
     } },
   } satisfies LayerPlugin & PluginExports<RoutesApi, { terrain: TerrainApi; 'weather-awc': WeatherAwcApi; notams: NotamsApi }> & {
-    input: typeof input; editing: RouteEditingStore; terrain: typeof terrain; weather: typeof weather; notams: typeof notams; profileFocus: typeof profileFocus; flightProfile: typeof flightProfile };
+    input: typeof input; editing: RouteEditingStore; bar: typeof bar; profileFocus: typeof profileFocus; flightProfile: typeof flightProfile;
+  };
 }

@@ -34,21 +34,21 @@ test('navigation and weather enable independently and preserve their choices acr
   page.on('pageerror', error => errors.push(error.message));
   await page.goto('/');
   await settings(page);
-  await row(page, 'navigation').getByRole('switch').click();
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await row(page, 'navdata').getByRole('switch').click();
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await page.reload();
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
 
   await row(page, 'metar').getByRole('switch').click();
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await row(page, 'metar').getByRole('switch').click();
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await row(page, 'metar').getByRole('switch').click();
-  await row(page, 'navigation').getByRole('switch').click();
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await row(page, 'navdata').getByRole('switch').click();
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await page.getByLabel('Close settings').click();
   await expect(page.getByLabel('Search navigation data')).toBeVisible();
@@ -156,7 +156,7 @@ test('disabled weather removes airport reports and wind, stops requests, and kee
 
   await settings(page);
   await row(page, 'metar').getByRole('switch').click();
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await expect(observation).toHaveCount(0);
   await expect(forecast).toHaveCount(0);
   await page.getByLabel('Close settings').click();

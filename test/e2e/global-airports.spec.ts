@@ -116,8 +116,9 @@ test('global reference failure leaves FAA search usable; reconnect repairs disco
   await expect(page.locator('.feature-details-panel')).toContainText('Shanghai/Pudong Intl');
 });
 
-test('typed global routes, stash and recommendation previews share late references with Navigation disabled and survive offline restart', async ({ page, request }, testInfo) => {
+test('typed global routes, stash and recommendation previews share late references with NavData disabled and survive offline restart', async ({ page, request }, testInfo) => {
   await control(request, { ...reports(), holdCatalog: true });
+  // Restore a workspace saved before the plugin was renamed.
   await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navigation'] })));
   await page.goto('/');
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
@@ -174,14 +175,14 @@ test('typed global routes, stash and recommendation previews share late referenc
 test('route airports arrive through the info server and recommendations retain healthy navaids when FAA airports fail', async ({ page, request }) => {
   await control(request, { ...reports(), throughInfoServer: true });
   await request.post('/__test/fail-browsing-airports');
-  await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navigation'] })));
+  await page.addInitScript(() => localStorage.setItem('zlayer-ui:plugins-unloaded', JSON.stringify({ version: 1, value: ['navdata'] })));
   const response = page.waitForResponse(response => new URL(response.url()).pathname === '/info-server/api/weather/airport-stations.json');
   await page.goto('/');
   const served = await response;
   expect(served.status()).toBe(200);
   expect(served.headers()['x-weather-sha256']).toMatch(/^[a-f0-9]{64}$/);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem('zlayer-plugin:navigation:airport-stations'))).not.toBeNull();
-  const stations: unknown = await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:navigation:airport-stations')!));
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('zlayer-plugin:navdata:airport-stations'))).not.toBeNull();
+  const stations: unknown = await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-plugin:navdata:airport-stations')!));
   expect(isAirportStations(stations)).toBe(true);
   if (!isAirportStations(stations)) throw new Error('Invalid airport-station response');
   expect(stations.stations.map(s => s.id)).toEqual(['CYVR', 'EGLL', 'EHAM', 'ZSPD', 'ZUUU']);

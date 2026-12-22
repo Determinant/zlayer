@@ -84,8 +84,9 @@ Routes owns the complete consumer pipeline:
   functions; `profile-airspace-view.tsx` owns rendering and details.
 
 The publisher prepares complete FAA Class B/C/D and SUA snapshots at
-`<chartRoot>/airspace/manifest.json`. It runs with `npm run build:airspace`,
-scheduled and published independently of chart/PDF builds. The browser consumes
+`<chartRoot>/airspace/manifest.json`. Run `npm run build:airspace` in
+`faa-downloader`. Airspace has its own schedule, independent of chart and
+PDF builds. The browser consumes
 this feed through the same configured chart root as navigation; it makes no
 requests to FAA. Source normalization and raw FAA acquisition belong to the
 publisher, while Routes owns route intersections and terrain conversion.
@@ -248,9 +249,11 @@ provider removal and replacement, retry and rejection of late worker replies.
 `test/route-profile-tfr.test.ts` checks normalized TFR altitude references,
 source identity, schedule/detail-age boundaries, retained-source warnings,
 independent overlaps, centerline AGL and missing bounds.
-`tools/verify-publisher-contracts.mjs` builds captured FAA inputs with the actual
-publisher and validates its output with the consumer contract. Publisher parser
-and acquisition regression cases live in `faa-downloader/test/airspace.test.ts`.
+Run [`node --import=tsx tools/verify-publisher-contracts.mjs`](../../../tools/verify-publisher-contracts.mjs)
+from ZLayer to check publisher output against the client contract. It uses
+captured FAA inputs from `../faa-downloader`. Pass a different checkout path
+as the last argument if needed. Publisher parser and acquisition tests live
+in `faa-downloader/test/integration/airspace.test.ts`.
 `test/e2e/route-airspace.spec.ts` checks surface Class D over varying terrain for
 internal stroke artifacts at desktop and phone widths, and covers mouse/touch
 selection, class precedence and independent SUA details, keyboard access,

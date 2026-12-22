@@ -45,6 +45,53 @@ test('lookup is optional and workspace-local; only the watched ID changes a conn
   assert.deepEqual(s.errors, []);
 });
 
+test('bound APIs and snapshots follow reactivation and reset once on either teardown', () => {
+  const s = setup(), api = createLayerStore<Api | undefined>(undefined), value = createLayerStore(-1);
+  const values: number[] = [], available: boolean[] = [];
+  api.subscribe(() => available.push(!!api.getSnapshot()));
+  value.subscribe(() => values.push(value.getSnapshot()));
+  s.bridge.bindApi('counter', api);
+  s.bridge.bindStore('counter', provider => provider.state, value, -1);
+  s.provider.activate();
+  const first = api.getSnapshot()!;
+  first.increment();
+  assert.equal(s.subscribers(), 1);
+  s.provider.deactivate();
+  assert.equal(s.subscribers(), 0);
+  assert.throws(first.increment, PluginUnavailableError);
+  s.state.publish(42);
+  s.provider.activate();
+  assert.notEqual(api.getSnapshot(), first);
+  assert.equal(s.subscribers(), 1);
+  s.owner.dispose();
+  s.state.publish(99);
+  assert.equal(s.subscribers(), 0);
+  assert.deepEqual(available, [true, false, true, false]);
+  assert.deepEqual(values, [0, 1, -1, 42, -1]);
+  assert.deepEqual(s.errors, []);
+});
+
+test('store bindings release failed initial delivery, retry and stop independently', () => {
+  const s = setup(), value = createLayerStore(10);
+  s.provider.activate();
+  const stopFailing = value.subscribe(() => { if (value.getSnapshot() === 0) throw new Error('delivery'); });
+  const stop = s.bridge.bindStore('counter', api => api.state, value, -1);
+  assert.equal(value.getSnapshot(), -1);
+  assert.equal(s.subscribers(), 0);
+  assert.equal(s.registry.scopedConnections.failures.getSnapshot().length, 1);
+  stopFailing();
+  s.registry.scopedConnections.retryFailed();
+  assert.equal(s.subscribers(), 1);
+  assert.equal(value.getSnapshot(), 0);
+  stop(); stop();
+  assert.equal(s.subscribers(), 0);
+  assert.equal(value.getSnapshot(), -1);
+  s.bridge.bindStore('counter', () => undefined, value, 7);
+  assert.equal(value.getSnapshot(), 7);
+  assert.equal(s.registry.scopedConnections.failures.getSnapshot().length, 0);
+  s.owner.dispose();
+});
+
 test('late consumers get current data; both provider and consumer teardown release subscriptions', () => {
   const s = setup(), values: number[] = [];
   s.state.publish(42); s.provider.activate();

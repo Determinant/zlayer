@@ -32,7 +32,7 @@ cancellable generation; late completions cannot replace a reloaded reader or sta
 new decoder work. The service worker and explicit offline saves keep ownership of
 durable downloads. No verified file is deleted by renderer teardown.
 
-Navigation/route hooks release their transient loaded state, and detached METAR
+NavData and Routes hooks release their transient loaded state, and detached METAR
 adapters release airport collections. Selected store snapshots release their cache
 when their last subscriber leaves. Bounded shared reference/report caches remain
 available to other consumers. Stable workspace callbacks and narrow UI subscriptions
@@ -423,9 +423,10 @@ One viewport-sized WebGL canvas draws the current view at display density. MapLi
 owns camera animation, visible-tile selection, tiling and symbol placement; React
 receives settled camera changes. Charts select spatial/zoom packages, terrain
 publishes visible cached geometry, obstructions retain a bounded pan buffer, and
-map weather requests only rendered airport stations. Navigation retains broader
-reference collections for search/routing and lets MapLibre tile and declutter the
-render sources; it is not a viewport-streamed reference database.
+map weather requests only rendered airport stations. NavData shares regional
+reads for visible symbols and active reference consumers. Search can read
+hidden layers, and Routes resolves against its national edition. MapLibre
+tiles and declutters the render sources.
 
 `test/e2e/map-locality.spec.ts` checks the built workspace at desktop and phone
 widths. Repeated settings/layer-menu changes, pans and zooms must preserve the
@@ -441,7 +442,7 @@ presentation; they do not measure the physical-device frame-time target.
 ### Map inputs
 
 Plugin guides own input reuse and publication rules:
-[navigation ranking and priorities](../../src/layers/navigation/fix-display.md#input-reuse),
+[navigation ranking and priorities](../../src/layers/navdata/fix-display.md#input-reuse),
 [METAR station queries and source updates](../../src/layers/metar-taf/README.md#demand-refresh-and-recovery),
 [route preview submission](../../src/layers/routes/README.md#edit-lifecycles), and
 [chart-family compilation](../../src/layers/charts/README.md#startup-and-recovery).
@@ -452,7 +453,7 @@ allocation and timing evidence, including the preview burst-latency tradeoff.
 
 The [obstruction guide](../../src/layers/obstructions/README.md#buffered-viewport-queries)
 describes padding, refill timing, stale-result rejection and visible counts. Its bounded
-pan buffer is distinct from Navigation's retained national reference data.
+pan buffer is distinct from NavData's cached reference collections.
 
 ### Terrain recovery and parsed indices
 

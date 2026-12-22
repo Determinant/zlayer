@@ -122,7 +122,7 @@ and geometry diagnostics. For plate-to-code matching and chart comparisons, see
 
 ## Build and refresh
 
-In `faa-regs`, rebuild navigation, then the TPP catalog so its chart associations
+In `faa-downloader`, rebuild navigation, then the TPP catalog so its chart associations
 reference the new navigation identity. Refresh Chart Supplements to publish their
 expected regional coverage. Existing FAA source downloads and unchanged PDF page
 indexes are reusable; chart imagery, terrain and MBTiles do not need rebuilding.

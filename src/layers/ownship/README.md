@@ -2,25 +2,20 @@
 
 [Documentation](../../../docs/README.md) / Plugins / ownship
 
-The map attachment scopes its GPS demand, subscription, pending frame, source
-listener and map resources independently. Teardown releases GPS and queued work
-even if removal of a map layer or image throws.
+**GPS aircraft** starts on and remembers an explicit Off. The left **GPS**
+tab stays available either way. Device GPS needs location permission.
+[X-Plane](#x-plane-position) is an optional position source.
 
-Open the left-side **GPS** tab to toggle **GPS aircraft**. The default source
-requires device location permission. [X-Plane](#x-plane-position) is optional.
-The compact core switch matches Terrain and AWC Weather, without a separate On/Off
-label, and stays available when GPS is off. On maps up to 300 px tall, the switch
-and **Center aircraft** or **Retry GPS** share a row above the status text so
-both controls fit below the NavLog handle. GPS starts enabled when
-there is no saved preference; an explicit Off choice persists. Enabling the layer
-centers the map on the first fresh fix with accuracy of 100 meters or better. In north-up, reloading with GPS already enabled
-preserves the saved camera through that first fix. Later north-up updates preserve
-panning and zooming; **Center aircraft** returns to the current position.
-Panning, rotating or explicitly fitting the map while GPS acquires cancels the
-pending initial center. A later fix cannot override that newer camera choice.
-Explicitly enabling GPS again permits a new initial center.
-Enabling GPS while its renderer loads still centers on the first fix. Turning it
-off and back on during that load also counts as an explicit enable action.
+## First fix and camera
+
+- Turning GPS on centers the first fresh fix accurate to 100 m or better.
+  This includes turning it off and back on while the renderer loads.
+- Reloading with GPS already on in north-up preserves the saved camera.
+  Later fixes respect the user's pan and zoom. **Center aircraft** recenters.
+- Panning, rotating or fitting the map while GPS acquires cancels the pending
+  center. Explicitly enabling GPS again allows a new initial center.
+
+### North-up and track-up
 
 The orientation button beside the zoom controls switches between **N UP** (north
 up, the default) and **TRK UP** (GPS ground track up). The choice persists across
@@ -98,6 +93,8 @@ the held bearing while browsing or waiting for track, and respects recommendatio
 panel padding. Manual rotation in north-up returns to north after the gesture;
 track-up holds the browsed bearing until **Resume track up** or **Center aircraft**.
 
+## Aircraft and track vector
+
 The blue aircraft stays at the exact current GPS position and points along a
 smoothed GPS ground track in degrees true, including when the map is rotated. A solid blue track
 vector starts there and shows the next minute's trend at current groundspeed:
@@ -162,6 +159,8 @@ or returns to the app. Reacquisition preserves panning in north-up and paused
 track-up, and resumes active track-up following; replacing the map centers the new
 map on its first fresh fix unless it restores a saved north-up camera.
 
+## Location sources and recovery
+
 Device GPS requires HTTPS (localhost also works), location permission, and a device
 location provider. High accuracy is requested; the browser chooses the provider.
 The layer has no network dependency for location updates, but offline fixes still
@@ -185,23 +184,24 @@ a fix. Its [display policy](../ahrs/README.md#calibration-and-validity) and
 [HSI rules](../ahrs/README.md#heading-and-guidance-behavior) define which warnings,
 heading references and guidance remain available through GPS loss.
 
-`createOwnshipPlugin(gps)` and `createOwnshipLayer(gps)` receive the workspace's
-shared GPS service explicitly. Ownship owns its map demand, centering requests and track
-trend in `layer.ts`; `position.ts` calculates turns and projections, `geometry.ts`
-builds map features, `map.ts` owns MapLibre resources, and `controls.tsx` owns
-controls and status. Core's `gps/service.ts` owns the watch or socket, leases,
-freshness, retries and background suspension; `gps/position.ts` validates and
-normalizes fixes, including marked velocity estimates. The workspace registers
-Ownship in the `ownship` rendering slot above route and navigation labels.
-The workspace's `map/gps-camera.ts` is the sole owner of GPS camera movement,
-including initial and explicit centering, track-up following, accuracy gating,
-gesture deferral and cancellation. `map/navigation-control.ts` owns the orientation
-button. Initial/explicit centering raises zoom to at least 9; ordinary following
+[Ownship](plugin.tsx) passes the workspace GPS service to [the layer](layer.ts).
+The layer manages GPS demand, centering requests and track trend.
+[Position](position.ts) calculates turns and projections, [geometry](geometry.ts)
+builds features, [the map renderer](map.ts) manages MapLibre resources and
+[controls](controls.tsx) show status. The `ownship` rendering slot sits above
+route and navigation labels.
+
+[Core GPS](../../core/gps/service.ts) manages the watch or socket, leases,
+freshness, retries and background suspension. It [normalizes fixes](../../core/gps/position.ts)
+and marks velocity estimates. Only the [workspace camera](../../workspace/map/gps-camera.ts)
+moves the map for GPS. It handles accuracy, centering, track-up, gesture
+deferral and cancellation. The [orientation control](../../workspace/map/navigation-control.ts)
+owns the button. Initial/explicit centering raises zoom to at least 9; ordinary following
 preserves zoom. All GPS animations stop when their fix becomes unusable, without
 cancelling user camera movements. Deferred fixes are discarded on loss of validity.
 Ownship tags each centering request as initial or explicit, so camera arbitration
 does not infer user intent from fix timing or the request counter.
-The map renderer remains lazy loaded. Heading updates reach the camera directly;
+The map renderer loads on demand. Heading updates reach the camera directly;
 they do not publish Ownship geometry or React status snapshots.
 
 ### X-Plane position
@@ -223,6 +223,13 @@ to XGPS before delivery. [Simulator attitude](../ahrs/README.md#simulator-instru
 uses the same socket. Attitude and traffic messages never refresh the browser's fix.
 
 ### Rendering and battery work
+
+On maps up to 300 px tall, the switch shares a row with **Center aircraft**
+or **Retry GPS** above the status text and below the NavLog handle. It uses
+the same control as Terrain and AWC Weather without a separate On/Off label.
+
+Detaching the map releases the GPS lease, subscription, pending frame and
+source listener even if removing a layer or image throws.
 
 Disabled Ownship releases both its GPS lease and subscription, clears its local
 motion history, and stays idle even when another consumer uses GPS. Enabling joins
@@ -265,6 +272,26 @@ Motion regressions also cover shallow turns with noise near the former cutoff,
 display-direction jitter across north at 1/5/10 Hz, sustained turns and level-out,
 raw-fix preservation and high-zoom stationary drift.
 
+The map shows a geometry update only after the worker accepts it. A fix that
+loses live status disappears immediately while its stale or empty replacement
+is pending. Source errors hide all Ownship layers. Each new geometry gets one
+retry after 100 ms. A new fix with different geometry or a remount can recover
+from a persistent failure. Unmount cancels pending retries and acceptance.
+
+The renderer hides geometry with paint opacity and zero-duration, zero-delay
+transitions. Changing layout visibility would reload MapLibre source tiles
+even when the GPS fix has not changed.
+
+## Passive position observation
+
+[`OwnshipApi.position`](public.ts) publishes the enabled state, source,
+acquisition state and fix through the [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+Observing it never starts another watch. [Glide](../glide/README.md) starts
+its teal ring with a fresh, accurate position on screen. Panning away keeps
+the completed range cached for that position. The planning height comes from
+usable GPS altitude or the route profile. Unloading Ownship disconnects the
+store and clears dependent rings.
+
 ## Release verification
 
 Browser regressions cover map rotation, the one-minute projection, missing velocity,
@@ -304,22 +331,3 @@ beta release assessment but does not establish mobile GPS behavior.
 
 References: [W3C Geolocation](https://www.w3.org/TR/geolocation/),
 [MapLibre symbol rotation](https://maplibre.org/maplibre-style-spec/layers/#icon-rotation-alignment).
-
-## Passive position observation
-
-The typed `OwnshipApi.position` store exposes the existing enabled state and GPS
-snapshot through the scoped plugin bridge. Consumers share the map's GPS lifecycle
-and do not acquire a second watch. [Glide](../glide/README.md) uses fresh, accurate
-positions first acquired on screen for its teal planning ring; completed ranges
-remain cached while panning away from that same position. Glide selects the
-planning height from usable GPS altitude or the route profile. Removing Ownship revokes the
-store connection and clears dependent rings.
-
-Map source updates become rendered only after current worker acceptance. Loss of
-live validity hides previous geometry immediately until the stale/empty update is
-accepted; source errors also hide all ownship layers. Each distinct geometry gets
-one automatic retry after 100 ms, with no permanent-failure render loop. New
-geometry or remount can recover, and unmount cancels the retry and acceptance.
-The acceptance gate uses constant paint opacity with zero-duration/zero-delay
-transitions. Layout visibility would reload MapLibre source tiles; paint gating
-keeps unchanged GPS fixes idle while still hiding failed/live output immediately.

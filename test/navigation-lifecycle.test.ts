@@ -4,13 +4,17 @@ import { setImmediate as tick } from 'node:timers/promises';
 import test from 'node:test';
 import type { CatalogResponse, ChartRecord } from '@zlayer/contracts';
 import { Hooks, hookModule } from './helpers/hooks';
-import { fetchNavigation } from '../src/layers/navigation/api';
+import { deferred } from './helpers/deferred';
+import { createWorkspaceReadContext } from '../src/workspace/read-context';
+import { loadRouteResources } from '../src/layers/routes/resources';
+import { fetchNavigation } from '../src/layers/navdata/api';
 
 const loader = registerHooks({ resolve(specifier, context, next) {
   return specifier === 'react' ? { url: hookModule, shortCircuit: true } : next(specifier, context);
 } });
-const { useNavigationData } = await import('../src/layers/navigation/use-data');
-const { useNavigationSearch } = await import('../src/layers/navigation/use-search');
+const { useNavigationData } = await import('../src/layers/navdata/data/use-data');
+const { useNavigationSearch } = await import('../src/layers/navdata/search/use-search');
+const { useNavDataController } = await import('../src/layers/navdata/use-controller');
 loader.deregister();
 const globals = globalThis as unknown as { testHooks: Hooks; window: unknown };
 const visibility = { airports: true, fixes: false, navaids: false, 'vfr-waypoints': false };
@@ -114,15 +118,14 @@ test('PIREP fix-reference demand loads fixes without requesting unrelated airway
     calls.push(String(url));
     return String(url).endsWith('/airways') ? new Response(null, { status: 503 }) : Response.json(document('FORCK'));
   });
-  const demand = { ...visibility, airports: false, fixes: true };
-  let airways = false;
-  const render = () => hooks.render(() => useNavigationData(current, demand, airways));
+  let demand = { ...visibility, airports: false };
+  const render = () => hooks.render(() => useNavigationData(current, demand, ['fixes']));
   render(); await tick();
   const ready = render();
   assert.equal(ready.data.fixes?.features[0]?.properties.ident, 'FORCK');
   assert.equal(ready.loading, false); assert.equal(ready.airways, undefined);
   assert.deepEqual(calls, ['https://charts.test/pireps/fixes']);
-  airways = true; assert.equal(render().loading, true); await tick();
+  demand = { ...demand, fixes: true }; assert.equal(render().loading, true); await tick();
   assert.equal(render().loading, false);
   assert.equal(render().data.fixes, ready.data.fixes, 'enabling map airways reuses the same fix references');
   assert.deepEqual(calls, ['https://charts.test/pireps/fixes', 'https://charts.test/pireps/airways']);
@@ -251,8 +254,61 @@ test('search hides the previous export immediately when its catalog changes with
   assert.deepEqual(render().results, []);
 });
 
+test('a ready national route cannot populate a pending or failed saved map region', async t => {
+  const hooks = setup(t);
+  const page = new EventTarget();
+  Object.assign(page, { visibilityState: 'hidden' });
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page });
+  t.after(() => previous ? Object.defineProperty(globalThis, 'document', previous) : Reflect.deleteProperty(globalThis, 'document'));
+  const national = catalog('https://charts.test/owner/national');
+  const saved = { ...catalog('https://charts.test/owner/saved'), revision: '2026-08-06' };
+  const context = createWorkspaceReadContext(national, [
+    { catalog: national, key: 'newer', bounds: [[20, 20, 21, 21]],
+      plan: { id: 'newer', title: 'Newer', regionId: 'newer', revision: national.revision, files: [], references: [] } },
+    { catalog: saved, key: 'owner', bounds: [[-1, -1, 1, 1]],
+      plan: { id: 'owner', title: 'Owner', regionId: 'owner', revision: saved.revision, files: [], references: [] } },
+  ]);
+  const pending = deferred<Response>();
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/saved')
+    ? pending.promise : Response.json(document('NATIONAL')));
+  const render = () => hooks.render(() => useNavDataController({ catalog: context, enabled: true, routesEnabled: true,
+    savedVisibility: visibility, references: [], metars: undefined }));
+  render();
+  const route = await loadRouteResources(context.routing, 'plan');
+  assert.equal(route.data.airports?.features[0]?.id, 'NATIONAL');
+  assert.equal(render().startup.loading, true);
+  assert.equal(render().input.data.airports, undefined);
+  pending.resolve(new Response(null, { status: 503 })); await tick();
+  assert.equal(render().startup.issues[0]?.regionId, 'owner');
+  assert.deepEqual(render().input.data.airports?.features, []);
+});
+
+test('reference-only requests do not delay or degrade map readiness and release unused layers', async t => {
+  const hooks = setup(t), current = catalog('https://charts.test/consumers/airports');
+  for (const id of ['navaids', 'fixes', 'vfr-waypoints'] as const) current.navigation.push({
+    ...current.navigation[0]!, id, url: 'https://charts.test/consumers/' + id });
+  const pending = deferred<Response>();
+  t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/navaids')
+    ? pending.promise : Response.json(document('READY')));
+  const render = (map = visibility) => hooks.render(() => useNavigationData(current, map, ['airports', 'navaids']));
+  render(); await tick();
+  const ready = render();
+  assert.equal(ready.loading, false);
+  assert.deepEqual(ready.loadState, { airports: 'ready' });
+  pending.resolve(new Response(null, { status: 503 })); await tick();
+  assert.deepEqual(render().issues, []);
+  assert.equal(render({ ...visibility, navaids: true }).issues[0]?.layer, 'navaids');
+  const all = { ...visibility, fixes: true, 'vfr-waypoints': true };
+  render(all); await tick();
+  assert.ok(render(all).data.fixes && render(all).data['vfr-waypoints']);
+  const off = { ...visibility, airports: false };
+  assert.deepEqual(Object.keys(render(off).data), ['airports']);
+  assert.equal(render(off).data.airports, ready.data.airports);
+  assert.equal(render(all).data.fixes, undefined, 'a released layer must reacquire its view');
+});
+
 test('regional map reads retain healthy data and retry the missing source after an inventory repair', async t => {
-  const { createWorkspaceReadContext } = await import('../src/workspace/read-context');
   const hooks = setup(t);
   const browsing = catalog('https://charts.test/repair/browsing');
   const saved = catalog('https://charts.test/repair/saved');
@@ -275,12 +331,14 @@ test('regional map reads retain healthy data and retry the missing source after 
   render(); await tick();
   assert.equal(render().loadState.airports, 'partial');
   assert.deepEqual(render().data.airports?.features.map(feature => feature.id), ['BROWSE']);
+  assert.equal(render().data.airports?.meta.truncated, true);
   assert.equal(render().issues[0]!.regionId, 'test-region');
   missing = false;
   (globals.window as EventTarget).dispatchEvent(new Event('zlayer-offline-inventory'));
   render(); await tick();
   assert.equal(render().loadState.airports, 'ready');
   assert.equal(render().data.airports?.features.length, 2);
+  assert.equal(render().data.airports?.meta.truncated, false);
   assert.deepEqual(render().issues, []);
   assert.equal(savedCalls, 2);
   assert.equal(browsingCalls, 1);

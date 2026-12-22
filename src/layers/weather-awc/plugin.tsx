@@ -37,6 +37,8 @@ export function createWeatherAwcPlugin() {
     radar: new RadarClient(new URL(radarEndpoint || '/api/weather/radar/', origin).href.replace(/\/?$/, '/')),
     motion: new RadarMotionClient(new URL(radarEndpoint || '/api/weather/radar/', origin).href.replace(/\/?$/, '/')) });
   const input = createLayerInput<WeatherAwcInput & { revision?: string }>();
+  const navDataDemand = selectLayerStore(input, state => state?.awcEnabled && state.awcPireps
+    ? ['airports', 'navaids', 'fixes'] as const : [] as const);
   const sampleRouteWinds = createRouteWindClient(grids);
   const routeWindContext = selectLayerStore(controller, state => ({
     selectedTime: routeDepartureTime(state),
@@ -50,7 +52,7 @@ export function createWeatherAwcPlugin() {
   return {
     definition: { id: 'weather-awc', title: 'AWC Weather' },
     storage: pluginStorage, preferences: weatherAwcPreferences, input, controller,
-    publicApi: scope => ({ routeWindContext: scope.store(routeWindContext),
+    publicApi: scope => ({ navDataDemand: scope.store(navDataDemand), routeWindContext: scope.store(routeWindContext),
       selectDepartureTime: scope.command(controller.selectDepartureTime),
       sampleRouteWinds: scope.command((points, signal) => sampleRouteWinds(points, AbortSignal.any([signal, scope.signal]))),
       retryRouteWinds: scope.command(() => grids.retryCatalog('winds')),
@@ -72,6 +74,6 @@ export function createWeatherAwcPlugin() {
       const { createWeatherMap } = await import('./map');
       return [createWeatherMap(controller)];
     } },
-    dispose: controller.detach,
+    dispose: controller.dispose,
   } satisfies LayerPlugin & PluginExports<WeatherAwcApi> & { input: typeof input; controller: typeof controller };
 }

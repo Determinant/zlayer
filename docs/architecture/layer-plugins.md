@@ -57,10 +57,9 @@ external distribution, compatibility and permissions remain separate decisions.
    plugin's `public.ts` types and declare `PluginExports<OwnApi, { providerId: ProviderApi }>` alongside
    `LayerPlugin` using `satisfies`; include extra factory members in that constraint,
    such as `& { input: typeof input }`. Expose stores and commands through the activation
-   scope and connect through `bridge.watch` or `bridge.get`; do not reach into another
-   feature instance. Handle unavailable providers and clear derived state on
-   disconnect. Use `requires` only when the feature cannot operate without that
-   provider: it changes enablement, unlike an optional bridge lookup.
+   scope. Use the [bridge](#inter-plugin-communication) for optional providers.
+   Clear derived state on disconnect. Reserve `requires` for a provider the
+   feature needs to operate, since it changes which plugins are enabled.
 3. **Register once.** Add the stable plugin ID and public API type to
    `workspace/plugin-apis.ts` (`object` when there are no public capabilities).
    Instantiate the factory in `createWorkspaceLayers` and append its registration
@@ -140,18 +139,18 @@ capabilities for every plugin.
 | Under `src/layers/` | Feature ownership |
 | --- | --- |
 | [charts/](../../src/layers/charts/README.md) | VFR/IFR selection definitions, rendering, MBTiles/package readers, archive caching, offline planning and service-worker adapter |
-| [navigation/](../../src/layers/navigation/README.md) | Navigation/airway loaders, search, airport/runway/frequency details, symbols, fix display and navaid identification |
-| [metar-taf/](../../src/layers/metar-taf/README.md) | Report clients/caches, station selection, refresh, weather details, runway wind and METAR map rendering |
-| [weather-awc/](../../src/layers/weather-awc/README.md) | Advisories, surface-analysis/Progs charts and coverage, radar/history/storm motion, numeric cloud/freezing/icing/wind forecasts, shared timeline, native altitude controls, point inspection and source status |
+| [navdata/](../../src/layers/navdata/README.md) | Navigation, airway and coded terminal procedure readers, search, airport/runway/frequency details, symbols, fix display and navaid identification |
+| [metar-taf/](../../src/layers/metar-taf/README.md) | Current reports, 24-hour station history, station selection, refresh, runway wind and METAR circles |
+| [weather-awc/](../../src/layers/weather-awc/README.md) | Advisories, PIREPs, surface analysis, Progs, global pressure, radar and storm motion, forecast grids, timeline, point inspection and wind samples |
 | [plates/](../../src/layers/plates/README.md) | Procedure/supplement catalogs, PDF cache/viewer, selected document and reader state, georeferenced overlay and offline planning |
-| [notams/](../../src/layers/notams/README.md) | Shared airport snapshot demand, D/FDC interpretation, plate applicability, temporary reader geometry, persistent national TFR chart and inspection, raw entries and source freshness; optional workspace composition with Navigation and Plates |
-| [routes/](../../src/layers/routes/README.md) | Draft/editing, planning, procedures, recommendations, navlog, history, named saves, direct-to and rendering |
-| [glide/](../../src/layers/glide/README.md) | Terrain-aware airport, ownship and selected-point ranges; cached origin profiles; prepared off-airport candidate areas and controls |
+| [notams/](../../src/layers/notams/README.md) | Airport and navaid notices, plate applicability, raw text, freshness, previews, national TFR chart and TFR data for route profiles |
+| [routes/](../../src/layers/routes/README.md) | Drafts, procedure selection, flight sequence, NavLog, wind and airspace profiles, recommendations, history, saved routes, direct-to and rendering |
+| [glide/](../../src/layers/glide/README.md) | Terrain-aware airport, ownship and selected-point ranges, cached origin profiles and off-airport landing candidates |
 | [terrain/](../../src/layers/terrain/README.md) | Elevation acquisition/decoding, workers, route/viewport demand, contours, colors, controls and offline planning |
 | [obstructions/](../../src/layers/obstructions/README.md) | FAA DOF acquisition/validation, worker index, viewport/route demand, symbols and controls |
 | [ownship/](../../src/layers/ownship/README.md) | Map GPS demand, centering requests, track/projection, status and map presentation |
 | [ahrs/](../../src/layers/ahrs/README.md) | Motion estimator, calibration, instruments/HSI, recording and presentation |
-| [ruler/](../../src/layers/ruler/README.md) | Measurement state, bearings, map drawing, grips and pointer behavior |
+| [ruler/](../../src/layers/ruler/README.md) | Distance, bearings, endpoint grips, map gestures and optional cruise estimates |
 
 Each folder's `README.md` is its documentation entry point. Use the
 [documentation ownership rules](../README.md#keeping-the-docs-useful) when adding
@@ -191,7 +190,7 @@ pull in airport cards, viewers or their React hooks. Tests can import internals
 directly. Files inside a folder can stay focused without scattering a feature across
 the source root.
 
-Charts, plates, navigation, terrain, obstructions and GPS expose separate
+Charts, plates, NavData, terrain, obstructions and GPS expose separate
 `map.ts` entries; METAR exposes its lightweight adapter as `.map` on the product
 instance, and Routes loads `map-contribution.ts`. Charts retains `worker.ts` as a
 compatibility export of core's whole-file cache. These entries preserve environment and loading
@@ -209,7 +208,7 @@ the inter-plugin communication bridge.
 workspace imports for features are the data-only `workspace/read-context.ts`,
 `workspace/catalog/catalog.ts` and `workspace/catalog/feed.ts` entries. Features do
 not import workspace composition or shell controls. The details panel combines
-feature-owned sections; navigation still owns its detail formatting and runway UI.
+feature-owned sections; NavData still owns its detail formatting and runway UI.
 
 `packages/domain/src/features.ts` owns shared point identity, normalized identifier
 aliases, display labels, and airport classification. Map deduplication, search,
@@ -281,10 +280,10 @@ whether its toolbox is open or stowed. Plate actions require the current overlay
 footprint. Neither feature installs a competing context-menu
 listener or consumes ordinary map clicks.
 
-Navigation owns detail presentation. The workspace supplies route actions, weather,
+NavData owns detail presentation. The workspace supplies route actions, weather,
 elevation, runway wind and plate bodies through typed props/render functions.
 Terrain and obstructions share `core/geo/route-corridor.ts`; weather and obstructions
-use navigation's explicit data-only map contract. Core's label contract preserves
+use NavData's explicit data-only map contract. Core's label contract preserves
 existing route label-claim keys and style IDs.
 
 Published data, temporary caches and saved editions continue through
@@ -332,17 +331,21 @@ lookup does not change enablement or add a `requires` edge. Required dependencie
 retain the existing activation policy.
 
 ```ts
-connect(bridge: PluginBridge<{ routes: RoutesApi }>, scope: PluginScope) {
-  scope.add(() => updateRoutes([]));
-  bridge.watch('routes', (routes, connection) => {
-    if (routes) connection.observe(routes.displayedRoutes, updateRoutes);
-    else updateRoutes([]);
-  });
+connect(bridge: PluginBridge<{ routes: RoutesApi }>) {
+  bridge.bindStore('routes', api => api.displayedRoutes, routes, noRoutes);
 }
 ```
 
-- `bridge.get(id)` returns the current public API or `undefined`. IDs determine
-  API types. Use it for immediate actions; use `watch` for enduring connections.
+- `bindStore` follows one store, including its current snapshot. In the example,
+  Obstructions uses `noRoutes` when Routes or its store is unavailable.
+- `bindApi` keeps the current API in a local store. For example,
+  `bridge.bindApi('terrain', terrain)` lets Routes call Terrain while available.
+  Disconnection restores `undefined`.
+- Give each binding its own target store. Both helpers use `watch` and return
+  a stop function. Stopping, unloading either plugin or failing setup restores
+  the fallback. Use `watch` directly for multi-step work such as Glide's GPS
+  freshness checks.
+- `bridge.get(id)` returns the current typed API or `undefined` for an immediate action.
 - `bridge.watch(id, connect)` reports current availability, then provider removal
   or replacement. Explicit retry reruns only failed watches. Data changes do not
   reconnect watches. The returned unsubscribe is
@@ -408,16 +411,29 @@ An optional primary action uses the same tool/drag/long-press suppression as poi
 selection. The workspace uses NOTAMs' TFR inspection action for a click/tap inside
 an area, while context gestures only offer it in the menu.
 
-Terrain and obstructions discover Routes and observe its displayed plans, including
-recommendation previews. AHRS observes the committed plan. METAR discovers Navigation
-and observes airport data and visibility. Connections survive ordinary state updates
-and clear when providers disappear. The workspace composes feature controllers,
-selection and detail presentation; it publishes committed inputs to the owning
-plugin. The bridge creates no competing source of truth, cache or request scheduler.
+[Routes](../../src/layers/routes/README.md#ownership) exposes the committed plan
+to AHRS and Ruler. Terrain, Obstructions and Glide follow displayed plans,
+including recommendation previews. NavData prioritizes fixes on the committed
+plan and selected preview. Terrain and Glide can also read the solved altitude
+profile. Glide observes Ownship position without starting a GPS watch.
 
-Data-only readers remain independent of plugin enablement: Routes can load navigation
-and procedure catalogs with their visual plugins disabled, and offline preparation
-works with all plugins disabled. Shared GPS remains a separately leased core service;
+Routes can sample Terrain elevations and read TFRs from NOTAMs. Both Routes
+and Ruler can request AWC winds. METAR observes NavData's airports and visibility.
+
+Connections survive ordinary updates and clear when providers disappear.
+The workspace composes controllers, selection and details, then publishes
+committed inputs to each owner. Each plugin keeps its own state, cache
+and request scheduling.
+
+NOTAM previews and AWC PIREPs publish their required regional layers through
+`navDataDemand`. The [workspace](../../src/workspace/use-navdata-demand.ts)
+watches these requests even with the NavData UI off and gives each reader
+only the collections it requested. The [NavData controller](../../src/layers/navdata/use-controller.ts)
+shares reads with visible layers and keeps hidden requests out of map readiness.
+
+Routes can load the national navigation and coded procedure catalogs through
+NavData's data-only readers with its UI disabled. Offline preparation works
+with all plugins disabled. Shared GPS remains a separately leased core service;
 Ownship optionally discovers AHRS heading assistance through a leased public API;
 there is no required activation edge. AHRS does not depend on Ownship. Pure geometry, formatting
 and render constants remain explicit public module imports.
@@ -560,7 +576,7 @@ renders or unrelated toggles do not repeatedly retry failures. Activation status
 describes activation and connection health; data/render readiness remains with the
 feature and the workspace startup policy.
 
-Navigation and METAR/TAF are an example of independent activation with optional
+NavData and METAR/TAF are an example of independent activation with optional
 integration. The [METAR/TAF guide](../../src/layers/metar-taf/README.md#metar-and-taf-weather)
 defines how either provider's absence changes airport demand and weather display.
 
@@ -569,7 +585,7 @@ optional `dispose()`. This method must support reuse: release sensors, timers an
 temporary rendering resources, while retaining preferences, drafts and selected
 documents. Re-enabling mounts fresh attachments against the same feature model. A plugin
 constructor must not start live work; an initially disabled plugin never attaches.
-JavaScript modules remain cached by the browser. Navigation and route hooks drop
+JavaScript modules remain cached by the browser. NavData and route hooks drop
 transient loaded collections when their demand ends; METAR detaches its airport
 input while preserving its bounded report cache. Derived input subscriptions release
 their cached snapshots when their last subscriber leaves.
@@ -696,7 +712,7 @@ display cadence and Routes starts drag-source work immediately.
 `core/map/source-submission.ts` owns GeoJSON acceptance, source-error invalidation
 and late-completion checks for plugin map adapters.
 Plugins own geometry, visibility, recovery resources and admission policy;
-Navigation identification still permits only one pending submission and uses the
+NavData identification still permits only one pending submission and uses the
 latest camera for its successor. Acceptance does not certify on-screen tile
 readiness; Routes retains its expected-feature reveal check. The helper does not
 schedule retries or hide layers. Adapters retain prepared data/identities and own
@@ -729,7 +745,7 @@ The workspace supplies a scoped bridge for selection's map lifetime. Selection
 watches Routes and the ruler's active-tool store, and looks up the plates context
 action when needed. The ruler receives occupied rectangles from the workspace
 instead of querying shell selectors.
-Navigation identification uses the annotation band above routes/ruler and below
+NavData identification uses the annotation band above routes/ruler and below
 ownship, preserving its previous drawing order.
 
 Catalog refreshes update chart resources in place, beneath a stable chart-slot
@@ -818,7 +834,7 @@ same controller and support either side.
 on mount by default; use `autoOpen={false}` for a persistent, initially stowed tool.
 A render-function child receives `setOpen`, `stow`, and `close(onClose)`. A feature
 showing selected-object details uses `DetailPanel` with its `useEdgePanel`
-controller; navigation and AWC advisories share that frame, heading, close action
+controller; NavData and AWC advisories share that frame, heading, close action
 and scroll body. See the [shared UI contract](../features/shared-ui.md#shared-controls).
 A feature with a custom body, such as the native plate dialog, uses `useEdgePanel` with
 `EdgePanelFrame` and spreads `panel.bodyProps` onto its `.edge-panel-body` element.
@@ -905,7 +921,7 @@ it propagates failures so explicit saves can report them. Plugin code cannot use
 browser storage globals, unscoped UI helpers, or another plugin's storage module;
 `check:imports` enforces these boundaries.
 
-Map preferences are separate version-2 `preferences` records for charts, navigation,
+Map preferences are separate version-2 `preferences` records for charts, navdata,
 terrain, ownship, obstructions and metar. `workspace/use-map-preferences.ts` combines
 the preference slices declared by the complete registered plugin list, including
 disabled plugins. The combined TypeScript value is inferred from that same registration
@@ -914,6 +930,12 @@ rejected with both owner IDs instead of silently overwriting another plugin's va
 The hook combines decoded values in memory and writes only changed plugin slices;
 there is no second list of preference owners. Updating one
 plugin therefore does not overwrite another plugin's settings from an older window.
+
+For a renamed plugin, storage can declare one `previousId`. Registration rejects
+duplicate current or previous IDs before preferences load. Activation recognizes
+the old ID in saved settings. Missing records use the previous namespace before
+older global keys. See the [NavData migration](workspace-persistence.md#renamed-plugins)
+for a concrete example.
 
 Legacy global keys are read only when the corresponding namespaced record is absent.
 Validated UI/preferences/draft records migrate on read; known route migrations commit

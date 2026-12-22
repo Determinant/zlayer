@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the PWA's airport display priorities from reviewed local source files.
 
-Python standard library only. See src/layers/navigation/airport-priorities.md.
+Python standard library only. See src/layers/navdata/airport-priorities.md.
 Normal generation is offline; --download explicitly acquires the pinned inputs.
 """
 import argparse
@@ -21,7 +21,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "tools/airport-priorities"
-OUTPUT = ROOT / "src/layers/navigation/airport-priorities.json"
+OUTPUT = ROOT / "src/layers/navdata/map/airport-priorities.json"
 ICAO = re.compile(r"[A-Z]{4}")
 NS = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 AIRSPACE_POINTS = {"B": 2, "C": 1.5, "D": 1, "E": 0.5}

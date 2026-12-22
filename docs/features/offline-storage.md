@@ -501,8 +501,10 @@ details show the edition used for their plates and reference data.
 
 ### Navigation, open details and recovery
 
-Navigation loads each distinct export independently and returns usable features plus
-region/product/edition failures. Failed saved regions retain ownership and show a gap;
+NavData loads each distinct export independently and returns usable features plus
+region/product/edition failures. A pending regional map read leaves that layer
+empty even if Routes has already loaded its national copy.
+Failed saved regions retain ownership and show a gap;
 they never borrow a different edition from browsing or another region. An unavailable
 browsing export does not prevent healthy regions from loading. Outside saved regions,
 the existing offline fallback may use the newest readable saved national export and

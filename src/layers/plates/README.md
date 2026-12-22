@@ -2,16 +2,17 @@
 
 [Documentation](../../../docs/README.md) / Plugins / plates
 
-The [core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication)
-exposes the public `open` command, `opened` notification and applicable map context actions.
-The workspace observes `opened` to select the reader panel. Data-only catalog readers
-remain usable independently of the viewer plugin’s enablement.
-`data.ts` owns `procedureSelection`, used by the airport list and route pickers
-to carry the same document target and edition metadata into the viewer.
-The saved selection retains only the airport ID and procedure ID, name and kind
-alongside that target and edition. Older selections with extra catalog fields
-remain readable. Restoration checks the document source, dates, supplied digest
-and page bounds.
+Plates opens a specific PDF page, remembers the viewer state and can place
+[eligible approaches on the map](#iaps-on-the-map). [NavData](../navdata/README.md)
+reads the coded procedure and [Routes](../routes/README.md#anchored-approaches)
+resolves its flight sequence. Catalog readers work with the viewer disabled.
+
+Opening a PDF caches only that document. **Offline readiness** requires
+[verification](../../../docs/features/offline-storage.md) of every required file
+in the region. [Route packages and automatic cycle migration](#planned-route-packages-and-cycle-migration)
+remain planned.
+
+## Airport matching
 
 Airport lookup rejects conflicting ICAO or FAA codes. Agreement on both
 outranks a partial match when one code is missing. Only features without
@@ -20,13 +21,17 @@ affected plates unavailable and show a warning. Chart Supplements use the
 published FAA ID, falling back to a distinct legacy ident only when that ID
 is absent. The online and saved readers retain all pages for that airport.
 
-The airport picker, exact-page PDF.js viewer, whole-file document cache and regional
-downloads are implemented. [Offline storage](../../../docs/features/offline-storage.md) defines the current
-download, quota, integrity and readiness contract. Route-corridor selection and atomic
-cycle migration below remain planned.
+### Opening a plate
 
-Caching an opened plate covers that document only. Mark a region ready for
-offline use only after verifying every required file.
+The airport list and route pickers both use [`procedureSelection`](data.ts).
+The [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication)
+exposes `open`, `opened` and applicable map actions. The workspace listens for
+`opened` to select the reader. The saved selection keeps the document target,
+edition, airport ID and procedure ID, name and kind. Older selections with
+additional fields remain readable. Restore checks the source, dates,
+supplied digest and page bounds before showing the page in PDF.js.
+
+### Notices for the displayed page
 
 The optional [NOTAM plugin](../notams/README.md#plate-notam-bar) contributes an
 expandable, scrollable red bar and procedure-row counts. On maps up to 300 px tall,
@@ -68,7 +73,7 @@ refreshing notices leaves the reader, PDF worker and view state mounted.
 
 ## Publisher-owned indexing
 
-`faa-regs` owns FAA d-TPP discovery/normalization and publishes a hashed
+`faa-downloader` owns FAA d-TPP discovery/normalization and publishes a hashed
 `tpp/catalog.<sha256>.json` and `tpp/manifest.json` under a dated chart directory.
 ZLayer resolves the active catalog through the manifest,
 which retains:
@@ -84,7 +89,7 @@ Unknown chart codes stay visible as Other. Named destinations are separate from 
 download URL: fragments select a location, not a different file or checksum. For example,
 `sw2to.pdf#nameddest=(PAO)` targets Palo Alto within a shared takeoff-minimums PDF.
 
-`npm run build:procedures` in `faa-regs` catalogs every current FAA record and indexes
+`npm run build:procedures` in `faa-downloader` catalogs every current FAA record and indexes
 the original combined volumes available locally; `build:charts` includes that stage.
 It does not download one PDF per airport. Each record retains the individual FAA link
 as well as its available book target. Advertised targets must resolve during publishing;
@@ -185,6 +190,8 @@ actions.
 - Source link and effective interval are available in the standard panel and hidden
   in full screen to leave more room for the plate. “Open original” is explicit;
   the app never substitutes the browser's PDF renderer for its own viewer.
+
+### Page fidelity and delivery
 
 ZLayer presents the authoritative page, not an interpretation of minimums or operational
 advice. Unselected books are not eagerly loaded on map startup; a restored reader
@@ -316,19 +323,18 @@ alternates and a configurable corridor: chart coverage/zooms, reference/search d
 and applicable procedures. Optional weather snapshots must retain their real times
 and ordinary stale/expiration behavior. This is selective, not a nationwide preload.
 
-Regional saves already capture immutable local catalog/reference identities and
-activate a staged update only after verification, retaining the previous selection
-on failure. **Update to latest** now applies that lifecycle across cycles for a saved region.
-Future route packages and automatic cycle migration should reuse it,
-recording route/coverage identity and schema compatibility alongside product intervals
-and artifact identities. Reuse shared files instead of copying cache namespaces.
-See [ADR 0005](../../../docs/adr/0005-offline-snapshot-authority.md) for the remaining publisher and
-storage-record proposals.
+**Update to latest** already stages and verifies regional updates across
+cycles. Saved regions pin immutable catalog and reference identities. Failed
+updates keep the prior selection. Drafts and exact feature pins survive
+restart. Settings can remove unsaved files. Cleanup protects saved and
+active charts and PDFs.
 
-Route drafts and exact feature pins already survive restart. Settings can remove
-unsaved chart/PDF files, and automatic cleanup protects saved and active data.
-Shareable route URLs, corridor selection and automatic cycle migration remain future work.
-Cached launch must stay interactive throughout background refresh and migration.
+Route packages and automatic migration should reuse this process. Record
+route and coverage identity, schema compatibility, product intervals and
+artifact identities. Share files across packages. Cached launch must stay
+interactive during refresh and migration. See [ADR 0005](../../../docs/adr/0005-offline-snapshot-authority.md)
+for the remaining publisher and storage proposals. Shareable route URLs
+also remain planned.
 
 ## Verification
 

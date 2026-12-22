@@ -19,7 +19,7 @@ docs/                  contracts, decisions and verification guides
 
 The root package owns the application. Only the shared packages are npm workspaces;
 development tooling is not a second application. Production publishes static `dist/`
-and consumes the dated artifacts built by `faa-regs`.
+and consumes the dated artifacts built by `faa-downloader`.
 The [info server](../../tools/info-server/README.md) shares weather acquisition and
 preparation, with separate durable NOTAM collection. Forecast requests only read
 prepared output; user state and selected wind-altitude interpolation stay in the

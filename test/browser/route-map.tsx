@@ -8,7 +8,7 @@ import { insertRouteFeature, replaceRouteFeature, removeRouteEntry } from '../..
 import { createRouteRemovalResolver, routeRemovalAirports as airports } from '../helpers/route-removal';
 import { MapLayerHost, ROUTE_LINE_ANCHOR } from '../../src/core/map/layer';
 import { createRouteLayer } from '../../src/layers/routes/layer';
-import { createWaypointInspectionLayer } from '../../src/layers/navigation/map';
+import { createWaypointInspectionLayer } from '../../src/layers/navdata/map';
 import { routePointForFeature } from '../../src/layers/routes/selection';
 import { MapGestures } from '../../src/workspace/map/gestures';
 import { createRulerLayer, RulerTool } from '../../src/layers/ruler';

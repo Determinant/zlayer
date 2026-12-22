@@ -20,12 +20,8 @@ export function createAhrsPlugin(gps: AhrsGpsSource) {
   }
   return {
     publicApi: scope => ({ acquireHeading: scope.command(listener => scope.add(layer.acquireHeading(listener))) }),
-    connect(bridge, scope) {
-      scope.add(() => route.publish(empty));
-      bridge.watch('routes', (api, connection) => {
-        if (api) connection.observe(api.plan, route.publish);
-        else route.publish(empty);
-      });
+    connect(bridge) {
+      bridge.bindStore('routes', api => api.plan, route, empty);
     },
     ...layer, input, storage: pluginStorage,
     panels: [{ id: 'ahrs', title: 'AHRS toolbox', Component: Panel }],

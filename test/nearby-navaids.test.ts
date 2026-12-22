@@ -3,7 +3,7 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { isGeoPointFeature, type GeoPointFeature } from '@zlayer/contracts';
-import { NearbyNavaids } from '../src/layers/navigation/nearby-navaids';
+import { NearbyNavaids } from '../src/layers/navdata/identification/nearby-navaids';
 import { nearbyVorStations } from '@zlayer/domain';
 
 const point: GeoPointFeature = { type: 'Feature', geometry: { type: 'Point', coordinates: [0, 1] },

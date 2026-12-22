@@ -4,7 +4,7 @@ import test from 'node:test';
 import { Hooks, hookModule } from './helpers/hooks';
 import type { LayerPlugin } from '../src/core/layers/plugin';
 import { chartPreferences } from '../src/layers/charts/preferences';
-import { navigationPreferences } from '../src/layers/navigation/preferences';
+import { navDataPreferences } from '../src/layers/navdata/preferences';
 import { terrainPreferences } from '../src/layers/terrain/preferences';
 import { ownshipPreferences } from '../src/layers/ownship/preferences';
 import { obstructionPreferences } from '../src/layers/obstructions/preferences';
@@ -19,7 +19,7 @@ const globals = globalThis as unknown as { testHooks: Hooks; window: unknown };
 const key = 'zlayers-map-preferences-v1';
 const terrainKey = 'zlayer-plugin:terrain:preferences';
 // Supply descriptors without loading the plugins' UI and map runtimes.
-const plugins = [chartPreferences, navigationPreferences, terrainPreferences, ownshipPreferences, obstructionPreferences, metarPreferences]
+const plugins = [chartPreferences, navDataPreferences, terrainPreferences, ownshipPreferences, obstructionPreferences, metarPreferences]
   .map(preferences => ({ definition: { id: preferences.key, title: preferences.key }, preferences }));
 type PreferenceTestPlugin = typeof plugins[number] | Pick<LayerPlugin, 'definition'>;
 

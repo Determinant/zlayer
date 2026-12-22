@@ -4,8 +4,8 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { emptyRoutePlan } from '@zlayer/domain';
-import { navaidMorse } from '../src/layers/navigation/navaid-morse';
-import { featureDetailRows } from '../src/layers/navigation/feature-details';
+import { navaidMorse } from '../src/layers/navdata/details/navaid-morse';
+import { featureDetailRows } from '../src/layers/navdata/details/feature-details';
 import { MetarClient } from '../src/layers/metar-taf/metar/client';
 import { FeatureDetailsPanel } from '../src/workspace/feature-details-panel';
 

@@ -43,8 +43,11 @@ export function layerPlugins<T extends readonly LayerPlugin[]>(plugins: T): T {
   const contributions = new Set<string>();
   const maps = new Set<string>();
   for (const plugin of plugins) {
-    if (ids.has(plugin.definition.id)) throw new Error(`Duplicate layer plugin: ${plugin.definition.id}`);
-    ids.add(plugin.definition.id);
+    for (const id of [plugin.definition.id, plugin.storage?.previousId]) {
+      if (id === undefined) continue;
+      if (ids.has(id)) throw new Error(`Duplicate layer plugin: ${id}`);
+      ids.add(id);
+    }
     if (plugin.mapContribution) {
       if (maps.has(plugin.mapContribution.id)) throw new Error(`Duplicate map contribution: ${plugin.mapContribution.id}`);
       maps.add(plugin.mapContribution.id);

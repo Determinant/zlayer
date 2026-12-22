@@ -10,8 +10,8 @@ import { isNavigationManifest, isTerminalProceduresData, REQUIRED_NAVIGATION_PRO
 import { terminalProceduresDocumentGuard } from '../src/core/data/references.ts';
 
 const root = resolve(process.argv[2] ?? '../faa-downloader');
-const { buildTerminalBundle } = await import(pathToFileURL(resolve(root, 'lib/terminal-bundle.ts')));
-const { jsonArtifact } = await import(pathToFileURL(resolve(root, 'lib/publication.ts')));
+const { buildTerminalBundle } = await import(pathToFileURL(resolve(root, 'lib/nav/terminal-bundle.ts')));
+const { jsonArtifact } = await import(pathToFileURL(resolve(root, 'lib/shared/publication.ts')));
 const topology = JSON.parse(await readFile(resolve(root, 'test/fixtures/terminal-procedures.json'), 'utf8'));
 const raw = await readFile(resolve(root, 'test/fixtures/terminal-cifp.txt'), 'utf8');
 const hash = createHash('sha256').update(raw).digest('hex');
@@ -39,7 +39,7 @@ assert.equal(guard({ type: data.type, metadata: { effectiveDate: date, source: '
 assert.equal(guard({ ...data, coverage: { ...data.coverage, approaches: 0 } }), false);
 console.log('Publisher-to-consumer terminal contract checks passed.');
 
-const { associateApproachCharts } = await import(pathToFileURL(resolve(root, 'lib/approach-associations.ts')));
+const { associateApproachCharts } = await import(pathToFileURL(resolve(root, 'lib/nav/approach-associations.ts')));
 const { isProcedureCatalog, isApproachAssociations } = await import('@zlayer/contracts');
 const charts = JSON.parse(await readFile(resolve(root, 'test/fixtures/approach-association-charts.json'), 'utf8'));
 const routes = JSON.parse(await readFile(resolve(root, 'test/fixtures/approach-association-routes.json'), 'utf8'));
@@ -52,7 +52,7 @@ assert.equal(isProcedureCatalog({ ...charts, associations: { ...associations, so
 console.log('Publisher-to-consumer chart association contract checks passed.');
 
 const { buildAirspace } = await import(pathToFileURL(resolve(root, 'build-airspace.ts')));
-const { AIRSPACE_SOURCES } = await import(pathToFileURL(resolve(root, 'lib/airspace.ts')));
+const { AIRSPACE_SOURCES } = await import(pathToFileURL(resolve(root, 'lib/airspace/airspace.ts')));
 const { isAirspaceManifest, isAirspaceDocument } = await import('@zlayer/contracts');
 const airspaceWork = await mkdtemp(resolve(tmpdir(), 'airspace-contract-'));
 try {

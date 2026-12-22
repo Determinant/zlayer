@@ -1,8 +1,8 @@
 import type { NavigationLayerId } from '@zlayer/contracts';
 import type { PluginControl } from '../core/layers/use-plugins';
 import type { ChartCacheState } from '../layers/charts/use-cache';
-import type { LayerVisibility } from '../layers/navigation/definitions';
-import type { useNavigationData } from '../layers/navigation/use-data';
+import type { LayerVisibility } from '../layers/navdata/definitions';
+import type { useNavigationData } from '../layers/navdata/data/use-data';
 import type { ObstructionStatus } from '../layers/obstructions/types';
 import type { PlatesSnapshot } from '../layers/plates/layer';
 import type { RouteLoadStatus } from '../layers/routes/use-plan';
@@ -38,7 +38,7 @@ export function workspaceStartupSteps({ context, plugins, navigation, routes, pl
     const limited = navigation.issues.length > 0 || Object.entries(navigation.loadState).some(([id, state]) =>
       visibility[id as NavigationLayerId] && (state === 'error' || state === 'partial')) ||
       (visibility.fixes && !!context.routing.airways && !navigation.airways);
-    work.set('navigation', navigation.loading ? 'loading' : limited ? 'limited' : 'ready');
+    work.set('navdata', navigation.loading ? 'loading' : limited ? 'limited' : 'ready');
   }
   if (routes.enabled && routes.hasEntries) work.set('routes',
     routes.status === 'loading' ? 'loading' : routes.status === 'error' ? 'unavailable'

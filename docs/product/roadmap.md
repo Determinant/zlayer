@@ -122,10 +122,10 @@ conservative flairs and per-entry raw disclosures. Procedure rows and the expand
 red reader bar share snapshots and matching for the actual catalog/page/edition.
 
 The existing info server maintains the full local NMS dataset under the guide's
-[collection policy](../../src/layers/notams/README.md#collection-and-delivery), with
+[collection policy](../../src/layers/notams/collection.md#collection-and-delivery), with
 durable quotas and local-only browser queries. Staging and production authentication,
 full loads and global deltas were exercised; see the guide's
-[production verification](../../src/layers/notams/README.md#production-verification-october-5-2026).
+[production verification](../../src/layers/notams/collection.md#production-verification-october-5-2026).
 Production UI notes identify FAA NOTAMs with their source-check time and actual
 freshness/coverage state. Remaining work includes broader lifecycle/applicability
 and alias qualification, sustained shared-weather capacity and installed-device checks.
@@ -133,12 +133,12 @@ and alias qualification, sustained shared-weather capacity and installed-device 
 The collector now implements per-record source issues, so unresolved representations
 can coexist with continuing updates for independent airports. Collection continuity
 and airport content coverage are separate, with raw versions retained and warnings
-in airport/plate views. The [issue contract](../../src/layers/notams/README.md#unresolved-source-records)
+in airport/plate views. The [issue contract](../../src/layers/notams/collection.md#unresolved-source-records)
 owns this behavior. Local regression coverage includes a simulated daily cycle.
 The redesigned backend passed candidate/public API checks, two advancing live
 delta rounds and restart recovery with unchanged request-budget state. Sustained
 capacity and a complete live daily reconciliation remain separate qualifications;
-see the [reliability audit](../../src/layers/notams/README.md#server-reliability-audit-2026-10-05).
+see the [reliability audit](../../src/layers/notams/validation.md#server-reliability-audit-2026-10-05).
 
 The [persistent TFR chart](../../src/layers/notams/README.md#persistent-tfr-chart)
 has a deployed backend: a separate FAA graphical-source adapter prepares cached

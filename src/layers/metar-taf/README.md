@@ -2,34 +2,22 @@
 
 [Documentation](../../../docs/README.md) / Plugins / metar-taf
 
-Airport data and visibility arrive through Navigation’s optional public API using the
-[core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
-Provider removal clears airport demand; re-enabling reconnects to current airport data.
+The `metar` plugin supplies airport reports, [24-hour station history](#station-history),
+runway wind components and flight-category circles. METAR observations and
+TAF forecasts have separate station choices, requests, caches and freshness
+rules. The METAR map switch defaults to on.
 
-This plugin owns report clients and caches, station selection, airport weather
-panels, runway wind components and METAR map rendering. Its registered plugin ID
-is `metar`; it can be enabled or disabled independently of navigation. Forecasts and
-observations keep separate meanings, freshness and demand even when shown in the
-same airport card.
+| Action | Effect |
+| --- | --- |
+| Open the workspace | Map and restored card requests [start after startup](../../../docs/architecture/workspace-startup.md#what-loads-after-opening). Each view reports loading, cached, ready or unavailable. |
+| Stow or close a card | Release its report requests. Visible airport circles can still need the same station. |
+| Disable NavData | The [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication) disconnects the airport feed. Map demand and the Info panel disappear. METAR/TAF stays enabled and reconnects when NavData returns. |
+| Disable METAR/TAF | Stop requests and timers. Hide reports and wind components, keep the airport and runway details, and retain cached reports for reactivation. |
 
-The independent [AWC Weather plugin](../weather-awc/README.md) owns advisory
-polygons and the forecast timeline. Map Display groups the METAR and advisory
-switches under one **AWC Weather** heading, while each plugin retains its own
-visibility, loading and cache ownership. The advisory toolbox lives in the left
-tab above Terrain; enabling advisories does not enable airport reports or change
-their clocks. Unimplemented catalog weather products are not shown as controls.
-
-**METAR/TAF** starts map and restored airport requests when the
-[workspace opens](../../../docs/architecture/workspace-startup.md#what-loads-after-opening).
-The map control and report cards show their own loading, cached, ready or
-unavailable state. Stowing or unmounting a card releases its demand.
-
-Navigation contributes airport data and visibility to map weather when available.
-Without navigation enabled, weather stays enabled but has no airport map demand or
-Info panel to enrich. Enabling either plugin does not enable the other. Disabling
-weather removes METAR, TAF, and runway wind from airport Info, stops their requests
-and refresh timers, and leaves airport/runway metadata available. Cached reports
-remain available when weather is re-enabled, but are not shown while disabled.
+Map Display groups the METAR and advisory switches under **AWC Weather**.
+[AWC Weather](../weather-awc/README.md) has its own toolbox above Terrain
+on the left. Its controls, requests, timers and caches are independent.
+Only implemented products appear.
 
 ## Demand, refresh and recovery
 
@@ -38,21 +26,21 @@ debounces changed demand, serializes refreshes and cancels obsolete work. METAR
 refreshes one minute after the previous refresh completes; TAF uses five minutes.
 Airport cards use zero demand debounce; map demand uses the default 250 ms.
 
-`metar-taf/airport-weather.tsx` composes two instances of `station-weather.tsx`,
-which owns selection, the station dropdown, refresh and cleanup. `nearby-stations.ts`
-selects the closest reference stations independently of report state and supplies
-display freshness checks.
-Station selectors use core's [compact fields](../../../docs/features/shared-ui.md#shared-controls),
-including shared focus styling and touch text sizing. Compact report formatting
-remains plugin-owned. The METAR and TAF report views remain separate, as do their clients' validation,
-request formats, retry policies and cache keys through core-managed slots (`zlayer-plugin:metar:metars` and
-`zlayer-plugin:metar:tafs`). The former `zlayers.metars.v1` and `zlayers.tafs.v1`
-slots are read when the new slot is absent; new cache writes stay in the plugin scope.
-Selections and refresh timers remain independent. Display-age timers pause while
-the document is hidden and reconcile immediately on resume. Station selection is
-memoized by airport location and reference catalog, without scanning report caches.
-The METAR map identity and saved
-visibility setting remain `metar`; the directory name describes the module's scope.
+[Airport weather](airport-weather.tsx) uses a [station selector](station-weather.tsx)
+for each product. Each manages its dropdown, selection, refresh and cleanup.
+[Nearby station selection](nearby-stations.ts) uses airport location and
+reference catalog identity, independent of cached reports. It also provides
+freshness checks. Selectors use [compact fields](../../../docs/features/shared-ui.md#shared-controls)
+for focus and touch sizing. The plugin formats reports.
+
+METAR and TAF validate, request and retry separately. Their [cache slots](storage.ts)
+are `zlayer-plugin:metar:metars` and `zlayer-plugin:metar:tafs`. A missing slot
+can read `zlayers.metars.v1` or `zlayers.tafs.v1` respectively. Writes go
+to the plugin slots. Display-age timers pause in hidden documents and
+reconcile immediately on resume. [Preferences](preferences.ts) store map
+visibility as `metarEnabled`.
+
+### Visible stations and map movement
 
 An airport with unstowed details draws its weather circle in the shared selected-symbol
 band, retaining the current category color. The focus layers share the METAR source
@@ -92,9 +80,10 @@ advance independently and are not persisted as fresh source checks.
 The map legend shows the absolute UTC observation timestamp, so unchanged or
 offline reports cannot leave a frozen relative-age label.
 
-While the weather plugin is loaded, an open airport Info card adds independent
-METAR and TAF demand through
-`metar-taf/station-weather.tsx`, even when map weather or Airports is hidden.
+### Airport cards and nearby stations
+
+With METAR/TAF enabled, an open Info card requests its own reports even
+when the METAR overlay or Airports layer is hidden.
 Each card computes at most five station choices within an inclusive 50 NM radius
 from the shared AWC station reference, filtered separately by its METAR/TAF service
 flags and sorted by great-circle distance then station ID. An eligible local
@@ -102,7 +91,7 @@ station has zero distance and counts toward the five-station limit. The choices
 and initial selection are available before report requests finish and never depend
 on cached report contents, response order, missing data, cancellation, expiry or
 refresh failures.
-The reference is shared with Navigation's map/search catalog; a compatible US
+The reference is shared with NavData's map/search catalog; a compatible US
 station extension supplies domestic weather references without replacing FAA map
 features. Reference loading/failure is distinct from report loading/failure.
 Deploy the info-server extension before this PWA: older catalogs remain readable
@@ -119,6 +108,8 @@ manual choices; reopening reads current cache state. Nearby reports are labeled
 with their source and never substitute for the selected airport's map category
 or runway wind.
 
+### Report freshness and clock changes
+
 Latest-known observations survive viewport changes and map remounts; browser storage
 restores up to 5,000 stations across page loads. Observation time and successful-check
 time remain separate. Empty or failed refreshes retain the previous observation and
@@ -133,11 +124,13 @@ Both weather clients treat negative cache age after a clock
 rollback as eligible for refresh. Requests use `cache: 'no-store'` so the
 service worker cannot turn a failed refresh into a successful cached response. The
 product owns that fallback and its labeling.
-Details show UTC observation time, age and the last successful check. These are
-latest-known observations, not a weather-history archive.
+The card shows the latest observation, its UTC time, age and last successful
+check. **24h** opens a [separate station archive](#station-history).
+
+### Map colors and recovery
 
 METAR owns a separate `metar-airports` GeoJSON source above static navigation.
-Refreshing weather does not resubmit the national navigation source. Category
+Refreshing weather leaves NavData's regional airport geometry untouched. Category
 colors require a usable observation no more than two hours old. Older, future-dated,
 undated or NIL reports render gray. Display freshness preserves the saved report
 and its original category; stale local observations remain available in details.
@@ -150,8 +143,8 @@ circles. While Airports is hidden, card updates refresh the shared cache without
 rebuilding the hidden map source; showing Airports submits the latest data once.
 Shared airport identity ties circles, search, routes, and details together.
 
-Weather circles and labels share Navigation's
-[adaptive airport density](../navigation/README.md#interaction-efficiency), including
+Weather circles and labels share NavData's
+[adaptive airport density](../navdata/README.md#interaction-efficiency), including
 overview zooms. The hierarchy uses the complete airport reference, not the subset
 with cached reports: obtaining weather cannot promote a hidden airport, and sparse
 countries follow the same rule as dense US regions. Zooming changes filters without
@@ -171,7 +164,7 @@ through repeat callbacks until acceptance. Accepted empty sources remain hidden;
 accepted gray replacements follow current Airports visibility. Teardown cancels
 pending retries and completions.
 
-Airport runway metadata belongs to navigation. The METAR product contributes wind
+Airport runway metadata belongs to NavData. The METAR product contributes wind
 components to the runway panel, using the selected airport's own observation from
 the shared METAR cache. Renderer-independent component calculations live in the
 domain package; the runway component adds no request loop beyond map/card demand.
@@ -217,8 +210,8 @@ station IDs from the latest validated index. The gateway preserves the coded
 text and adapts the decoded fields to the existing GeoJSON and JSON contracts.
 Clients still validate and normalize reports before display.
 
-The same reports and category rules apply to international airports. Navigation's
-[AWC station catalog](../navigation/README.md#international-airport-weather-stations)
+The same reports and category rules apply to international airports. NavData's
+[AWC station catalog](../navdata/README.md#international-airport-weather-stations)
 supplies global map/search points without requiring a US chart download. METARs
 join by exact ICAO identifier; no nearby report colors another airport's pin.
 Catalog loading is shared and infrequent, while visible pins and selected cards
@@ -229,11 +222,10 @@ current file and `X-Weather-Published-At` for its publication. Cache hits,
 unchanged files and failed updates preserve both. The browser's attempt time
 remains separate. Saved reports retain their cached or error state on failure.
 
-METAR batches up to 100 stations with
-two requests in flight, latest reports and one-minute demand cadence; TAF
-refreshes the card's station list every five minutes. Both fetch explicit station
-IDs and retain station caches; no area-query cache or report-driven discovery remains.
-Explicit report URLs must implement the same AWC contracts.
+Explicit report URLs must implement the same AWC contracts. Both clients
+[request station IDs](#demand-refresh-and-recovery) and cache by station.
+There is no area-query cache. The [station catalog](#airport-cards-and-nearby-stations)
+determines which nearby stations appear, even when some have no reports.
 
 AWC supplies complete coded reports and station references. The retired NWS/GIS
 adapters had different publication delays and incomplete nearby TAF discovery;
@@ -292,6 +284,8 @@ option or promote a farther station. A selected station without data shows its
 own unavailable state rather than substituting another airport's report.
 The nearest station is a geographic default, not a claim of equivalent local weather.
 
+### Station caches
+
 METARs and TAFs both keep product-owned, per-station caches in memory and localStorage
 through core-managed slots (`zlayer-plugin:metar:metars` and
 `zlayer-plugin:metar:tafs`). The former `zlayers.metars.v1` and `zlayers.tafs.v1`
@@ -308,6 +302,8 @@ offline with their timestamps and stale state visible. Only fetched weather is
 saved. Regional chart downloads do not prefetch weather. The gateway
 prepares the current indexes. Report display and offline caching remain in
 the app.
+
+### Forecast display
 
 TAF text stays coded below METAR, with one colored line per forecast period and no
 separate decoded TAF panel. Cached, expired, cancelled, missing and failed-refresh
@@ -336,7 +332,7 @@ See the [AWC API schema](https://aviationweather.gov/data/schema/openapi.yaml) a
 
 ## Station history
 
-The quiet **24h** control beside each report heading opens a
+The **24h** control beside each report heading opens a
 [history dialog](history/dialog.tsx) for that section's selected station.
 METAR opens **Trends**, TAF opens **TAF log**. Each dialog keeps the same
 station across tabs. It never pairs an observation with a neighboring
@@ -489,7 +485,7 @@ fields remain intact. These are interpretation limits, not source truncation.
   a KOAK-only report cache still offers the fixed KPAO lists before weather
   arrives, preserving selection through missing data, expiry and failures.
 - [Plugin browser regressions](../../../test/e2e/weather-plugins.spec.ts) cover
-  independent weather/navigation activation, persisted disabled state, report and
+  independent weather and NavData activation, persisted disabled state, report and
   runway-wind removal, stopped refresh requests, and cached reports when re-enabled.
 
 METAR card requests share the existing two admitted station-batch slots with map

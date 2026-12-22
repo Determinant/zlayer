@@ -1,11 +1,10 @@
 import type { MetarApi } from './public';
-import type { NavigationApi } from '../navigation/public';
+import type { NavDataApi } from '../navdata/public';
 import type { PluginExports } from '../../core/layers/bridge';
 import { createLayerStore, createLayerInput, selectLayerStore, combineLayerStores } from '../../core/layers/store';
 import { pluginStorage } from './storage';
 import { metarPreferences } from './preferences';
 import type { FeatureCollectionResponse } from '@zlayer/contracts';
-import type { CatalogReadSource } from '../../workspace/read-context';
 import { createMetarLayer } from './metar/layer';
 import { WeatherControls } from './controls';
 import { FlightCategoryLegend } from './metar/legend';
@@ -15,7 +14,7 @@ import { bindMapLayer } from '../../core/map/contribution';
 
 export function createMetarPlugin() {
   const layer = createMetarLayer();
-  const input = createLayerInput<{ enabled: boolean; catalog: CatalogReadSource; onToggle(): void }>();
+  const input = createLayerInput<{ enabled: boolean; onToggle(): void }>();
   const empty = { data: undefined as FeatureCollectionResponse | undefined, visible: false };
   const airports = createLayerStore(empty);
   const mapInput = combineLayerStores(input, airports, (state, airports) => ({
@@ -23,7 +22,7 @@ export function createMetarPlugin() {
   }));
   const controlsInput = selectLayerStore(input, state => state && ({ enabled: state.enabled, onToggle: state.onToggle }));
   const legendInput = selectLayerStore(input, state => state?.enabled);
-  const weatherStatus = selectLayerStore(layer, snapshot => ({ ...snapshot.state, observedAt: snapshot.state.observedAt, weatherAirportCount: snapshot.weatherAirportCount }));
+  const weatherStatus = selectLayerStore(layer, snapshot => ({ status: snapshot.state.status, observedAt: snapshot.state.observedAt, weatherAirportCount: snapshot.weatherAirportCount }));
   const legendStatus = selectLayerStore(layer, snapshot => ({ observedAt: snapshot.state.observedAt, weatherAirportCount: snapshot.weatherAirportCount }));
   function Controls() {
     const state = useLayerSnapshot(controlsInput), snapshot = useLayerSnapshot(weatherStatus);
@@ -35,12 +34,8 @@ export function createMetarPlugin() {
   }
   return {
     publicApi: scope => ({ reports: scope.store(layer) }),
-    connect(bridge, scope) {
-      scope.add(() => airports.publish(empty));
-      bridge.watch('navigation', (api, connection) => {
-        if (api) connection.observe(api.airports, airports.publish);
-        else airports.publish(empty);
-      });
+    connect(bridge) {
+      bridge.bindStore('navdata', api => api.airports, airports, empty);
     },
     storage: pluginStorage, preferences: metarPreferences,
     ...layer, input,
@@ -48,7 +43,7 @@ export function createMetarPlugin() {
     mapContribution: { id: 'metar', async load() {
       return [bindMapLayer(layer.map, mapInput)];
     } },
-  } satisfies LayerPlugin & PluginExports<MetarApi, { navigation: NavigationApi }> & {
+  } satisfies LayerPlugin & PluginExports<MetarApi, { navdata: NavDataApi }> & {
     input: typeof input;
   };
 }

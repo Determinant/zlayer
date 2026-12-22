@@ -7,7 +7,7 @@ import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { installRouteLayers } from '../../src/layers/routes/map-layers';
 import { syncRoute } from '../../src/layers/routes/renderer';
-import { installNavigationLayers, syncNavigationData } from '../../src/layers/navigation/renderer';
+import { installNavigationLayers, syncNavigationData } from '../../src/layers/navdata/map/renderer';
 import { ROUTE_LINE_ANCHOR } from '../../src/core/map/layer';
 import type { RoutePlan } from '@zlayer/domain';
 import 'maplibre-gl/dist/maplibre-gl.css';
@@ -190,11 +190,7 @@ function Fixture() {
   return <main className="app-shell">
     <header style={{ padding: 12 }}>Route regression checks</header>
     <RouteBar plan={plan} status="ready" pending={revision === 0 && new URLSearchParams(location.search).has('retrying')} catalog={catalog} navigationData={references}
-      terrain={profilePlugins.routes.terrain}
-      weather={profilePlugins.routes.weather}
-      notams={profilePlugins.routes.notams}
-      onProfileFocus={profilePlugins.routes.profileFocus.publish}
-      onFlightProfile={profilePlugins.routes.flightProfile.publish}
+      {...profilePlugins.routes.bar}
       onDirectTo={directTo} onIdentify={identify}
       onRecommendationPreview={setPreview}
       onApproachPreview={setPreview}

@@ -25,12 +25,8 @@ export function createObstructionsPlugin() {
   }
   return {
     publicApi: scope => ({ status: scope.store(status) }),
-    connect(bridge, scope) {
-      scope.add(() => routes.publish(noRoutes));
-      bridge.watch('routes', (api, connection) => {
-        if (api) connection.observe(api.displayedRoutes, routes.publish);
-        else routes.publish(noRoutes);
-      });
+    connect(bridge) {
+      bridge.bindStore('routes', api => api.displayedRoutes, routes, noRoutes);
     },
     storage: pluginStorage, preferences: obstructionPreferences,
     definition: { id: 'obstructions', title: 'Obstructions' }, input, status,

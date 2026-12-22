@@ -359,3 +359,49 @@ test('public route edits follow current inputs and are revoked when their provid
     assert.deepEqual(edits, ['first', 'new:second', 'new:third']);
   } finally { scope.dispose(); registration.deactivate(); }
 });
+
+test('NavData receives only committed and selected preview fixes through the Routes bridge', async t => {
+  const { createNavDataPlugin } = await import('../src/layers/navdata/plugin');
+  const { createRouteRemovalResolver } = await import('./helpers/route-removal');
+  const loader = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === './map' && context.parentURL?.endsWith('/navdata/plugin.tsx')) {
+      const url = adapterModule('createNavigationLayer') + encodeURIComponent(
+        'export const createWaypointInspectionLayer = createNavigationLayer, createSelectionMarkerLayer = createNavigationLayer;');
+      return { url, shortCircuit: true };
+    }
+    return next(specifier, context);
+  } });
+  t.after(() => loader.deregister());
+  const updates: { data: object; priorityFixes: { id: string }[] }[] = [];
+  Object.assign(globalThis, { pluginInputs: updates });
+  const registry = new PluginRegistry<WorkspacePluginApis>();
+  const navdata = createNavDataPlugin(), routes = createRoutesPlugin();
+  const nav = registry.registration('navdata', navdata), route = registry.registration('routes', routes);
+  t.after(() => { route.deactivate(); nav.deactivate(); Reflect.deleteProperty(globalThis, 'pluginInputs'); });
+  const resolve = createRouteRemovalResolver(), plan = resolve('KSBA ENTRY KSMX');
+  const selectedFix = resolve('TAILS').waypoints[0]!.feature;
+  navdata.input.set({ ...navdata.preferences.select({}), catalog: {} as CatalogReadSource,
+    data: {}, navigationData: {}, loadState: {}, airways: undefined, identification: undefined, selectedFix,
+    inspectedCoordinate: undefined, focusedFeature: undefined, onVisibilityChange() {}, onFixDisplayChange() {} });
+  routes.input.set({ route: plan, focusNonce: 0, onCruiseAltitudeChange() {}, actions: { insert() {}, replace() {}, remove() {} },
+    routePreview: { inset: { right: 0, bottom: 0 }, selectedKey: 'b',
+      routes: [{ key: 'a', plan: resolve('AFTER') }, { key: 'b', plan: resolve('MID') }] } });
+  nav.activate();
+  const [binding] = await navdata.mapContribution.load();
+  binding!.mount({} as MapContributionContext['map']);
+  t.after(binding!.subscribeInputs!(() => binding!.update()));
+  const ids = () => updates.at(-1)!.priorityFixes.map(f => f.id);
+  assert.deepEqual(ids(), ['fix:TAILS']);
+  for (let i = 0; i < 2; ++i) {
+    route.activate();
+    assert.deepEqual(ids(), ['fix:TAILS', 'fix:ENTRY', 'fix:MID']);
+    assert.deepEqual(updates.at(-1)!.data, {}, 'route data never becomes background data');
+    route.deactivate();
+    assert.deepEqual(ids(), ['fix:TAILS']);
+  }
+  const count = updates.length;
+  routes.input.set({ ...routes.input.require(), routePreview: undefined });
+  assert.equal(updates.length, count, 'unloaded provider has no listeners');
+  route.activate();
+  assert.deepEqual(ids(), ['fix:TAILS', 'fix:ENTRY']);
+});

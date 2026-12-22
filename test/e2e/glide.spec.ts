@@ -269,7 +269,7 @@ routedAppTest('app puts Glide above Weather and preserves its controls on a narr
   await expect(page.locator('.app-shell')).toHaveAttribute('aria-busy', 'false');
   await page.getByLabel('Settings and offline downloads').click();
   await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
-  for (const id of ['navigation', 'terrain']) {
+  for (const id of ['navdata', 'terrain']) {
     const toggle = page.locator(`.plugin-row[data-plugin="${id}"]`).getByRole('switch');
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-checked', 'false');

@@ -60,7 +60,7 @@ The synthetic feed has two distinguishable editions, native zooms 6–10, up to
 Seeded raster linework/noise is deterministic; fixture hashes and byte/tile/package
 counts accompany each result. This workload exercises real MapLibre, the custom
 protocol, SQLite workers, service-worker whole-file acquisition, verified storage,
-and saved-region ownership. Navigation remains loaded as a source-reuse guard;
+and saved-region ownership. NavData remains loaded as a source-reuse guard;
 terrain, weather, obstructions, ownship and AHRS are unloaded.
 
 Every load must deliver nonempty charts, reach a rendered idle frame and execute

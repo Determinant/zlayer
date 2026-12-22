@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contracts';
-import { withStationAirports } from '../navigation/data';
+import { withStationAirports } from '../navdata/data';
 import { loadRouteResources, mergeRouteReferences, routeResourceKey, type RouteReferenceData, type RouteReferenceScope } from './resources';
 import { useOnline } from '../../core/use-online';
 import { useInventoryVersion } from '../../offline/use-inventory-version';

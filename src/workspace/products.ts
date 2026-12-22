@@ -11,7 +11,7 @@ import { createGlidePlugin } from '../layers/glide/plugin';
 import { createTerrainPlugin } from '../layers/terrain/plugin';
 import { createObstructionsPlugin } from '../layers/obstructions/plugin';
 import { createChartsPlugin } from '../layers/charts/plugin';
-import { createNavigationPlugin } from '../layers/navigation/plugin';
+import { createNavDataPlugin } from '../layers/navdata/plugin';
 import { createRoutesPlugin } from '../layers/routes/plugin';
 import { createWeatherAwcPlugin } from '../layers/weather-awc/plugin';
 import { layerPlugins } from '../core/layers/plugin';
@@ -35,7 +35,7 @@ export function createWorkspaceLayers() {
   const terrain = createTerrainPlugin();
   const glide = createGlidePlugin();
   const obstructions = createObstructionsPlugin();
-  const navigation = createNavigationPlugin();
+  const navdata = createNavDataPlugin();
   const metar = createMetarPlugin();
   const weatherAwc = createWeatherAwcPlugin();
   const notams = createNotamsPlugin();
@@ -59,7 +59,7 @@ export function createWorkspaceLayers() {
     { ...plates, communication: registry.registration('plates', plates) },
     { ...notams, communication: registry.registration('notams', notams) },
     { ...obstructions, communication: registry.registration('obstructions', obstructions) },
-    { ...navigation, communication: registry.registration('navigation', navigation) },
+    { ...navdata, communication: registry.registration('navdata', navdata) },
     { ...metar, communication: registry.registration('metar', metar) },
     { ...weatherAwc, communication: registry.registration('weather-awc', weatherAwc) },
     { ...routes, communication: registry.registration('routes', routes) },
@@ -67,5 +67,5 @@ export function createWorkspaceLayers() {
     { ...ownship, communication: registry.registration('ownship', ownship) },
     { ...ahrs, communication: registry.registration('ahrs', ahrs) },
   ] as const);
-  return { charts, terrain, glide, obstructions, navigation, metar, weatherAwc, plates, notams, gps, ownship, ahrs, ruler, routes, plugins, registry, selectionInput, selectionContribution };
+  return { charts, terrain, glide, obstructions, navdata, metar, weatherAwc, plates, notams, gps, ownship, ahrs, ruler, routes, plugins, registry, selectionInput, selectionContribution };
 }

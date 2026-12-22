@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
-import { airportDisplayData } from '../src/layers/navigation/airport-display';
+import { airportDisplayData } from '../src/layers/navdata/map/airport-display';
 
 const airport = (id: string, coordinates: [number, number], longestRunwayFt: number, extra = {}): GeoPointFeature => ({
   type: 'Feature', id, geometry: { type: 'Point', coordinates },

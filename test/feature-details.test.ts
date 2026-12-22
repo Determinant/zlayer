@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { AirportFrequencyValue } from '../src/layers/navigation/airport-frequency-value';
-import { airportFrequencyRows } from '../src/layers/navigation/airport-frequencies';
+import { AirportFrequencyValue } from '../src/layers/navdata/details/airport-frequency-value';
+import { airportFrequencyRows } from '../src/layers/navdata/details/airport-frequencies';
 
 import type { GeoPointFeature } from '@zlayer/contracts';
 
 import { metarDetailRows } from '../src/layers/metar-taf/api';
 import { formatObservationTime } from '../src/layers/metar-taf/metar/format.js';
-import { featureDetailRows, resolveNavigationFeature, type FeatureDetailRow } from '../src/layers/navigation/feature-details.js';
+import { featureDetailRows, resolveNavigationFeature, type FeatureDetailRow } from '../src/layers/navdata/details/feature-details.js';
 import { withMapLabelKeys } from '../src/core/map/label';
 
 function renderFrequency(row: FeatureDetailRow | undefined) {

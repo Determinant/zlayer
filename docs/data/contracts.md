@@ -157,13 +157,13 @@ normal content hashes change and prior immutable artifacts must remain available
 Combined approach/departure uses remain one record with their raw `use`, rather
 than duplicating a source row. The publisher recognizes explicit service codes;
 named procedure channels and roles mentioned only in remarks are not inferred.
-The [navigation guide](../../src/layers/navigation/README.md#airport-frequencies)
+The [NavData guide](../../src/layers/navdata/README.md#airport-frequencies)
 describes the Info frequency order, labels and note disclosures.
 `hours` preserves FAA `TOWER_HRS` verbatim and is labeled **Tower hours** only
 under Tower; its presence on another service's source row does not establish that
 service's operating hours. `remarks` preserves the source `REMARK` text.
 Older exports without frequencies remain valid and show the available airport
-facts. Rebuild and publish `faa-regs` navigation with the `FRQ` ZIP to add the
+facts. Rebuild and publish `faa-downloader` navigation with the `FRQ` ZIP to add the
 frequencies; existing saved regional snapshots retain their original data.
 
 VOR-family records may include `stationDeclinationDeg`, the published station
@@ -173,7 +173,7 @@ missing or invalid values remain absent. It is the facility's recorded alignment
 not a current geomagnetic model estimate. Feature ID details show MB (magnetic
 bearing/radial) prominently and TB (true bearing) separately; map labels show
 only MB and distance. Older exports remain valid: missing alignment marks MB as
-unavailable while retaining distance and TB in the details. The normal `faa-regs`
+unavailable while retaining distance and TB in the details. The normal `faa-downloader`
 chart build includes station alignment through its existing NASR stage. Rebuild
 and publish the cycle's `nav/` products to enable magnetic radials; previously saved
 snapshots retain their original data.
@@ -192,7 +192,7 @@ Only explicitly present segments with `gap: false` may be traversed in either
 direction. Within a component the resolver requires unique fix identifiers and
 unique unordered endpoint pairs along the requested path. A later segment cannot
 override an earlier gap. Exports without gap flags fail validation. Rebuild and upload `nav/`
-with `npm run build:nav` in faa-regs; a dated local rebuild requires
+with `npm run build:nav` in `faa-downloader`; a dated local rebuild requires
 `--source-dir=/path/to/zips --cycle=YYYY-MM-DD`. Chart MBTiles need no rebuild.
 Invalid cached airway documents are discarded and retried on the next load.
 
@@ -229,7 +229,7 @@ The PWA projects the international list into airport features with `awc-station:
 date `dataRevision`. They retain their source attribution outside FAA editions.
 FAA features win exact ICAO matches; station references never fill missing FAA
 facilities. A failed refresh retains the saved catalog with visible error state.
-The [Navigation guide](../../src/layers/navigation/README.md#international-airport-weather-stations)
+The [NavData guide](../../src/layers/navdata/README.md#international-airport-weather-stations)
 owns discovery, display and offline behavior.
 
 ## METAR
@@ -567,9 +567,9 @@ and `contentCoverage` fields for unresolved source records. Resolved and unresol
 IDs are disjoint; newer feed metadata separates collection continuity from content
 confidence. Source variants remain inert raw text and never enter plate matching
 or map rendering as authoritative notices. The
-[NOTAM airport contract](../../src/layers/notams/README.md#airport-query-contract)
+[NOTAM airport contract](../../src/layers/notams/collection.md#airport-query-contract)
 owns scope, freshness, backward compatibility and completeness rules; its
-[storage contract](../../src/layers/notams/README.md#storage-and-query-indexes)
+[storage contract](../../src/layers/notams/collection.md#storage-and-query-indexes)
 owns backend generation migration and quota preservation.
 
 `NotamNavaidSnapshot` shares validated records, feed status and source issues,
@@ -579,7 +579,7 @@ dependent-procedure notices belong to their separate scope; source issues and
 collection gaps still qualify station content coverage. Guards retain support
 for older responses with the former fixed incomplete association flag.
 `NotamSnapshot` and `NotamQuery` keep query scopes and cache namespaces distinct. The
-[navaid query contract](../../src/layers/notams/README.md#navaid-query-contract)
+[navaid query contract](../../src/layers/notams/collection.md#navaid-query-contract)
 defines the separate endpoint and identity rules.
 
 An association-only conflict can yield a scoped `NotamRecord` when all notice
@@ -596,7 +596,7 @@ unresolvedRecords`. Its absence conservatively treats all unresolved records as
 blocking. Complete filing-scope evidence with no disputed supported ICAO/FIR
 query can be nonblocking. Complete, scoped revision conflicts with an agreeing
 fixed interval can also become historical under the
-[issue-impact contract](../../src/layers/notams/README.md#issue-impact-over-time).
+[issue-impact contract](../../src/layers/notams/collection.md#issue-impact-over-time).
 Optional feed `historicalIssues` counts these retained issues, bounded by
 `historicalIssues + blockingRecords <= unresolvedRecords`. Scoped snapshots carry
 their raw evidence in optional `historicalIssues`, separate from current `issues`;
@@ -624,7 +624,7 @@ are complete, while FIR-only reads remain incomplete without domestic aliases.
 Neither establishes flight applicability. Airport navigation features may provide `responsibleArtcc`
 (NASR `RESP_ARTCC_ID`) and an explicit `firId`; neither is inferred from radio
 frequencies or an identifier prefix. See the
-[regional query contract](../../src/layers/notams/README.md#regional-query-contract).
+[regional query contract](../../src/layers/notams/collection.md#regional-query-contract).
 
 ## TFR chart snapshots
 
@@ -871,7 +871,7 @@ Map selection restores full airport properties from navigation reference data, s
 MapLibre can serialize nested GeoJSON properties. Search and map clicks therefore
 open the same runway data.
 
-Navigation owns runway metadata and the Runways section at the end of airport Info.
+NavData owns runway metadata and the Runways section at the end of airport Info.
 METAR contributes per-end components and notation notes using the existing
 visible-airport observation cache. The reported wind remains in the Info table and
 is not repeated in the Runways section.

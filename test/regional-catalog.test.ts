@@ -5,7 +5,7 @@ import type { SavedBundle } from '../src/offline/bundle-repository';
 import { visibleSavedBundles } from '../src/offline/visible-bundles';
 import { createWorkspaceReadContext, catalogForFeature, supplementForFeature, regionalCatalogKey, navigationSourceKey } from '../src/workspace/read-context';
 import { regionalTileParts } from '../src/layers/charts/regional-tiles';
-import { fetchNavigation, fetchNavigationCollections, fetchNavigationResult, regionalNavigationLayers } from '../src/layers/navigation/api';
+import { fetchNavigation, fetchNavigationCollections, fetchNavigationResult, regionalNavigationLayers } from '../src/layers/navdata/api';
 
 import { coverageContainsPoint, worldPoint, regionContainsPoint } from '../src/offline/region-coverage';
 import { OFFLINE_REGIONS } from '../src/offline/regions';

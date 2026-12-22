@@ -7,7 +7,7 @@ import { withAbort } from '../../core/data/abort';
 import { WEATHER_LAYER_ANCHOR, removeLayerResources, type MapLayerModule } from '../../core/map/layer';
 import { observeOfflineInventory } from '../../offline/inventory-events';
 import { routingCatalog, type CatalogReadSource } from '../../workspace/read-context';
-import { regionalNavigationLayers, fetchNavigationResult, navigationRequestKey } from '../navigation/api';
+import { regionalNavigationLayers, fetchNavigationResult, navigationRequestKey } from '../navdata/api';
 import { terrainSources, terrainSourceKey, DEFAULT_ELEVATION_URL, TERRAIN_ATTRIBUTION } from '../terrain/data';
 import { visibleGlideAirports } from './airports';
 import { insideViewport, localRouteSegments, nearbyGlideOrigin, GLIDE_RETAIN_METERS, unwrapPoint, viewportBounds, type GlideViewport } from './coverage';

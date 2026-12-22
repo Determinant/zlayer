@@ -1,7 +1,7 @@
 import type { WorkspaceNotification } from '../shell/use-notifications';
 import type { PluginConnectionFailure } from '../core/layers/bridge';
 import type { CatalogIssue } from './catalog/catalog';
-import { navigationIssueMessages, type NavigationIssue } from '../layers/navigation/api';
+import { navigationIssueMessages, type NavigationIssue } from '../layers/navdata/api';
 import type { ChartCacheState } from '../layers/charts/use-cache';
 
 type NotificationInputs = {

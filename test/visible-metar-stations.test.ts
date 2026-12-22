@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { MapGeoJSONFeature } from 'maplibre-gl';
 
 import { visibleMetarStationIds } from '../src/layers/metar-taf/metar/visible-stations.js';
-import { AIRPORT_POINT_LAYER_IDS } from '../src/layers/navigation/definitions.js';
+import { AIRPORT_POINT_LAYER_IDS } from '../src/layers/navdata/definitions.js';
 
 test('requests only rendered airport circles and deduplicates tile/world copies', () => {
   const ids = visibleMetarStationIds({

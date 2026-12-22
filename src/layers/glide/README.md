@@ -2,37 +2,31 @@
 
 [Documentation](../../../docs/README.md) / Plugins / glide
 
-Glide is a planning overlay in `src/layers/glide/`. Its parachute-icon tab
-sits immediately above AWC Weather. The inputs are an editable glide ratio
-(3–20:1) and a 0–18,000 ft **MSL** manual-point altitude slider in 100 ft steps. The default
-is 8:1 at 6,500 ft, with coverage initially off. These preferences persist in the
-plugin's version-2 `preferences` record. Stowing the panel keeps coverage active;
-unloading the plugin stops its workers and removes its map resources.
+Open the parachute tab above AWC Weather and turn on **Show glide coverage**.
+Stowing the panel keeps calculations active. Unloading Glide stops its workers
+and removes the overlay.
 
-The main **Show glide coverage** switch enables the planner. A separate **Airport
-coverage** switch controls the amber airport regions, markers and labels; it
-defaults off, including for older saved preferences without that field. Turning it
-off keeps ownship and selected-point ranges visible and stops airport acquisition
-and preparation. Its saved setting survives toggling the main planner switch.
+| Coverage | Required inputs |
+| --- | --- |
+| Ownship range | A fresh position plus usable GPS altitude or a solved route height at that position |
+| Airport coverage | The airport switch, a displayed route and usable GPS or NavLog altitude |
+| Selected point | **Show glide range** and the manual altitude. Works without Ownship or Routes. |
+| [Off-field coverage](#off-airport-landing-candidates) | The off-field switch and either a displayed route or a calculated ownship or selected-point range |
 
-The panel follows [shared UI typography and controls](../../../docs/features/shared-ui.md#typography):
-inherited B612 and compact switches, buttons and inputs. Its compact hierarchy
-follows Terrain and AWC Weather: a shared 13 px bold toolbox title with labels,
-section headings, legends and explanatory paragraphs at the core 12 px base and
-1.5 line height. Planning assumptions and landing-area
-explanations keep this same size; the map-gesture hint joins supporting notes,
-status, metadata and slider limits at 11 px. The altitude value and MSL units share
-a bold 14 px baseline, wrapping below the label on narrow panels. Compact padding,
-spacing and dividers group coverage switches, planning inputs and one **Map legend**.
-The legend places range and landing-candidate swatches together, with concise color
-and line-style labels followed by density/detail guidance and map actions. Live
-ownship, airport and landing-area status, preparation date and retry actions sit
-directly below the planning-altitude hint in the inputs section.
-Actions use core's compact controls, and the selected-point
-card uses shared theme colors.
-Switches, actions, inputs and the disclosure keep a 32 px minimum height on
-all devices. Text inputs use 14 px on desktop and 16 px on touch screens.
-The native slider retains its larger touch target. All controls keep keyboard focus cues.
+[Glide](plugin.tsx) observes displayed routes, the solved flight profile and
+Ownship position through the [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+It opens no additional GPS watch. See [Altitude ownership](#altitude-ownership)
+for gaps, overlapping passes and the limits on using route heights.
+
+[Airport eligibility](#airports-and-elevation) · [Accuracy limits](#accuracy-limits-and-next-improvements) ·
+[Verification](#verification) · [Unresolved WebKit failures](#historical-measurements-and-unresolved-webkit-failures)
+
+All three switches default to off. Older settings without an airport switch
+also default to off. Disabling Airport coverage stops airport reads and
+preparation, preserving the other ranges. The master switch keeps that
+choice. [Version 2 preferences](preferences.ts) also save the ratio
+(3–20:1, default 8:1) and manual altitude (0–18,000 ft MSL in 100 ft steps,
+default 6,500 ft).
 
 8:1 is a deliberately reduced planning starting point for light singles such as
 C172/DA40/SR22-class aircraft, not a model-specific POH performance claim. Actual
@@ -160,6 +154,22 @@ usable GPS height continues to support the ownship ring. Losing both leaves manu
 point planning and its landing detail available. Disabling Glide releases its subscriptions without changing
 Ownship or acquiring/releasing a GPS
 lease. See the [inter-plugin bridge contract](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+
+### Panel layout
+
+Follow [shared typography](../../../docs/features/shared-ui.md#typography)
+and compact controls. Use inherited B612, a bold 13 px title, 12 px labels,
+section headings, legends and explanations at 1.5 line height, and 11 px
+hints, status, metadata and slider limits. The altitude and MSL units share
+a bold 14 px baseline and wrap below the label on narrow panels.
+
+Group switches, planning inputs and one **Map legend** with compact spacing
+and dividers. Below the altitude hint show live ownship, airport and landing
+status, preparation date and retry actions. Put range and landing swatches
+together before density guidance and map actions. Use theme colors on the
+selected-point card. Switches, actions, inputs and the disclosure need at
+least 32 px height. Keep the slider's larger touch target, keyboard focus
+cues and 14 px desktop / 16 px touch text inputs.
 
 ## Off-airport landing candidates
 
@@ -370,6 +380,8 @@ The landing display separates acquisition, preparation and drawing:
   drawing. Vector and dense raster detail keep their separate geometry and
   inspection lifecycles.
 
+#### Overview tiles and pan reuse
+
 Packaged route views request overview zoom `floor(mapZoom) - 1`, capped by the
 source’s published maximum. Each query acquires **two overview blocks concurrently**, then publishes before
 the next pair. New camera demand waits 150 ms; progressive batches yield to the
@@ -430,6 +442,8 @@ route edits reuse the graph and rebuild only affected tiles. Scope geometry is
 cached per immutable input. Eviction immediately releases graph references to
 removed grids, even if the current acquisition batch is canceled before preparation.
 
+#### GPU uploads and clipping
+
 All prepared tiles remain attached to one plugin-owned Mercator WebGL layer while
 off screen. Camera changes cull draws, update tile-local projection matrices and
 select a cached mip; they do not recompose, transfer or upload retained textures.
@@ -483,6 +497,8 @@ The shader consumes straight RGBA bytes and emits premultiplied color.
 The current workspace uses Mercator; this custom layer does not implement globe
 projection or terrain draping.
 
+#### Overview resolution and memory
+
 Composition integrates source-pixel area instead of probing a few sample points.
 Disjoint inputs integrate directly; overlapping fields use scan-line unions, so
 legacy overlap cannot inflate density. Green wins overlapping binary tiers; the
@@ -510,6 +526,8 @@ route edits and new source data still require worker computation and uploads.
 Missing data stays transparent and failed or
 unprepared coverage remains labeled. Route shading never unions candidate polygon
 records or exposes an inspection hit target.
+
+#### Vector and dense detail
 
 Vector detail keeps the independent **24-block / 24 MiB source raw JSON /
 300,000-vertex** accounting budget. These are retained-input limits, not total JS
@@ -568,6 +586,8 @@ still reclip that frame; unvisited ground remains empty. Returning to an eligibl
 view resumes frame preparation when necessary.
 A thin inside casing separates candidates without painting across holes or the
 calculated range boundary.
+
+#### Picking and worker replies
 
 Dense-image inspection first checks a shaded pixel, then reads only completed
 blocks whose bounds contain the coordinate through the existing verified cache.
@@ -633,6 +653,8 @@ remain reusable. Core admission bounds full-file acquisition/validation to two
 concurrent jobs. Completed camera-independent detail can remain off-screen within
 the retained budget; the renderer clips drawing to the camera.
 
+#### Landing display tests
+
 `test/glide-landing-display.test.ts` covers density encoding, progressive two-file
 admission, retained tiles across pans/zoom/revisits, range-only demand, GPS/range
 loss, failures, cancellation and source invalidation. `test/glide-heat.test.ts`
@@ -675,6 +697,8 @@ warm-ups, and injected reads. It reports composition, full progressive preparati
 unchanged views, small pans and revisits, including reads and image publications.
 Camera admission timers are excluded from these CPU measurements.
 
+#### Historical measurements and unresolved WebKit failures
+
 The following measurements and browser results predate retained geographic
 textures and their zoom pyramids. They document the earlier viewport-image design;
 they do not establish performance or correctness of the current renderer.
@@ -706,16 +730,16 @@ these CPU and upload reductions are not measurements of device battery life.
 Focused rendering checks on 2026-10-04 used the Playwright 1.63.0 Noble container:
 all 19 Chromium landing/detail/package cases passed, including phone and desktop
 track-up workloads. The new small-pan upload check also passed in WebKit. Two
-additional WebKit cache-restoration cases failed identically with this change and
-with the original Glide code from `07cdf45`: restoring a legacy route reread its
-source, and reloading packaged shading with data requests blocked did not restore
+additional WebKit cache-restoration cases failed on both the padded-image
+implementation and `07cdf45`. Restoring a legacy route reread its source.
+Reloading packaged shading with data requests blocked failed to restore
 the image. Those persistence findings remain unresolved; this run does not establish
 Safari offline readiness or physical-device power consumption.
 
 ## Airports and elevation
 
-The navigation data API supplies the current browsing/saved-region airport data,
-independently of Navigation symbol visibility or plugin activation. Eligible fields
+[NavData](../navdata/api.ts) supplies airports from the current browsing and
+saved-region editions even when its map symbols or plugin are disabled. Eligible fields
 have a published finite elevation and at least one positive-length land runway.
 Private fields, turf, gravel and gliderports are included. Explicitly nonoperational
 fields, heliports, seaplane bases, water/closed runways and missing runway/elevation
@@ -879,6 +903,8 @@ but retain terrain preparations. Altitude, ratio or navigation-source changes al
 clear affected airport geometry. Terrain-source changes invalidate all terrain-derived results.
 No coverage is saved to disk.
 
+### Ownship movement and reuse
+
 Ownship keeps one resident calculator while moving inside its padded work window.
 Only newly exposed cells are read into that grid; every accepted position still
 rebuilds polar geometry at its exact location. Reaching the window margin or
@@ -913,6 +939,8 @@ ring is a previous planning result, not a terrain-clearance guarantee from the
 moving aircraft's new position. Settings, source changes and GPS loss still clear
 obsolete ranges immediately. The displacement limits bound drift; this does not
 reduce GPS acquisition frequency or establish measured battery savings.
+
+### Range transitions and rendering failures
 
 Nearby complete ownship ranges transition over **600 ms**, using **128 fixed radial
 bearings** sampled from the displayed and new outlines. Retargeting resamples that
@@ -954,6 +982,8 @@ terrain completeness. This distinguishes unvisited origins from calculated empty
 ranges throughout planning, publication and status. Bringing an unvisited origin
 into view still acquires terrain. GPS loss clears both geometry and status
 immediately; a pending result cannot restore either.
+
+### Invalidation and recovery
 
 Performance and terrain changes clear obsolete ranges; navigation-source changes
 clear only airport coverage. Route edits debounce 180 ms. GPS-mode geometry edits

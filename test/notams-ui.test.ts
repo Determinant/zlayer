@@ -7,7 +7,7 @@ import { FeatureDetailsPanel } from '../src/workspace/feature-details-panel';
 import { MetarClient } from '../src/layers/metar-taf/metar/client';
 import { emptyRoutePlan } from '@zlayer/domain';
 import { createLayerStore } from '../src/core/layers/store';
-import type { NotamsApi } from '../src/layers/notams/public';
+import type { NotamReaderApi } from '../src/layers/notams/public';
 import type { GeoPointFeature } from '@zlayer/contracts';
 import { collectNotamRecords } from '../tools/info-server/notams/collection';
 import { recordWithRevision } from '../tools/info-server/notams/normalize';
@@ -53,14 +53,35 @@ test('navaid source status reports station content gaps and refresh failures, in
   assert.match(renderToStaticMarkup(createElement(SourceStatus, { view: { ...view, snapshot: legacy } })), /Incomplete coverage/);
 });
 
+function idleNotamReaderApi(): NotamReaderApi {
+  return { state: createLayerStore({ queries: {}, now: NOTAM_NOW }), charted: createLayerStore<readonly string[]>([]),
+    chartedTfrs: createLayerStore([]),
+    retain() { assert.fail('The Info tab must not demand NOTAMs'); },
+    previewChart() { assert.fail('The Info tab must not preview NOTAMs'); } };
+}
+
+test('airport NOTAM eligibility follows published IDs independently of Plates', () => {
+  const render = (properties: GeoPointFeature['properties'], plates: boolean) =>
+    renderToStaticMarkup(createElement(FeatureDetailsPanel, {
+      feature: { type: 'Feature', geometry: { type: 'Point', coordinates: [-122, 37] }, properties },
+      revision: '2026-10-01', metarClient: new MetarClient(new URL('https://example.test/metars')), procedureResource: undefined,
+      route: { plan: emptyRoutePlan(), update() {} }, features: { routes: false, weather: false, terrain: false, plates },
+      notamsApi: idleNotamReaderApi(), onIdentificationChange() {}, onClose() {}, onOpenProcedure() {},
+    }));
+  for (const plates of [true, false]) {
+    const html = render({ kind: 'landing-facility', icaoId: 'KSNS' }, plates);
+    assert.match(html, />NOTAM</);
+    assert.doesNotMatch(html, />Plates</);
+    assert.match(render({ faaId: 'SNS' }, plates), />NOTAM</);
+    assert.doesNotMatch(render({ kind: 'airport', referenceSource: 'awc-station', icaoId: 'ZUUU' }, plates), />NOTAM</);
+    assert.doesNotMatch(render({ kind: 'fix', icaoId: 'KSNS' }, plates), />NOTAM</);
+  }
+});
+
 test('navaid details compose exactly Info/NOTAM tabs and remain usable without the optional provider', () => {
   const feature: GeoPointFeature = { type: 'Feature', id: 'navaid:TST', geometry: { type: 'Point', coordinates: [-122, 37] },
     properties: { kind: 'navaid', ident: 'TST', type: 'VOR/DME', country: 'US', name: 'Test station' } };
-  const api: NotamsApi = { state: createLayerStore({ queries: {}, now: NOTAM_NOW }), charted: createLayerStore<readonly string[]>([]),
-    chartedTfrs: createLayerStore([]),
-    tfrs: createLayerStore({ areas: [], checkedAt: undefined, loading: false, error: undefined, stale: false, reviewCount: 0 }),
-    retain() { assert.fail('The Info tab must not demand NOTAMs'); }, retry() {}, contextActions: () => [],
-    previewChart() { assert.fail('The Info tab must not preview NOTAMs'); } };
+  const api = idleNotamReaderApi();
   const props: ComponentProps<typeof FeatureDetailsPanel> = {
     feature, revision: '2026-10-01', metarClient: new MetarClient(new URL('https://example.test/metars')), procedureResource: undefined,
     route: { plan: emptyRoutePlan(), navigationData: {}, update() {}, onIdentify() {}, onIdentificationPreview() {} },

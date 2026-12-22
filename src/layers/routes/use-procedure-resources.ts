@@ -1,5 +1,5 @@
 import type { ProcedureResourceRecord, TerminalProceduresResource } from '@zlayer/contracts';
-import { fetchTerminalProcedures } from './api';
+import { fetchTerminalProcedures } from '../navdata/api';
 import { fetchProcedureCatalog } from '../plates/api';
 import { useRouteResource } from './use-resource';
 

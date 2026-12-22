@@ -3,8 +3,8 @@ import type { CatalogResponse, GeoPointFeature, NavigationData } from '@zlayer/c
 import { distanceNm, emptyRoutePlan, geographicMidpoint, featureIdent, featureKey, nearbyNamedRoutePoints, parseRadialDefinition, positionOnRadial,
   isVorReference, radialReferenceCandidates, referenceForDefinition, routeIdentificationKey, routePointLabel, type RouteDraft, type RouteEntry, type RoutePlan,
   type RoutePointForm, type RouteWaypoint } from '@zlayer/domain';
-import { navigationRequestKey } from '../navigation/api';
-import { fillMissingNavaidAlignment } from '../navigation/data';
+import { navigationRequestKey } from '../navdata/api';
+import { fillMissingNavaidAlignment } from '../navdata/data';
 import { useRouteResource } from './use-resource';
 import { identifyRoutePoint, pointReplacementProblem, replaceIdentifiedPoint, selectRadialStation } from './identification';
 import { routePointKey } from './selection';

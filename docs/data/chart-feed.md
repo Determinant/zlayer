@@ -2,8 +2,9 @@
 
 [Documentation](../README.md) / Data
 
-`faa-regs` builds the chart artifacts published at `charts.tedyin.com`. ZLayer reads
-the publisher-owned manifests for the selected FAA effective date. It discovers dates
+The `faa-downloader` repository (formerly `faa-regs`) builds the charts published
+at `charts.tedyin.com`. ZLayer reads the publisher's manifests for the selected
+FAA effective date. It discovers dates
 from `cycles.json` beside the dated folders; chart bounds and file identities
 come from each edition's validated manifests.
 
@@ -113,8 +114,8 @@ https://charts.tedyin.com/charts/<effective-date>/mbtiles/manifest.json
 Schema version 2, packaging version 1, keeps the source `charts` records below for
 coverage and provenance, and adds `maximumArchiveBytes`, `archives`, and `regions`.
 Delivery archive filenames are relative to `mbtiles/`. Source chart records describe
-build inputs kept locally in faa-regs' `dist/mbtiles/<effective-date>/`; they are not
-published or downloaded in package mode. Older nested package feeds remain supported.
+local build inputs in `faa-downloader/dist/mbtiles/<effective-date>/`. Package
+mode skips publishing and downloading those inputs. Older nested package feeds remain supported.
 
 Each archive has:
 
@@ -291,7 +292,7 @@ download completeness does not yet include this product. See the
    restricts CORS to the configured HTTPS app origin; see the
    [hosting access policy](../development/deployment.md#docker-hosting-and-staged-migration).
 
-For an already completed older build, `npm run build:chart-manifests` in faa-regs
+For an already completed older build, `npm run build:chart-manifests` in `faa-downloader`
 migrates sheets out of the publish tree and flattens existing delivery packages without
 changing their bytes. Do this locally after builders finish. New URLs use the flat
 path; existing hosted old paths can remain for older clients. Moving files locally is

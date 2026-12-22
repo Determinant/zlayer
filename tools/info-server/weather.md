@@ -134,7 +134,7 @@ non-reporting stations and list invalid-coordinate identifiers separately.
 `stations` holds international entries and `usStations` the US service references.
 Version the cache key with the projection so international-only files cannot
 hide the US extension. Concurrent cold reads share acquisition. Failed refreshes
-preserve the saved response. This optional [navigation reference](../../src/layers/navigation/README.md#international-airport-weather-stations)
+preserve the saved response. This optional [navigation reference](../../src/layers/navdata/README.md#international-airport-weather-stations)
 has no background job or aggregate health gate.
 
 [PIREP delivery](../../src/layers/weather-awc/pireps/README.md) validates the

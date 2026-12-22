@@ -15,10 +15,11 @@ export function pluginActivation(plugins: readonly LayerPlugin[]) {
   };
   for (const id of byId.keys()) visit(id);
   const normalize = (unloaded: readonly string[]) => {
-    const disabled = new Set(unloaded.filter(id => byId.has(id)));
+    const disabled = new Set(unloaded);
     // Prerequisites precede dependents, so one pass includes every transitive disable.
     for (const plugin of activationOrder) {
-      if (plugin.requires?.some(id => disabled.has(id))) disabled.add(plugin.definition.id);
+      const previous = plugin.storage?.previousId;
+      if ((previous && disabled.has(previous)) || plugin.requires?.some(id => disabled.has(id))) disabled.add(plugin.definition.id);
     }
     return [...byId.keys()].filter(id => disabled.has(id));
   };

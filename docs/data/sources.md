@@ -29,18 +29,18 @@ attribution, sample fixtures, fallback behavior, and a source-change monitor.
 
 | Priority | Product | Preferred source/access | Form | Current disposition |
 |---|---|---|---|---|
-| P0 | VFR sectional/TAC/flyway; IFR low/high charts | `faa-regs` output at `https://charts.tedyin.com/charts/` | coverage-limited raster layers | Whole-file spatial/zoom packages and legacy sheets implemented |
-| P0 | US airports, runways, NAVAIDs, fixes, airways | FAA 28-day NASR subscription via `faa-regs` | search/detail + GeoJSON map features and route geometry | Cycle-aware navigation, decluttering and V/T airway expansion implemented; vector tiles remain an option for measured density needs |
+| P0 | VFR sectional/TAC/flyway; IFR low/high charts | `faa-downloader` output at `https://charts.tedyin.com/charts/` | coverage-limited raster layers | Whole-file spatial/zoom packages and legacy sheets implemented |
+| P0 | US airports, runways, NAVAIDs, fixes, airways | FAA 28-day NASR subscription via `faa-downloader` | search/detail + GeoJSON map features and route geometry | Cycle-aware navigation, decluttering and V/T airway expansion implemented; vector tiles remain an option for measured density needs |
 | P0 | Published B/C/D and special-use airspace | `faa-downloader` prepares FAA Class Airspace and SUA at `charts/airspace/manifest.json` | Route-centerline profile cross-sections | [Versioned feed, regional downloads, browsing cache and altitude limits](../../src/layers/routes/airspace.md) implemented. Tower/SUA activation evaluation remains planned. TFR profiles use the optional NOTAMs provider |
-| P0 | Airport diagrams, approaches, departures, arrivals, and minima | FAA d-TPP XML/PDF via `faa-regs` | airport procedure catalog + selected PDFs | Exact-page books, individual FAA fallbacks, georeferenced IAP overlays and regional offline saves implemented |
-| P0 | Chart Supplements | FAA d-CS XML/books via `faa-regs` | airport/page catalog + whole PDF books | Exact-page viewer and saved regional targets implemented; independent supplement interval retained |
-| P0 | Airport and procedure D/FDC NOTAMs | FAA NMS-API through a shared authenticated server collector | AIXM ingestion and normalized airport JSON | [Owning guide and source constraints](../../src/layers/notams/README.md#nms-source-contract); production collection enabled with full-load/delta verification; broader applicability and sustained capacity qualification pending |
+| P0 | Airport diagrams, approaches, departures, arrivals, and minima | FAA d-TPP XML/PDF via `faa-downloader` | airport procedure catalog + selected PDFs | Exact-page books, individual FAA fallbacks, georeferenced IAP overlays and regional offline saves implemented |
+| P0 | Chart Supplements | FAA d-CS XML/books via `faa-downloader` | airport/page catalog + whole PDF books | Exact-page viewer and saved regional targets implemented; independent supplement interval retained |
+| P0 | Airport and procedure D/FDC NOTAMs | FAA NMS-API through a shared authenticated server collector | AIXM ingestion and normalized airport JSON | [Owning guide and source constraints](../../src/layers/notams/collection.md#nms-source-contract); production collection enabled with full-load/delta verification; broader applicability and sustained capacity qualification pending |
 | P0 | Active and upcoming TFR areas | FAA graphical TFR index/XML through the info server | Prepared national polygons, per-area UTC windows and raw NOTAMs | [Persistent TFR chart](../../src/layers/notams/README.md#persistent-tfr-chart) implemented with a deployed backend; missing source geometry stays explicit; frontend rollout and sustained live qualification remain separate |
-| P0 | Preferred/TEC routes and SID/STAR topology | FAA preferred-route and NASR exports via `faa-regs` | recommendations and compact route previews | Optional national references shared by route planning and regional saves |
-| P0 | Historical filed routes | Aeronautic AQ snapshot packaged by `faa-regs` | frequency-ranked recommendations | Gzip JSON decoded/indexed in a worker; source observation range retained |
+| P0 | Preferred/TEC routes and SID/STAR topology | FAA preferred-route and NASR exports via `faa-downloader` | recommendations and compact route previews | Optional national references shared by route planning and regional saves |
+| P0 | Historical filed routes | Aeronautic AQ snapshot packaged by `faa-downloader` | frequency-ranked recommendations | Gzip JSON decoded/indexed in a worker; source observation range retained |
 | P0 | METAR, TAF | AWC through the TypeScript cache gateway | colored airport pins + detail | Latest coded METAR and AWC TAF periods, normalized and cached in the browser |
 | P0 | Terrain | Packaged elevation from the chart feed; Mapzen Terrain Tiles on AWS (Terrarium) fallback | 500/1,000 ft route contours and translucent elevation bands; viewport elevation shading | [4/8 NM route corridor or viewport](../../src/layers/terrain/README.md), visible demand, bounded worker cache; regional saves include terrain packages |
-| P0 | Obstructions | FAA Daily DOF packaged by `faa-regs` | worker-indexed point symbols with source date | [Viewport/route decluttering](../../src/layers/obstructions/README.md) and on-demand caching implemented; excluded from regional completeness |
+| P0 | Obstructions | FAA Daily DOF packaged by `faa-downloader` | worker-indexed point symbols with source date | [Viewport/route decluttering](../../src/layers/obstructions/README.md) and on-demand caching implemented; excluded from regional completeness |
 | Experimental | Off-airport landing candidates | Publisher-prepared `glide/manifest.json`, numeric overviews and immutable detail archives on the chart feed | generalized candidate areas in two length tiers | [Packaged reader and regional caching implemented](../../src/layers/glide/README.md#off-airport-landing-candidates); legacy shards remain browsing-only; publication coverage and landing suitability remain unvalidated |
 | P0 | GPS aircraft | Device Geolocation API | position, true ground track and one-minute projection | Enabled by default with permission; saved Off preference respected; shared with AHRS; installed-device checks remain |
 | Experimental | AHRS toolbox | Device Motion API and shared GPS; optional WMM2025 coefficients from the chart feed | attitude, GPS instruments, HSI and local recordings | Implemented with visible validity/uncertainty states; device and flight validation remain outstanding |
@@ -49,7 +49,7 @@ attribution, sample fixtures, fallback behavior, and a source-change monitor.
 | P0 | Alaska AIRMET, international SIGMET | AWC API/cache files | bounded GeoJSON candidate | Coverage/source qualification remains |
 | P1 | Clouds, freezing height, icing probability/severity/SLD | NOAA HRRR and DAFS/IFI GRIB2 | immutable numeric grids; client shading and point values | [Server preparation and browser caching implemented](../../src/layers/weather-awc/grids/README.md); same-origin gateway, source caveats and reference-device validation remain |
 | P1 | Winds and temperature aloft | NOAA HRRR CONUS pressure-level GRIB2 | numeric vectors/temperature; zoom-spaced barbs and optional shading | [Browser-derived MSL slices below 18,000 ft and flight levels from FL180](../../src/layers/weather-awc/grids/winds.md), with core caching; reference-device qualification remains |
-| P0 | International airport weather stations | AWC daily station cache through the info server | map pins, identifier/name search and route airport references | [Implemented](../../src/layers/navigation/README.md#international-airport-weather-stations); station positions and METAR/TAF coverage, without global runway/frequency data |
+| P0 | International airport weather stations | AWC daily station cache through the info server | map pins, identifier/name search and route airport references | [Implemented](../../src/layers/navdata/README.md#international-airport-weather-stations); station positions and METAR/TAF coverage, without global runway/frequency data |
 | P0 | Global airport facilities, NAVAIDs, fixes | AWC API | reference/search | Broader source coverage remains approved for investigation within published limits; weather-station references do not provide these facilities |
 | P0 | Surface pressure charts, fronts and ridges | NOAA GFS global PRMSL; AWC Progs catalog and WPC GeoJSON | server-prepared global isobars and regional chart vectors | [Progs implemented](../../src/layers/weather-awc/progs/README.md); NOAA isobars/labels represent ridges; operational comparison remains outstanding |
 | P1 | NEXRAD composite and terminal radar | NOAA MRMS public S3 and FAA TDWR through the TypeScript info server | prepared reflectivity contours | [Current radar and two-hour history implemented](../../src/layers/weather-awc/radar/README.md); operational comparison, automatic playback and physical-device qualification remain |
@@ -61,10 +61,10 @@ attribution, sample fixtures, fallback behavior, and a source-change monitor.
 
 ## Tedyin aeronautical charts
 
-The sibling `faa-regs` repository builds and maintains the MBTiles published at
+The sibling `faa-downloader` repository builds and maintains the MBTiles published at
 `https://charts.tedyin.com/charts/`. The client supports VFR sectionals and IFR low/high
 chart bases, plus TAC/flyway overlays. Their upstream content is based on FAA chart
-products; preserve the `faa-regs` build revision, Tedyin publication provenance, and FAA edition.
+products; preserve the `faa-downloader` build revision, Tedyin publication provenance, and FAA edition.
 
 Coverage is discovered from all published chart records, with no California-only
 allowlist. The client keeps the continuous basemap visible outside that coverage and
@@ -175,7 +175,7 @@ does not replace a VOR's published station alignment. See the
 
 ## Historical filed routes
 
-`faa-regs` converts the public Aeronautic AQ route-history SQLite snapshot into a
+`faa-downloader` converts the public Aeronautic AQ route-history SQLite snapshot into a
 gzip JSON artifact alongside each cycle's navigation data. ZLayer reads this packaged
 artifact rather than querying the source service. Recommendations retain the source
 name, link and observation range, and rank routes by the snapshot's filed-route use
@@ -203,7 +203,7 @@ multi-page volume PDFs; FAA search results deep-link to an airport inside them w
 PDF named destination such as `sw2to.pdf#nameddest=(PAO)`. Preserve and validate that
 destination rather than scraping text or asking the user to search the whole volume.
 
-`faa-regs` owns source discovery, XML normalization, checksums and bound-book indexing.
+`faa-downloader` owns source discovery, XML normalization, checksums and bound-book indexing.
 It publishes the small metadata catalog and original combined volumes. ZLayer loads
 books when viewed or explicitly saved and uses the narrow FAA proxy for individual
 plates without a bound target. Client startup never downloads the full collection.

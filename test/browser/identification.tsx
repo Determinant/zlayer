@@ -6,7 +6,7 @@ import type { GeoPointFeature } from '@zlayer/contracts';
 import { createRouteResolver, emptyRoutePlan, nearbyVorStations, radialReference, routeDraftFromText } from '@zlayer/domain';
 import { identifyRoutePoint } from '../../src/layers/routes/identification';
 import { MapLayerHost } from '../../src/core/map/layer';
-import { createNavaidIdentificationLayer } from '../../src/layers/navigation/identification-layer';
+import { createNavaidIdentificationLayer } from '../../src/layers/navdata/identification/identification-layer';
 import { createMetarClient } from '../../src/layers/metar-taf/metar/client';
 import { FeatureDetailsPanel } from '../../src/workspace/feature-details-panel';
 import 'maplibre-gl/dist/maplibre-gl.css';

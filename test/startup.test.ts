@@ -7,7 +7,7 @@ function input(): Parameters<typeof workspaceStartupSteps>[0] {
   return {
     context: createWorkspaceReadContext({ schemaVersion: 1, revision: '2026-09-03', generatedAt: '2026-09-03T00:00:00Z',
       charts: [], navigation: [], weather: [] }, []), mapIdle: true,
-    plugins: ['navigation', 'terrain', 'obstructions', 'metar', 'weather-awc'].map(id => ({ id, title: `Registered ${id}`, enabled: true, status: 'ready' })),
+    plugins: ['navdata', 'terrain', 'obstructions', 'metar', 'weather-awc'].map(id => ({ id, title: `Registered ${id}`, enabled: true, status: 'ready' })),
     navigation: { enabled: true, visibility: { airports: true, 'vfr-waypoints': false, navaids: false, fixes: false },
       loadState: { airports: 'ready' }, loading: false, issues: [], airways: undefined },
     routes: { enabled: true, hasEntries: false, status: 'idle' }, plates: { enabled: true, snapshot: {} },
@@ -17,7 +17,7 @@ function input(): Parameters<typeof workspaceStartupSteps>[0] {
 
 test('startup uses registered names, omits undemanded data, and tracks terrain once loading is requested', () => {
   const state = input();
-  assert.deepEqual(workspaceStartupSteps(state).map(step => step.label), ['Workspace', 'Registered navigation', 'Map']);
+  assert.deepEqual(workspaceStartupSteps(state).map(step => step.label), ['Workspace', 'Registered navdata', 'Map']);
   state.terrain.state = 'loading';
   assert.equal(workspaceStartupSteps(state).find(step => step.id === 'terrain')?.state, 'loading');
   state.terrain.state = 'error';

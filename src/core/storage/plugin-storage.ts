@@ -23,8 +23,13 @@ type UiRetention = { prefix: string; limit: number };
 
 /** Trusted plugins receive a separate key space; local names never select another owner. */
 export function createPluginStorage(pluginId: string, legacyUi?: (name: string) => string | undefined,
-  options: { fileBudget?: PluginFileBudget; maxRecordBytes?: number; uiRetention?: UiRetention[] } = {}) {
-  if (!/^[a-z][a-z0-9-]*$/.test(pluginId)) throw new Error(`Invalid plugin storage identity: ${pluginId}`);
+  options: { previousId?: string; fileBudget?: PluginFileBudget; maxRecordBytes?: number; uiRetention?: UiRetention[] } = {}) {
+  const { previousId } = options;
+  for (const id of [pluginId, previousId]) {
+    if (id !== undefined && !/^[a-z][a-z0-9-]*$/.test(id)) throw new Error(`Invalid plugin storage identity: ${id}`);
+  }
+  const prefix = `zlayer-plugin:${pluginId}:`;
+  const previousPrefix = previousId && `zlayer-plugin:${previousId}:`;
   if (options.maxRecordBytes !== undefined && (!Number.isSafeInteger(options.maxRecordBytes) || options.maxRecordBytes <= 0)) {
     throw new Error('Invalid plugin record limit');
   }
@@ -34,14 +39,18 @@ export function createPluginStorage(pluginId: string, legacyUi?: (name: string) 
   }
   const trimmed = new Set<UiRetention>();
   const retention = (name: string) => options.uiRetention?.find(rule => name.startsWith(rule.prefix));
+  function lookup(storage: RecordStorage, name: string, legacyKey?: string) {
+    const current = storage.getItem(prefix + name);
+    const raw = current ?? (previousPrefix ? storage.getItem(previousPrefix + name) : null)
+      ?? (legacyKey !== undefined ? storage.getItem(legacyKey) : null);
+    return { raw: raw !== null && fits(raw) ? raw : null, legacy: current === null };
+  }
   function slot(name: string, legacyKey?: string) {
     if (!name) throw new Error('A plugin record needs a local name');
-    const key = `zlayer-plugin:${pluginId}:${name}`;
+    const key = prefix + name;
     return { key,
       read(storage: RecordStorage = browserStorage()): string | null {
-        let raw = storage.getItem(key);
-        if (raw === null && legacyKey !== undefined) raw = storage.getItem(legacyKey);
-        return raw === null || fits(raw) ? raw : null;
+        return lookup(storage, name, legacyKey).raw;
       },
       write(value: string, storage: RecordStorage = browserStorage()): void {
         if (!fits(value)) throw new Error('Plugin record exceeds its storage limit');
@@ -60,7 +69,7 @@ export function createPluginStorage(pluginId: string, legacyUi?: (name: string) 
       const prune = rule && (!trimmed.has(rule) || storage.getItem(key) === null);
       stored.write(raw, storage);
       if (prune) {
-        pruneUi(storage, pluginId, rule, name, legacyUi);
+        pruneUi(storage, prefix, rule, name, legacyUi, previousPrefix);
         trimmed.add(rule);
       }
       return true;
@@ -71,10 +80,8 @@ export function createPluginStorage(pluginId: string, legacyUi?: (name: string) 
     };
     function restore(storage: Storage, migrate: boolean): T {
       // Access errors must reach update(): an unavailable read is not an empty record.
-      let raw = storage.getItem(key);
-      const legacy = raw === null && options.legacyKey !== undefined;
-      if (legacy) raw = storage.getItem(options.legacyKey!);
-      if (raw === null || !fits(raw)) return options.fallback;
+      const { raw, legacy } = lookup(storage, name, options.legacyKey);
+      if (raw === null) return options.fallback;
       let saved: unknown;
       try { saved = JSON.parse(raw); } catch { return options.fallback; }
       const value = options.decode(saved);
@@ -103,7 +110,7 @@ export function createPluginStorage(pluginId: string, legacyUi?: (name: string) 
     };
   }
   return {
-    pluginId,
+    pluginId, previousId,
     /** Optional bounded offline browsing files; product validity remains with the plugin. */
     files: (name: string, policy: PluginFilePolicy) => createPluginFileCache(pluginId, name, policy, options.fileBudget),
     subscribeFiles: (listener: () => void) => subscribePluginFileChanges(pluginId, listener),
@@ -124,15 +131,19 @@ export function createPluginStorage(pluginId: string, legacyUi?: (name: string) 
 
 /** Optional view state only. Prune on first write/new identity, never on every
  * scroll update. Include old UI keys so evicted preferences cannot resurrect. */
-function pruneUi(storage: Storage, pluginId: string, rule: UiRetention, current: string,
-  legacyUi?: (name: string) => string | undefined): void {
-  const prefix = `zlayer-plugin:${pluginId}:`;
+function pruneUi(storage: Storage, prefix: string, rule: UiRetention, current: string,
+  legacyUi?: (name: string) => string | undefined, previousPrefix?: string): void {
   const entries = new Map<string, { keys: string[]; time: number }>();
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)!;
-    const name = key.startsWith(prefix) ? key.slice(prefix.length)
-      : key.startsWith('zlayer-ui:') ? key.slice('zlayer-ui:'.length) : '';
-    if (!name.startsWith(rule.prefix) || key !== prefix + name && key !== legacyUi?.(name)) continue;
+    let name: string;
+    if (key.startsWith(prefix)) name = key.slice(prefix.length);
+    else if (previousPrefix && key.startsWith(previousPrefix)) name = key.slice(previousPrefix.length);
+    else if (key.startsWith('zlayer-ui:')) {
+      name = key.slice('zlayer-ui:'.length);
+      if (key !== legacyUi?.(name)) continue;
+    } else continue;
+    if (!name.startsWith(rule.prefix)) continue;
     let time = 0;
     try {
       const saved: unknown = JSON.parse(storage.getItem(key) ?? 'null');

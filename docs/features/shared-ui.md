@@ -67,7 +67,7 @@ affect the available viewport.
   type above the tabs to leave room for the scrollable content.
   An unstowed feature-details card marks its map point with an open-center crosshair;
   every selected entity's identifier stays visible beside it. Stowing or closing the card
-  removes this focus marker. See [Navigation](../../src/layers/navigation/README.md#interaction-efficiency).
+  removes this focus marker. See [NavData](../../src/layers/navdata/README.md#interaction-efficiency).
   Layers likewise has one scrollable body. Short maps arrange zoom controls horizontally.
   Map Display groups the METAR/TAF and advisory switches under **AWC Weather**;
   advisory, Progs, radar, PIREP, cloud, icing and wind controls use seven content tabs in two rows inside its left toolbox.
@@ -116,6 +116,8 @@ affect the available viewport.
   Empty-space context gestures open a temporary GPS waypoint with coordinates and
   terrain elevation, without editing the route. When a plugin contributes actions,
   the shared map menu combines them with nearby features or that coordinate waypoint.
+  If the details panel is sliding closed, its closing animation can finish
+  without dismissing a newly opened map menu.
   **Inspect TFRs** appears inside a published area while the NOTAM plugin is enabled
   and opens the same panel; context gestures never open it directly. TFR details
   have no dedicated edge tab; a map selection or that menu action reopens them.
@@ -222,7 +224,7 @@ feature validation keep their own recovery UI.
 ## Startup status
 
 The splash shows Workspace, the requested map layers and Map. The progress
-bar counts finished steps once the workspace is known. Navigation, a saved
+bar counts finished steps once the workspace is known. NavData, a saved
 route, an on-map approach, selected charts, terrain and obstructions appear
 only when needed. Empty routes and layers with no work at this scale add no
 rows. Plugin names come from their registrations. Activation failures remain
@@ -471,7 +473,7 @@ markup, cancellation policy, actions and any explicit focus handoff. Fullscreen
 readers and instruments continue to use `PanelSurface` for inline/modal transitions.
 
 Route identification uses these same buttons for station selection and `ui-input`
-for the route-point selector. Navigation owns the bearing table layout; core owns
+for the route-point selector. NavData owns the bearing table layout; core owns
 its action focus, pressed/disabled states and minimum dimensions. Supporting text uses
 `--text-muted`, and bearing/distance columns use tabular numerals.
 

@@ -1,4 +1,5 @@
 import type { MapContextAction } from '../../core/map/selection';
+import type { NavigationLayerId } from '@zlayer/contracts';
 import type { FlightWindPoint, FlightWindBatch } from '@zlayer/domain';
 import type { LayerStore } from '../../core/layers/store';
 
@@ -6,6 +7,7 @@ import type { LayerStore } from '../../core/layers/store';
 export type RouteWindContext = { selectedTime: number | null; weatherHistory?: boolean; revision: string };
 export type RouteWinds = FlightWindBatch & { runTime: number; checkedAt?: number; freshUntil?: number; stale: boolean };
 export type WeatherAwcApi = {
+  readonly navDataDemand?: LayerStore<readonly NavigationLayerId[]>;
   primaryAction?(point: { x: number; y: number }): MapContextAction | undefined;
   contextActions(point: { x: number; y: number }): MapContextAction[];
   readonly routeWindContext: LayerStore<RouteWindContext>;

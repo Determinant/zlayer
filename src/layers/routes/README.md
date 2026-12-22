@@ -2,67 +2,79 @@
 
 [Documentation](../../../docs/README.md) / Plugins / routes
 
-The [core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication)
-exposes the committed plan, current preview, displayed plans, scoped edit commands,
-and the availability of map editing. Terrain, obstructions and AHRS subscribe independently. Renderer failure
-revokes editing while plan data and unrelated map selection remain available.
-
-`use-controller.ts` owns the draft, planning demand, previews, direct-to and edit
-callbacks. The workspace supplies the routing catalog, international airport-station
-reference and GPS source, places the UI and publishes the controller's map inputs.
-Unloading clears temporary previews and stops planning demand while preserving
-the saved draft.
-
-Typed airport identifiers, exact feature pins, Route Stash and recommendation
-previews share the [international airport references](../navigation/README.md#international-airport-weather-stations)
-used by map and search. The one FAA routing edition remains authoritative on exact
-ICAO matches; station coordinates and AWC source identity remain separate from
-FAA facilities. Late station discovery re-resolves existing text, cached stations
-work offline and with Navigation unloaded, and failures retain healthy references.
-The plan, stash and recommendations share merged airport collections and resolver
-indexes for the same immutable inputs. Status-only refreshes retain them.
-Recommendations use the same incremental reference loading and recovery as the
-editor: an unavailable FAA airport feed does not discard healthy fixes, navaids,
-airways or procedures. Pending or failed station discovery is shown as reference
-availability, and Retry references retries both FAA and station acquisition.
-This adds airport points for direct route planning, not global fixes, airways or procedures.
-
-This guide covers route editing, resolution, recommendations and persistence.
-Supporting guides cover [terminal procedures](terminal-procedures.md),
-[profile airspace cross-sections](airspace.md),
-[approach geometry](approach-geometry.md) and
-[coverage, source evidence and remaining validation](approach-coverage.md).
-The [point-identification guide](radial-distance-plan.md) defines radial/bearing
-input, geometry, saved references and export precision. It also retains the design
-rationale and remaining qualification.
-
-The editable draft is an ordered array of `{ id, text, pinnedFeatureId?, approach?, departure?, arrival?, radialPosition?, identifications? }` entries.
-IDs survive insertion, replacement and reorder; pins travel with their entries.
-Route text is an import/export format, and token indexes are display positions.
-
-Resolution builds scoped atoms and expands them into shared points with source
-references, point requirements and explicit incoming connections. Every source
-reference retains the original entry ID and display index. A TEC owns a segment
-with its own airports and published children; SID/STAR filing expansion uses the
-adjacent airport whether it came from a TEC or the overall route. There is no
-expanded string to reparse or final index-remapping pass.
-
-```text
-text/import → draft entries → scoped segments → constrained points → resolved plan
-                                                                       ↓
-                                                       editor / recommendations / map
-```
+Routes owns the editable draft, procedure choices, Preferred and TEC routes,
+history, recommendations and NavLog. [NavData](../navdata/api.ts) reads the
+published fixes, airways and coded SID, STAR and IAP legs even when its map
+plugin is off. The domain resolver builds the flight sequence and geometry.
+[Plates](../plates/README.md) opens the corresponding chart.
 
 ## Contents
 
-- [Ownership](#ownership)
-- [Invariants](#invariants)
-- [Route actions](#route-actions)
-- [Recommendations](#recommendations)
-- [Persistence and compatibility](#persistence-and-compatibility)
-- [Deliberate limits](#deliberate-limits)
+| Task | Guide |
+| --- | --- |
+| Edit a route or inspect an expansion | [Drafts](#drafts-and-direct-edits), [published items](#selection-and-published-route-items), [resolution](#resolution) |
+| Select procedures and interpret gaps | [Terminal procedures](terminal-procedures.md), [anchored approaches](#anchored-approaches), [geometry](approach-geometry.md), [coverage and evidence](approach-coverage.md) |
+| Plan a flight | [NavLog profile](profile.md), [forecast winds](winds.md), [airspace and offline coverage](airspace.md) |
+| Enter a radial or identify a point | [Input, geometry, saved references and export](radial-distance-plan.md) |
+| Review, share or restore a plan | [Recommendations](#recommendations), [route actions](#route-actions), [persistence](#persistence-and-compatibility) |
+| Trace a change in code | [Ownership](#ownership), [invariants](#invariants), [limits](#deliberate-limits) |
+
+## Route model
+
+A [draft](../../../packages/domain/src/route-model.ts) contains ordered entries
+and an optional [profile](profile.md#persistence-and-identity). Each entry has
+an ID and text. Pins, procedures, radial positions and point descriptions
+travel with it. IDs survive insertion, replacement and reordering. Token
+indexes are display positions. Text is an import/export format.
+
+The resolver expands scoped segments into shared points. Each point carries
+requirements, incoming connections and references to the original IDs and
+display indexes. A TEC owns its airports and published children. SID/STAR
+expansion uses the adjacent airport, whether supplied by a TEC or by the
+outer route. The editor, recommendations and map use the same resolved
+structure without reparsing expanded text or remapping indexes.
 
 ## Ownership
+
+[The controller](use-controller.ts) manages draft changes, planning, previews
+and direct-to. The workspace supplies the routing catalog, airport stations
+and GPS, mounts the UI and passes map inputs to the plugin. Unloading stops
+planning and clears previews while keeping the saved draft.
+
+The [Routes API](public.ts) separates what the pilot committed from what the
+map happens to display.
+
+| State or command | Consumers |
+| --- | --- |
+| Committed plan | AHRS guidance, Ruler cruise estimates and NavData priority fixes |
+| Selected preview | NavData also prioritizes fixes on this recommendation |
+| Displayed plans | Terrain, Obstructions and Glide follow the visible geometry |
+| Solved flight profile | Terrain and Glide can use NavLog heights. Terrain can also update cruise altitude. |
+| Insert, replace, remove and map editing | A failed renderer revokes map editing. The plan and unrelated map selection stay available. |
+
+[The plugin](plugin.ts) binds Terrain, AWC Weather and NOTAMs through the
+[bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+It supplies [RouteBar](bar.tsx) with elevation sampling, winds and TFRs,
+and receives the solved flight profile and the point under inspection.
+[Offline packages](offline.ts) supply regional Class B/C/D and special-use
+airspace. TFR timing uses the NOTAM clock, independent of route ETAs.
+
+### Airport references
+
+Typed airports, pins, Route Stash and recommendations share the
+[international station catalog](../navdata/README.md#international-airport-weather-stations)
+with map and search. An exact ICAO match in the route's one FAA edition wins.
+AWC stations keep their own identity and coordinates and add direct airport
+points only. Cached stations work offline with NavData disabled. Late station
+data resolves existing text again. The same immutable inputs reuse merged
+collections and resolver indexes across plans, stash and previews.
+
+References load independently. If FAA airports fail, the editor and
+recommendations retain healthy fixes, navaids, airways and procedures.
+Station status reports pending or failed discovery. **Retry references**
+retries both FAA and station reads. Status changes alone preserve the indexes.
+
+### Source files
 
 | Module | Responsibility |
 | --- | --- |
@@ -108,10 +120,9 @@ text/import → draft entries → scoped segments → constrained points → res
 | `src/layers/routes/route-drag.ts` | Route hit testing, dragging, snapping and map control restoration |
 | `src/layers/routes/snap-bounds.ts` | One-time capture of rendered snap bounds through MapLibre's public query API |
 
-Keep text helpers and shared types separate from the resolver: TEC interpretation
-uses preferred-route import helpers, which must not import the resolver back.
-Recommendations and the main editor share the domain resolver. Map rendering
-consumes the resulting plan rather than interpreting route text again.
+Keep text helpers and shared types separate from the resolver. TEC resolution
+uses preferred-route import helpers, so importing the resolver from those
+helpers would create a cycle.
 
 ## Invariants
 
@@ -239,16 +250,19 @@ panel. Switching entries changes only the preview; **Add to route** or **Replace
 approach** commits the selection. Closing the picker, returning to the approach
 list, or opening a plate clears the preview and restores the saved route depiction.
 
+#### Saved procedure identity
+
 The attachment stores the catalog airport ID, procedure ID, display name, cycle,
 and coded route/entry identity and effective date on the existing route entry.
 It survives reloads. A missing or older-edition selection stays visible
 and removable; the picker does not silently substitute a different edition.
 The picker loads the shared cached procedure catalog and national terminal routes,
-excluding deleted procedures and non-approach charts. `terminal-procedures.json`
-now optionally contains `approaches: ZLayerApproachRoutes`, normalized from FAA
-CIFP primary records by the faa-regs navigation builder. This shares existing
-download, cache, edition and offline verification machinery. Old exports still
-load but cannot supply approach entries; they must be rebuilt and published.
+excluding deleted procedures and non-approach charts. The `terminal-procedures`
+product in `nav/manifest.json` carries `approaches: ZLayerApproachRoutes`,
+which `faa-downloader` builds from FAA CIFP primary records. Schema 2 requires
+this field. The usual download, caching, edition and offline checks apply.
+Legacy exports without approaches still load. To offer approach entries,
+[rebuild and publish the products](terminal-procedures.md#build-and-refresh).
 Chart title matching is conservative and keeps runway and Y/Z variants distinct.
 Combined VOR/VOR-DME/NDB or GPS and VOR or TACAN titles use their conventional
 coded counterpart. This does not provide separate GPS/TACAN avionics behavior.
@@ -277,6 +291,8 @@ the rebuilt navigation export. See the
 Previously saved regions retain their pinned data; use **Update to latest** to
 include approach routes added by a newer export of the same FAA cycle.
 
+#### Map connections and edits
+
 The selected entry decompresses on the map into magenta approach legs, named
 fixes/roles and dashed missed-approach legs. The preceding route connects to the
 chosen entry, and a subsequent waypoint connects from the last known missed
@@ -297,6 +313,8 @@ after its airport bundle. The approach stays attached and its published legs sta
 intact. The same drag insertion works on ordinary connections beside SID, STAR,
 airway and TEC route items. Published internal legs and dotted planning connections
 (including the arrival into VTF) do not become editable connections.
+
+#### Leg depictions and limits
 
 This is a route preview. TF/CF/DF show waypoint connections, RF uses its coded
 center, and AF follows the published radius around the DME antenna. Arcs with
@@ -623,6 +641,8 @@ syntax. When the route has a profile, the menu warns that route text omits
 altitude settings. Route Stash keeps those settings. The menu does not detect
 whether ForeFlight is installed.
 
+### NavLog drawer and flight totals
+
 **Show NavLog** reveals a compact drawer below the route input without resizing
 the map. Its bezel tab remains visible while stowed, including before the first
 opening, and toggles the drawer. The visible tab stays 24px high and 72px wide
@@ -698,6 +718,8 @@ the plugin bridge. See [altitude planning](profile.md) for the calculation,
 persistence, corridor and [time/fuel assumptions](profile.md#time-and-fuel).
 [Forecast winds](winds.md) describes the AWC bridge, interpolation and limits.
 
+### Reverse, copy and save
+
 **Reverse Route**, immediately below Show/Hide NavLog, reverses the entire draft's
 entry order, including input committed when opening the menu. Entry identities,
 exact feature pins, coordinates, unresolved tokens and airport-attached procedures
@@ -742,6 +764,8 @@ Saved-route and save-preview chips resolve against the current routing catalog
 and use the route input's entity colors, including pending and unresolved states.
 The stash loads those references even when the active route is empty; classification
 is display-only and never rewrites the saved draft, pins or procedure attachments.
+
+### Sharing and coordinate formats
 
 The [Web Share API deliberately hides the chosen destination app](https://www.w3.org/TR/web-share/#privacy-considerations),
 so a PWA cannot switch formats after the user picks an app in the system sheet.

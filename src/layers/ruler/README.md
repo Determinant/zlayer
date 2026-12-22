@@ -2,16 +2,15 @@
 
 [Documentation](../../../docs/README.md) / Plugins / ruler
 
-The [core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication)
-exposes read-only active-tool state for workspace map gesture coordination.
+Use the button below Layers to measure between two points. The ruler needs
+neither GPS nor motion permission. While it is active, the workspace reads
+[its state](public.ts) through the [plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication)
+and suspends ordinary map selection and route editing. Close clears the
+measurement and restores both. Reloading starts with the ruler closed.
 
-The ruler button sits directly below Layers. It starts a temporary measurement;
-closing it clears the measurement and restores ordinary map selection and route
-editing. It does not restore an active input mode after reloading.
-
-- Mouse or trackpad: click A, then click B.
-- Touch: tap A. B appears about 120 CSS pixels above A, or toward available space
-  near an edge. Drag B's labeled grip to establish the endpoint.
+- With a mouse or trackpad, click A, then B.
+- On touch, tap A. B appears about 120 CSS pixels above A, or toward available
+  space near an edge. Drag its labeled grip to place it.
 - Drag either labeled grip to adjust. Its leader points to an open crosshair at
   the exact geographic endpoint; the grip remains offset from the finger.
 - Pan, pinch and wheel zoom retain the geographic endpoints. Map taps after
@@ -29,8 +28,8 @@ dark-blue dashes and white casing. Lines use the shared map line band beneath en
 symbols and labels; DOM endpoint grips remain above the canvas and below map
 menus/panels. The WMM2025 evaluator is shared with AHRS in
 `src/core/geo/magnetic-model.ts`. The catalog loader supplies validated, cached
-coefficients; the ruler needs no GPS or motion permission. For bearings it
-evaluates at A, zero ellipsoid height and the current date. Missing/expired coefficients or weak
+coefficients; the ruler evaluates the field at A, at zero ellipsoid
+height on the current date. Missing/expired coefficients or weak
 polar fields leave magnetic bearing empty while true bearing remains available.
 Coincident, antipodal, or geographic-pole starts do not produce an arbitrary bearing.
 
@@ -69,8 +68,9 @@ Ruler reads `RoutesApi.plan` and the optional AWC
 bridge. It never edits the route or enables a provider. Moving either endpoint,
 reversing, changing altitude, TAS or ETD, or replacing the weather provider
 invalidates the sample immediately and debounces its replacement.
-While enabled, the ruler refreshes winds every five minutes, on resume, on
-connectivity changes and on forecast revisions. During a refresh or after a failed
+With winds enabled, the [ruler](flight.tsx) requests one midpoint sample.
+Each request has a three-minute deadline. It refreshes every five minutes,
+on resume, on connectivity changes and on forecast revisions. During a refresh or after a failed
 check, the card keeps the matching wind, its timestamps and any blocked-track
 warning. Like NavLog, it marks retained winds **Outdated forecast** when offline,
 past the freshness deadline or if the clock moves behind the last check.

@@ -6,7 +6,7 @@ import { ObstructionIndex, isObstructionManifest, OBSTRUCTION_INDEX_VERSION } fr
 import { decompressObstructions, readObstructionFeatures } from '../src/layers/obstructions/stream';
 import { parseObstructions, loadObstructions } from '../src/layers/obstructions/api';
 import { obstructionIcon, obstructionMinHeight, obstructionMinZoom, OBSTRUCTION_MIN_ZOOM } from '../src/layers/obstructions/definitions';
-import { VFR_WAYPOINT_MIN_ZOOM } from '../src/layers/navigation/definitions';
+import { VFR_WAYPOINT_MIN_ZOOM } from '../src/layers/navdata/definitions';
 import { project, type Segment } from '../src/layers/terrain/geometry';
 import type { ObstructionFeature, ObstructionManifest } from '../src/layers/obstructions/types';
 import { cacheFixture } from './helpers/cache';

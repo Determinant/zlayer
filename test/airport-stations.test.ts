@@ -10,7 +10,7 @@ import source from './fixtures/airport-stations.json';
 import bayAreaSource from './fixtures/nearby-weather-stations-2026-12-15.json';
 import { readAirportStations } from '../tools/info-server/airport-stations';
 import { createInfoServer } from '../tools/info-server/server';
-import { AirportStationClient, stationAirports, withStationAirports } from '../src/layers/navigation/airport-stations';
+import { AirportStationClient, stationAirports, withStationAirports } from '../src/layers/navdata/data/airport-stations';
 import { hasAirportPlates } from '../src/layers/plates/data';
 import { nearbyStations } from '../src/layers/metar-taf/nearby-stations';
 

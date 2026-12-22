@@ -5,7 +5,7 @@ import { PluginScope, type PluginRegistry } from '../core/layers/bridge';
 import type { MapContextAction, NearbyFeature } from '../core/map/selection';
 import { usePersistentState } from '../core/ui/use-persistent-state';
 import { featureWithMetar, type MetarLayerSnapshot } from '../layers/metar-taf';
-import { useNavaidIdentification } from '../layers/navigation/use-navaid-identification';
+import { useNavaidIdentification } from '../layers/navdata/identification/use-navaid-identification';
 import type { ProcedureSelection } from '../layers/plates/data';
 import type { PlatesSnapshot } from '../layers/plates/layer';
 import { restoreApproachSelection, routePointForFeature, routePointKey } from '../layers/routes/selection';
@@ -70,21 +70,26 @@ export function useWorkspaceSelection({ context, routePlan, registry, plates, we
     setSavedRoutePointId(routePointId);
   }, [routePlan, selectionContext, setSavedFeature, setSavedRoutePointId]);
 
+  // A panel finishes closing after its slide. A map menu opened meanwhile belongs to the next gesture.
+  const closeDetails = useCallback(() => {
+    setIdentificationOpen(false);
+    setSavedRoutePointId(null);
+    setActiveSidePanel(current => current === 'details' ? null : current);
+    setSavedFeature(null);
+    setSelectionContext(undefined);
+  }, [setIdentificationOpen, setSavedRoutePointId, setActiveSidePanel, setSavedFeature]);
   const selectFeature = useCallback((feature: GeoPointFeature | undefined, routePointId?: string) => {
     setNearbyFeatures(undefined);
+    if (!feature) return closeDetails();
     setIdentificationOpen(false);
     setSavedRoutePointId(routePointId ?? null);
-    if (!feature) {
-      setActiveSidePanel(current => current === 'details' ? null : current);
-      setSavedFeature(null); setSelectionContext(undefined); return;
-    }
     if (context) {
       setActiveSidePanel('details');
       const resolved = restoreRouteCoordinate(feature);
       setSavedFeature(resolved);
       setSelectionContext({ feature: resolved, context, ...(routePointId === undefined ? {} : { routePointId }) });
     }
-  }, [context, setIdentificationOpen, setSavedRoutePointId, setActiveSidePanel, setSavedFeature]);
+  }, [context, closeDetails, setIdentificationOpen, setSavedRoutePointId, setActiveSidePanel, setSavedFeature]);
   const identifyFeature = useCallback((feature: GeoPointFeature, routePointId?: string) => {
     selectFeature(feature, routePointId);
     setIdentificationOpen(true);
@@ -128,5 +133,5 @@ export function useWorkspaceSelection({ context, routePlan, registry, plates, we
   return { selected, feature, routePointId: selectionContext?.routePointId, catalog,
     savedSupplement: readContext && feature ? supplementForFeature(readContext, feature) : undefined,
     identification: identificationOpen ? identification : undefined, identificationMap, setIdentificationOpen,
-    activeSidePanel, setActiveSidePanel, nearbyFeatures, chooseNearby, closeNearby, selectFeature, identifyFeature, openPlate };
+    activeSidePanel, setActiveSidePanel, nearbyFeatures, chooseNearby, closeNearby, closeDetails, selectFeature, identifyFeature, openPlate };
 }

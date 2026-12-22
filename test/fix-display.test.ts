@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { AirwayDataResponse, AirwayRecord, FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
 import { createRouteResolver, searchNavigation } from '@zlayer/domain';
-import { DEFAULT_FIX_DISPLAY, fixDisplayData, indexFixDisplay, priorityFixData } from '../src/layers/navigation/fix-display';
+import { DEFAULT_FIX_DISPLAY, fixDisplayData, indexFixDisplay, priorityFixData } from '../src/layers/navdata/map/fix-display';
 
 function fix(ident: string, charts?: unknown, extra: Record<string, unknown> = {}): GeoPointFeature {
   return { type: 'Feature', id: `fix:${ident}`, geometry: { type: 'Point', coordinates: [-122, 37] },

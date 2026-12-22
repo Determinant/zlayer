@@ -33,7 +33,7 @@ The [engineering guide](../development/engineering.md) turns these principles in
 implementation and recovery rules. The [architecture](../architecture/overview.md)
 and [layer-plugin contract](../architecture/layer-plugins.md) define ownership.
 
-`faa-regs` owns FAA chart, navigation and document generation. The
+`faa-downloader` owns FAA chart, navigation and document generation. The
 [feed contract](../data/chart-feed.md) defines publication layout, identity and whole-file
 caching rules, including the separation of intermediate sheet archives from published
 packages and independently versioned terrain/obstruction products.

@@ -1,6 +1,6 @@
 import type { AirwayDataResponse, CatalogResponse, NavigationData, NavigationLayerId, PreferredRoutesData, TerminalProceduresData } from '@zlayer/contracts';
-import { fetchAirways, fetchNavigationResult, navigationRequestKey } from '../navigation/api';
-import { fetchPreferredRoutes, fetchTerminalProcedures } from './api';
+import { fetchAirways, fetchTerminalProcedures, fetchNavigationResult, navigationRequestKey } from '../navdata/api';
+import { fetchPreferredRoutes } from './api';
 import { navigationSourceKey } from '../../workspace/read-context';
 
 export type RouteReferenceScope = 'plan' | 'recommendations';

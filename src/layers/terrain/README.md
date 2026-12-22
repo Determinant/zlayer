@@ -2,24 +2,20 @@
 
 [Documentation](../../../docs/README.md) / Plugins / terrain
 
-`src/layers/terrain/` owns the elevation client, worker, contour rendering, labels,
-controls and map lifecycle. Terrain observes displayed plans through the optional Routes public API and the
-[core plugin bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
-Workspace composition supplies saved visibility/coverage/altitude preferences.
-Disabling Routes clears corridor demand; Viewport coverage remains independent. Terrain is enabled by default (including
-older preferences without a terrain setting); an explicit saved Off choice is respected.
-The toolbox starts stowed unless a saved left-toolbox selection opens it. Stowing
-only hides the controls; terrain rendering and saved coverage/altitude remain active.
-Coverage defaults to **Route**. In Route mode it has no demand
-until route geometry is displayed. Expanded airway/procedure legs and displayed
-route recommendations participate. Coverage follows fixed and schematic geometry,
-including holds and VTF extensions. Dotted planning connections bridge successive
-known waypoints across VTF, missing tokens and procedure gaps. They extend terrain
-coverage without contributing to route distance or erasing source diagnostics.
-When a known maneuver ends at a gap, the connection continues from its open end
-so terrain follows the maneuver as well as the remaining connection. Direct legs
-and planning connections share the map’s bounded great-circle paths, so long
-legs do not leave corridor coverage following a straight Mercator chord.
+Terrain starts **on** in **Route** mode. The workspace restores saved
+visibility, coverage, altitude and the selected toolbox. Older preferences
+without a terrain setting default to on. An explicit Off survives reload.
+Stowing the toolbox leaves the map and its settings active.
+
+- **Route** waits for displayed geometry. Disabling Routes clears the corridor.
+- **Viewport** follows the camera and works with Routes disabled.
+- [NavLog](#profile-sampling) can sample elevations with contours hidden.
+  Unloading Terrain revokes the sampling API and stops its worker.
+
+[Terrain](plugin.tsx) owns elevation reads, workers, contours, labels and controls.
+It reads displayed routes and the committed flight profile
+through the [bridge](../../../docs/architecture/layer-plugins.md#inter-plugin-communication).
+A preview can change the corridor without becoming the active flight.
 
 ## Contents
 
@@ -33,6 +29,15 @@ legs do not leave corridor coverage following a straight Mercator chord.
 - [Preparation performance](#preparation-performance)
 
 ## Route display
+
+Terrain follows expanded airway and procedure legs, displayed recommendations,
+holds and VTF extensions. Fixed and schematic geometry both contribute. Dotted planning connections bridge successive
+known waypoints across VTF, missing tokens and procedure gaps. They extend terrain
+coverage without contributing to route distance or erasing source diagnostics.
+When a known maneuver ends at a gap, the connection continues from its open end
+so terrain follows the maneuver as well as the remaining connection. Direct legs
+and planning connections share the map’s bounded great-circle paths, so long
+legs stay within the corridor even where they diverge from a straight Mercator chord.
 
 - The layer menu keeps terrain help behind an info icon, available on hover,
   keyboard focus or tap. Escape or an outside press dismisses the help.
@@ -308,6 +313,8 @@ decoded tiles are evicted or the worker restarts. Oversized responses fail befor
 image decoding. Terrain retains ownership of
 decoded grids and render-work limits, without a separate network transfer queue.
 
+### Published terrain packages
+
 Published `charts/terrain/manifest.json` packages take precedence, with saved region
 indices preferred over newer browsing metadata. The fallback is
 [Mapzen Terrain Tiles on AWS](https://registry.opendata.aws/terrain-tiles/),
@@ -318,7 +325,7 @@ using [Terrarium PNG encoding](https://github.com/tilezen/joerd/blob/master/docs
 Transient fallback failures receive two short retries within a 15-second deadline;
 permanent failures and cancellation do not retry. Missing samples remain missing.
 
-`faa-regs`'s `build:terrain` reads current USGS 3DEP **1-arc-second** GeoTIFFs and
+In `faa-downloader`, `build:terrain` reads current USGS 3DEP **1-arc-second** GeoTIFFs and
 checks source ETags on subsequent builds. Schema 2 publishes a geographic grid
 anchored at (-180, 90), with **2.45 arc-seconds** in both axes at native level 11.
 Levels 10–1 double that spacing successively. These geographic levels are distinct
@@ -362,6 +369,8 @@ selections continue to work; **Update to latest** acquires the finer archive set
 Publish the updated client before the 2.45-arc-second terrain manifest. Old immutable
 archives and source caches are retained until explicit cleanup.
 
+### Spatial indexes and missing tiles
+
 The top manifest contains spatial index identities, not millions of individual tile
 records. Each immutable `.terrain` index covers a 64×64 tile area at one native zoom.
 Workers fetch only indices needed for the current view; offline preparation reads
@@ -375,6 +384,8 @@ of rejecting the entire displayed map tile. Missing cells remain transparent and
 report **Terrain incomplete**; they never become zero elevation or establish
 offline coverage. Failed index/archive reads, corrupt data and mismatched indices
 still report errors.
+
+### Sampling at map scale
 
 Data and geometry detail follow the display scale. Each 512px display tile reads
 at most four 256px DEM tiles, at one source zoom above the display tile (capped at
@@ -427,6 +438,8 @@ and is released on unmount. No additional worker or DEM allocation is needed for
 the boundary. The layer stays loading until the current boundary is available;
 a boundary failure reports incomplete terrain and an online/inventory retry can
 repair it without invalidating healthy elevation tiles.
+
+### Coverage gaps and retries
 
 Failed requests leave gaps, never zero elevation. **Terrain incomplete** tracks
 failed tiles at the current view and zoom, and missing elevation inside the route

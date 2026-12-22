@@ -8,6 +8,7 @@ export type NotamAreaReferences = (location: NotamAreaReference, record: NotamRe
 /** Resolve only published identities. A VOR radial uses station alignment, never airport variation or WMM. */
 export function createNotamAreaReferences(data: NavigationData): NotamAreaReferences {
   const index = new Map<string, GeoPointFeature[]>();
+  const complete = data.airports?.meta.truncated === false && data.navaids?.meta.truncated === false;
   for (const feature of [...data.airports?.features ?? [], ...data.navaids?.features ?? []]) {
     if (!isRadialCoordinate(feature.geometry.coordinates)) continue;
     for (const ident of featureIdentifiers(feature)) index.set(ident, [...index.get(ident) ?? [], feature]);
@@ -22,11 +23,10 @@ export function createNotamAreaReferences(data: NavigationData): NotamAreaRefere
       return reference ? positionOnRadial(reference, location.radial, location.distanceNm).coordinate : undefined;
     }
     let matches = candidates.filter(f => !location.kind || (location.kind === 'airport' ? isAirportFeature(f) : isVorReference(f)));
-    if (!location.kind && matches.length > 1) {
-      // A published airport ICAO association disambiguates its bare local airport ID.
-      const airports = matches.filter(f => isAirportFeature(f) &&
+    if (!location.kind && (!complete || matches.length > 1)) {
+      // An absent layer can hide a same-ID station. Only an explicit ICAO association settles the ambiguity.
+      matches = matches.filter(f => isAirportFeature(f) &&
         typeof f.properties.icaoId === 'string' && record.icaoLocations.includes(f.properties.icaoId));
-      if (airports.length === 1) matches = airports;
     }
     return matches.length === 1 ? [...matches[0]!.geometry.coordinates] : undefined;
   };

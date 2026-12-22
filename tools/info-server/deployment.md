@@ -110,8 +110,8 @@ Environment=NOTAMS_CLIENT_SECRET_FILE=/run/credentials/zlayer-info.service/notam
 These paths assume `zlayer-info.service` and work on systemd 249, where
 `Environment` cannot expand the newer `%d` credential path. `EnvironmentFile`
 overrides `Environment`. If an earlier file disables NMS, use a later private
-file for the enabled and environment settings. See the [NMS source contract](../../src/layers/notams/README.md#nms-source-contract)
-and [previous production verification](../../src/layers/notams/README.md#production-verification-october-5-2026).
+file for the enabled and environment settings. See the [NMS source contract](../../src/layers/notams/collection.md#nms-source-contract)
+and [previous production verification](../../src/layers/notams/collection.md#production-verification-october-5-2026).
 
 ### Durable state
 
@@ -125,7 +125,7 @@ multiply a source allowance.
   wait at least three minutes, bulk attempts 24 hours, all requests one second
   apart. Interruption preserves the dispatch margin. Completion anchors normal
   cooldowns to response headers. Numeric and HTTP-date `Retry-After` survive restart.
-  [Admission rules](../../src/layers/notams/README.md#sync-policy) apply independently
+  [Admission rules](../../src/layers/notams/collection.md#sync-policy) apply independently
   of weather and browser reads.
 - Version 2 serializes and checksums reservation, completion and backoff writes.
   Version 1 deadlines survive upgrade on the next write. Lost ownership or
@@ -133,12 +133,12 @@ multiply a source allowance.
   retry initialization after three minutes, one restore at a time, rereading
   journals under lock. Missing or corrupt journals on provisioned state still
   block collection. Check `nextAttemptAt`.
-- [NMS storage](../../src/layers/notams/README.md#storage-and-query-indexes)
+- [NMS storage](../../src/layers/notams/collection.md#storage-and-query-indexes)
   retains current, one complete checkpoint and one candidate. Verify checksums
   before upgrading validity or revisions. Version 2 covers resolved and unresolved
   records together. Version 1 remains readable, but rollback after a v2 write
   needs a v2-capable backend. Failed replacements preserve live continuity and
-  resume eligible deltas. Do not erase [unresolved records](../../src/layers/notams/README.md#unresolved-source-records)
+  resume eligible deltas. Do not erase [unresolved records](../../src/layers/notams/collection.md#unresolved-source-records)
   to start older code.
 - [TFR recovery](maintenance.md#tfr-recovery) needs the entire `tfrs/` directory,
   including progress, admission and provisioning files. A snapshot

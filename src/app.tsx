@@ -3,20 +3,11 @@ import { EdgePanels } from './core/ui/edge-panels';
 import { formatDate } from './core/format/time';
 import { featureKey } from '@zlayer/domain';
 import { routePointForFeature } from './layers/routes/selection';
-import { lazy, Suspense, useEffect, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 
-import type {
-  Bounds,
-  GeoPointFeature,
-  NavigationData,
-  NavigationLayerId,
-} from '@zlayer/contracts';
-
-import {
-  SearchBox, useNavigationData, useNavigationSearch, useAirportStations, withStationAirports,
-  resolveNavigationFeature,
-  type LayerVisibility,
-} from './layers/navigation';
+import type { Bounds, GeoPointFeature } from '@zlayer/contracts';
+import { SearchBox } from './layers/navdata';
+import { useWorkspaceNavData } from './workspace/use-navdata-demand';
 import {
   chartCountForSelection, chartSelectionTitle, resolveChartSelection, NO_CHARTS, useChartCache,
 } from './layers/charts';
@@ -72,9 +63,7 @@ export function App() {
   const [mapView, setMapView] = useMapView();
   const plugins = usePlugins(workspaceLayers.plugins);
   const loaded = Object.fromEntries(plugins.controlsList.map(plugin => [plugin.id, plugin.loaded]));
-  const { chartBase, chartOverlay, visibility: savedVisibility, fixDisplay } = mapPreferences;
-  const visibility = useMemo(() => loaded.navigation ? savedVisibility : Object.fromEntries(
-    Object.keys(savedVisibility).map(id => [id, false])) as LayerVisibility, [loaded.navigation, savedVisibility]);
+  const { chartBase, chartOverlay, visibility: savedVisibility } = mapPreferences;
   const metarEnabled = !!loaded.metar && mapPreferences.metarEnabled;
   const terrainEnabled = !!loaded.terrain && mapPreferences.terrainEnabled;
   const obstructionsEnabled = !!loaded.obstructions && mapPreferences.obstructionsEnabled;
@@ -92,32 +81,17 @@ export function App() {
   const [focusTarget, setFocusTarget] = useState<
     { feature: GeoPointFeature; nonce: number } | undefined
   >();
-  const [query, setQuery] = useState('');
   const { warning, report, clear, recover } = useResourceWarning(online);
   const reportChartError = useCallback((message: string, code?: ResourceErrorCode, url?: string) =>
     report('Chart unavailable', message, code, url), [report]);
   const recoverChartError = useCallback((url: string) => recover('Chart unavailable', url), [recover]);
-  useEffect(() => {
-    if (!loaded.navigation) setQuery('');
-  }, [loaded.navigation]);
-
-  // NOTAM and PIREP locations need references even when navigation symbols are hidden.
-  const pirepReferences = !!loaded['weather-awc'] && mapPreferences.awcEnabled && mapPreferences.awcPireps;
-  const navigationDemand = useMemo(() => ({
-    airports: pirepReferences || !!loaded.notams || !!loaded.navigation && visibility.airports,
-    navaids: pirepReferences || !!loaded.notams || !!loaded.navigation && visibility.navaids,
-    fixes: pirepReferences || !!loaded.navigation && visibility.fixes,
-    'vfr-waypoints': !!loaded.navigation && visibility['vfr-waypoints'],
-  }), [pirepReferences, loaded.notams, loaded.navigation, visibility]);
-  const { data: navigationData, loadState, loading: navigationPending, issues: navigationIssues, airways } = useNavigationData(
-    loaded.navigation || loaded.notams || pirepReferences ? context : undefined, navigationDemand,
-    !!loaded.navigation && visibility.fixes);
-  const globalAirports = useAirportStations(!!loaded.navigation || !!loaded.routes);
+  const navdata = useWorkspaceNavData(workspaceLayers.registry, {
+    catalog: context, enabled: !!loaded.navdata, routesEnabled: !!loaded.routes,
+    savedVisibility, metars: loaded.metar ? metarSnapshot.metars : undefined,
+  });
+  const { visibility, globalAirports, visibleFeatureCount, resolveFeature } = navdata;
   const route = useRouteController({ catalog: context?.routing, enabled: !!loaded.routes, airportStations: globalAirports,
     gps: ownshipLayer, directToEnabled: !!loaded.ownship });
-  const routePreview = route.preview;
-  const { metars } = metarSnapshot;
-  const search = useNavigationSearch(loaded.navigation ? context : undefined, query, loaded.metar ? metars : undefined, globalAirports.collection);
   const chartSelection = useMemo(() => loaded.charts ? resolveChartSelection(context?.charts ?? [], chartBase, chartOverlay) : NO_CHARTS,
     [loaded.charts, context?.charts, chartBase, chartOverlay]);
   const activeChartTitle = chartSelectionTitle(chartSelection);
@@ -130,39 +104,20 @@ export function App() {
     retry: retryChartCache,
   } = useChartCache(context?.charts, reportChartError, !!loaded.charts, recoverChartError);
   const renderedCharts = chartCacheState === 'ready' ? chartSelection : NO_CHARTS;
-  const referenceAirports = navigationData.airports ?? route.data.airports;
-  const mapAirports = useMemo(() => withStationAirports(referenceAirports, globalAirports.collection),
-    [referenceAirports, globalAirports.collection]);
-  const mapNavigationData = useMemo(() => ({ ...route.data, ...navigationData, ...(mapAirports ? { airports: mapAirports } : {}) }),
-    [navigationData, route.data, mapAirports]);
-  const visibleFeatureCount = useMemo(() => countVisibleFeatures(mapNavigationData, visibility),
-    [mapNavigationData, visibility]);
-
   const featureSelection = useWorkspaceSelection({ context, routePlan: route.plan,
     registry: workspaceLayers.registry, plates: plateSnapshot, weather: metarSnapshot,
-    navigationEnabled: !!loaded.navigation, weatherEnabled: !!loaded.metar });
+    navigationEnabled: !!loaded.navdata, weatherEnabled: !!loaded.metar });
   const { selected, selectFeature, openPlate, nearbyFeatures } = featureSelection;
-  const fixContext = useMemo(() => ({
-    fixDisplay, airways,
-    priorityFixes: [
-      ...(selected?.properties.kind === 'fix' ? [selected] : []),
-      ...route.plan.waypoints.filter(waypoint => waypoint.layer === 'fixes').map(waypoint => waypoint.feature),
-      ...(routePreview?.routes.find(route => route.key === routePreview.selectedKey)?.plan.waypoints ?? [])
-        .filter(waypoint => waypoint.layer === 'fixes').map(waypoint => waypoint.feature),
-    ],
-  }), [fixDisplay, airways, selected, route.plan, routePreview]);
-
   const selectSearchResult = (feature: GeoPointFeature) => {
-    selectFeature(resolveNavigationFeature(feature, mapNavigationData));
+    selectFeature(resolveFeature(feature));
     setFocusTarget({ feature, nonce: Date.now() });
-    setQuery('');
+    navdata.search.onQueryChange('');
   };
 
-  const visibleNavigationIssues = navigationIssues.filter(issue => issue.regionId ?
+  const visibleNavigationIssues = navdata.startup.issues.filter(issue => issue.regionId ?
     visibleBundles.some(bundle => bundle.plan.regionId === issue.regionId && bundle.catalog.revision === issue.revision) : browsingVisible);
-  const resolveMapFeature = useCallback((feature: GeoPointFeature) => resolveNavigationFeature(feature, mapNavigationData), [mapNavigationData]);
   const startupSteps = workspaceStartupSteps({ context, mapIdle, plugins: plugins.controlsList,
-    navigation: { enabled: !!loaded.navigation, visibility, loadState, loading: navigationPending, issues: navigationIssues, airways },
+    navigation: navdata.startup,
     routes: { enabled: !!loaded.routes, hasEntries: route.hasEntries, status: route.status },
     plates: { enabled: !!loaded.plates, snapshot: plateSnapshot },
     charts: { count: activeChartCount, state: chartCacheState },
@@ -173,12 +128,13 @@ export function App() {
   useWorkspaceInputs({ workspaceLayers, context, mapPreferences, setMapPreferences, loaded, clear, visibleBundles,
     weatherReady: startup.complete,
     charts: { selection: renderedCharts, chartSelection, chartCacheState, activeChartTitle, activeChartCount },
-    navigation: { data: mapNavigationData, navigationData, globalAirports, visibility, fixContext,
-      identification: featureSelection.identificationMap, loadState,
+    references: navdata.references,
+    navdata: { ...navdata.input, selectedFix: selected?.properties.kind === 'fix' ? selected : undefined,
+      identification: featureSelection.identificationMap,
       focusedFeature: featureSelection.activeSidePanel === 'details' ? selected : undefined,
       inspectedCoordinate: selected?.properties.kind === 'coordinate' && !routePointForFeature(route.plan, selected) ? selected : undefined },
     routes: route.mapInput,
-    selection: { resolveFeature: resolveMapFeature, onSelect: selectFeature,
+    selection: { resolveFeature, onSelect: selectFeature,
       onChooseNearby: featureSelection.chooseNearby, onCloseNearby: featureSelection.closeNearby },
   });
 
@@ -203,16 +159,7 @@ export function App() {
           <span className="brand-tagline">A modern, lightweight EFB. Layer by layer.</span>
         </div>
 
-        {loaded.navigation && <SearchBox
-          query={query}
-          results={search.results}
-          loading={search.loading || query.trim().length >= 2 && globalAirports.loading}
-          unavailable={search.unavailable}
-          issues={search.issues}
-          stationError={globalAirports.error}
-          onQueryChange={setQuery}
-          onSelect={selectSearchResult}
-        />}
+        {loaded.navdata && <SearchBox {...navdata.search} onSelect={selectSearchResult} />}
 
         <div className="topbar-meta">
           <SettingsLauncher gps={workspaceLayers.gps} catalog={context.browsing} cycles={cycles} selection={selection}
@@ -223,12 +170,8 @@ export function App() {
       </header>
 
       {loaded.routes && <RouteBar {...route.barProps} catalog={context.routing} bundles={context.bundles}
-        terrain={workspaceLayers.routes.terrain}
-        weather={workspaceLayers.routes.weather}
-        notams={workspaceLayers.routes.notams}
-        onProfileFocus={workspaceLayers.routes.profileFocus.publish}
-        onFlightProfile={workspaceLayers.routes.flightProfile.publish}
-        onIdentify={loaded.navigation ? featureSelection.identifyFeature : undefined}
+        {...workspaceLayers.routes.bar}
+        onIdentify={loaded.navdata ? featureSelection.identifyFeature : undefined}
         onOpenPlate={loaded.plates ? openPlate : undefined} />}
 
       <section className="workspace">
@@ -270,7 +213,7 @@ export function App() {
           <NotificationBubbles notices={notifications.visible} onDismiss={notifications.dismiss} />
 
           <EdgePanels side="right" active={featureSelection.activeSidePanel} onActiveChange={featureSelection.setActiveSidePanel} className="side-panels">
-            {loaded.navigation && selected && (
+            {loaded.navdata && selected && (
               <FeatureDetailsPanel
                 key={featureKey(selected)}
                 feature={featureSelection.feature ?? selected}
@@ -286,7 +229,7 @@ export function App() {
                 savedSupplement={featureSelection.savedSupplement}
                 revision={featureSelection.catalog?.revision ?? selected.properties.dataRevision ?? context.browsing.revision}
                 route={{ ...route.featureRoute, pointId: featureSelection.routePointId, onIdentify: featureSelection.identifyFeature }}
-                onClose={() => selectFeature(undefined)}
+                onClose={featureSelection.closeDetails}
                 onOpenProcedure={openPlate}
               />
             )}
@@ -298,17 +241,6 @@ export function App() {
       {loaded.routes && loaded.ownship && <DirectToDialog confirmation={route.confirmation} />}
     </main></fieldset>
     {!startup.complete && <StartupScreen steps={startup.steps} slow={startup.slow} onContinue={startup.finish} />}</>
-  );
-}
-
-function countVisibleFeatures(
-  navigationData: NavigationData,
-  visibility: LayerVisibility,
-): number {
-  return Object.entries(navigationData).reduce(
-    (count, [id, collection]) =>
-      count + (visibility[id as NavigationLayerId] ? (collection?.features.length ?? 0) : 0),
-    0,
   );
 }
 

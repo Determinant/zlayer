@@ -123,7 +123,7 @@ select different queries, so their disagreement blocks readiness. Preserve
 both variants until a newer reconciled revision or qualified full-snapshot
 withdrawal clears the issue. Never choose an alias by spelling.
 
-[Issue impact over time](../../src/layers/notams/README.md#issue-impact-over-time)
+[Issue impact over time](../../src/layers/notams/collection.md#issue-impact-over-time)
 defines when complete, agreeing fixed intervals can become historical.
 Proved association metadata with no affected query stays informational, including
 `historicalMetadataIssues`. Other historical issues produce warnings. Incomplete
@@ -158,7 +158,7 @@ Use the [comparison rules](../../src/layers/notams/source-comparison.md#conflict
 for identity, lifecycle, cancellation, omissions, rendering and Q-line proofs.
 Only precise [NMS update time](../../src/layers/notams/source-comparison.md#nms-revision-ordering)
 orders revisions. Never break ties with counters, arrival order or endpoint.
-The [collector](../../src/layers/notams/README.md#collection-and-delivery)
+The [collector](../../src/layers/notams/collection.md#collection-and-delivery)
 applies the same proofs on authenticated restore, including `fdc-continuation`.
 It keeps original translations and spellings in the records. A proved
 association cannot override conflicting identity, content or lifecycle.
@@ -302,7 +302,7 @@ failure delays and elapsed-time request spacing and backoff.
 - [NMS collection](notams/service.ts) owns transitions. The [index](notams/index.ts)
   answers local queries, the [store](notams/store.ts) verifies generations and
   manages admission, and [reconciliation](notams/reconciliation.ts) records
-  full-sync history. See the [module map](../../src/layers/notams/README.md#module-and-lifecycle-boundaries).
+  full-sync history. See the [module map](../../src/layers/notams/collection.md#module-and-lifecycle-boundaries).
 - [TFR scheduling](notams/tfr-scheduling.ts) plans requests. The [collector](notams/tfr-service.ts)
   publishes snapshots. Weather retention, NMS and TFR share [atomic file writes](state-file.ts)
   with fsync and rename. Each owns its own limits and recovery rules.
@@ -314,7 +314,7 @@ Each NMS environment keeps the last seven complete `bulk-archive/` downloads
 The sidecar records request time, environment, length, checksum and acquisition
 release URL if known. Success, rejection and automatic replay expiry leave this
 archive intact. Copy a matching `.json` and `.bin` privately before rotation.
-See [storage and crash recovery](../../src/layers/notams/README.md#storage-and-query-indexes)
+See [storage and crash recovery](../../src/layers/notams/collection.md#storage-and-query-indexes)
 and `notams-bulk-source.test.ts`.
 
 ```bash

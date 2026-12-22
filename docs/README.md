@@ -82,19 +82,19 @@ guides stay in that same folder or its implementation subfolders.
 
 | Plugin | Guide and supporting docs |
 | --- | --- |
-| Charts | [Selection, rendering and MBTiles](../src/layers/charts/README.md); [rendering benchmark](../src/layers/charts/benchmark.md) |
-| Navigation | [Data, search and details](../src/layers/navigation/README.md); [airport priorities](../src/layers/navigation/airport-priorities.md); [fix display](../src/layers/navigation/fix-display.md) |
-| METAR/TAF | [Weather demand, freshness, nearby stations and report display](../src/layers/metar-taf/README.md) |
-| AWC Weather | [Advisories and forecast timeline](../src/layers/weather-awc/README.md); [PIREPs/AIREPs](../src/layers/weather-awc/pireps/README.md); [surface analysis and Progs](../src/layers/weather-awc/progs/README.md); [NEXRAD/TDWR radar](../src/layers/weather-awc/radar/README.md); [cloud/freezing/icing grids](../src/layers/weather-awc/grids/README.md); [winds and temperature aloft](../src/layers/weather-awc/grids/winds.md); [source limits](../src/layers/weather-awc/grids/README.md#source-meaning-and-limits) |
+| Charts | [Selection, rendering and MBTiles](../src/layers/charts/README.md) · [Rendering benchmark](../src/layers/charts/benchmark.md) |
+| NavData | [Catalogs, procedures, search and details](../src/layers/navdata/README.md) · [Airport priorities](../src/layers/navdata/airport-priorities.md) · [Fix display](../src/layers/navdata/fix-display.md) |
+| METAR/TAF | [Reports, nearby stations and freshness](../src/layers/metar-taf/README.md) · [24-hour history](../src/layers/metar-taf/README.md#station-history) |
+| AWC Weather | [Advisories and forecast timeline](../src/layers/weather-awc/README.md) · [PIREPs/AIREPs](../src/layers/weather-awc/pireps/README.md) · [Progs and pressure](../src/layers/weather-awc/progs/README.md) · [Radar](../src/layers/weather-awc/radar/README.md) · [Forecast grids](../src/layers/weather-awc/grids/README.md) · [Winds and temperatures](../src/layers/weather-awc/grids/winds.md) · [Source limits](../src/layers/weather-awc/grids/README.md#source-meaning-and-limits) |
 | Plates | [Airport plates, document viewer and georeferenced overlays](../src/layers/plates/README.md) |
-| NOTAMs | [Airport D/FDC notices, parsing, plate relevance and NMS collection](../src/layers/notams/README.md) |
-| Routes | [Editing and recommendations](../src/layers/routes/README.md); [NavLog altitude planning](../src/layers/routes/profile.md); [point identification, radial inputs and export](../src/layers/routes/radial-distance-plan.md); [SID/STAR previews](../src/layers/routes/terminal-procedures.md), [approach geometry](../src/layers/routes/approach-geometry.md), [coverage and validation](../src/layers/routes/approach-coverage.md) |
-| Glide Planner | [Airport/ownship glide ranges, prepared off-airport candidate areas and planning assumptions](../src/layers/glide/README.md) |
+| NOTAMs | [Airport, navaid and plate notices](../src/layers/notams/README.md) · [TFR chart](../src/layers/notams/README.md#persistent-tfr-chart) · [NMS collector](../src/layers/notams/collection.md) · [Source comparison](../src/layers/notams/source-comparison.md) · [Validation](../src/layers/notams/validation.md) |
+| Routes | [Editing and recommendations](../src/layers/routes/README.md) · [NavLog altitudes](../src/layers/routes/profile.md) · [Forecast winds](../src/layers/routes/winds.md) · [Airspace](../src/layers/routes/airspace.md) · [Radials, IDs and export](../src/layers/routes/radial-distance-plan.md) · [SID/STAR previews](../src/layers/routes/terminal-procedures.md) · [Approach geometry](../src/layers/routes/approach-geometry.md) · [Approach coverage](../src/layers/routes/approach-coverage.md) |
+| Glide Planner | [Airport, ownship and selected-point ranges](../src/layers/glide/README.md) · [Off-field candidates](../src/layers/glide/README.md#off-airport-landing-candidates) |
 | Terrain | [Route/viewport elevation, sources and verification](../src/layers/terrain/README.md) |
 | Obstructions | [FAA DOF symbols, demand and lifecycle](../src/layers/obstructions/README.md) |
-| Ownship | [GPS aircraft and device checks](../src/layers/ownship/README.md); [shared core GPS service](architecture/layer-plugins.md#shared-gps-service) |
-| AHRS | [Toolbox, calibration and estimator](../src/layers/ahrs/README.md); [recordings](../src/layers/ahrs/recording.md), [validation](../src/layers/ahrs/validation.md) |
-| Ruler | [Map measurement and magnetic bearings](../src/layers/ruler/README.md) |
+| Ownship | [GPS aircraft and device checks](../src/layers/ownship/README.md) · [Shared core GPS service](architecture/layer-plugins.md#shared-gps-service) |
+| AHRS | [Instruments, calibration and estimator](../src/layers/ahrs/README.md) · [Recordings](../src/layers/ahrs/recording.md) · [Validation](../src/layers/ahrs/validation.md) |
+| Ruler | [Distance, magnetic bearings and cruise estimates](../src/layers/ruler/README.md) |
 
 ### Shared application behavior
 

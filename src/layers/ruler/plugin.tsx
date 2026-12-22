@@ -21,14 +21,8 @@ export function createRulerPlugin() {
   return {
     publicApi: scope => ({ active: scope.store(layer.active) }),
     connect(bridge) {
-      bridge.watch('routes', (api, connection) => {
-        connection.add(() => routes.publish(undefined));
-        routes.publish(api);
-      });
-      bridge.watch('weather-awc', (api, connection) => {
-        connection.add(() => weather.publish(undefined));
-        weather.publish(api);
-      });
+      bridge.bindApi('routes', routes);
+      bridge.bindApi('weather-awc', weather);
     },
     ...layer, input,
     overlays: [{ id: 'ruler', Component: Overlay }],

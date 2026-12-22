@@ -6,7 +6,7 @@ test.beforeEach(async ({ request }) => { await request.post('/__test/reset'); })
 
 const row = (page: Page, id: string) => page.locator(`.plugin-row[data-plugin="${id}"]`);
 const camera = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('zlayers-map-view-v1')!));
-const pluginIds = ['charts', 'glide', 'terrain', 'plates', 'notams', 'obstructions', 'navigation', 'metar', 'weather-awc', 'routes', 'ruler', 'ownship', 'ahrs'];
+const pluginIds = ['charts', 'glide', 'terrain', 'plates', 'notams', 'obstructions', 'navdata', 'metar', 'weather-awc', 'routes', 'ruler', 'ownship', 'ahrs'];
 
 test('all plugins disable and re-enable without replacing the map or erasing a route', async ({ page }) => {
   const errors: string[] = [];
@@ -65,20 +65,20 @@ test('plugin selection and dependencies survive refresh, and a route can stay di
   await settings(page);
   await row(page, 'ownship').getByRole('switch').click();
   await expect(row(page, 'ahrs').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
-  await row(page, 'navigation').getByRole('switch').click();
+  await row(page, 'navdata').getByRole('switch').click();
   await expect(row(page, 'metar').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await row(page, 'routes').getByRole('switch').click();
   await page.reload();
   await expect(page.getByRole('tab', { name: 'Plugins', exact: true })).toHaveAttribute('aria-selected', 'true');
-  for (const id of ['ownship', 'navigation', 'routes']) await expect(row(page, id).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  for (const id of ['ownship', 'navdata', 'routes']) await expect(row(page, id).getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await expect(row(page, 'ahrs').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await row(page, 'ahrs').getByRole('switch').click();
   await expect(row(page, 'ahrs').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
   await row(page, 'ahrs').getByRole('switch').click();
   await expect(row(page, 'ahrs').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'ownship').getByRole('switch')).toHaveAttribute('aria-checked', 'false');
-  await row(page, 'navigation').getByRole('switch').click();
-  await expect(row(page, 'navigation').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
+  await row(page, 'navdata').getByRole('switch').click();
+  await expect(row(page, 'navdata').getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   await page.getByLabel('Close settings').click();
   await expect(page.locator('.route-bar')).toHaveCount(0);
   await page.getByLabel('Search navigation data').fill('KSBA');
@@ -86,10 +86,16 @@ test('plugin selection and dependencies survive refresh, and a route can stay di
   await expect(page.locator('.feature-card')).toBeVisible();
   await expect(page.getByLabel('Add KSBA to end of route')).toHaveCount(0);
   // The map keeps its selection/context gestures even with the route plugin absent.
-  await page.getByLabel('Close detail').click();
+  // Search opens details before the camera finishes centering on KSBA.
+  await expect.poll(async () => (await camera(page))?.center).toEqual([
+    expect.closeTo(-119.84, 5), expect.closeTo(34.43, 5),
+  ]);
   const map = page.locator('.maplibregl-canvas');
   const bounds = (await map.boundingBox())!;
+  // Open the menu during the slide. Finishing the close must leave the new menu open.
+  await page.getByLabel('Close detail').click();
   await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { button: 'right' });
+  await expect(page.locator('.feature-card')).toHaveCount(0);
   await page.getByRole('menu', { name: 'Map actions' }).getByRole('menuitem', { name: /KSBA AIRPORT/ }).click();
   await expect(page.locator('.feature-card')).toBeVisible();
   await expect(page.locator('.map-runtime-error')).toHaveCount(0);
@@ -138,7 +144,7 @@ test('a workspace saved with every plugin disabled starts with core settings ava
   await page.getByRole('tab', { name: 'General', exact: true }).click();
   await expect(page.getByRole('combobox', { name: 'FAA data cycle', exact: true })).toBeVisible();
   await page.getByRole('tab', { name: 'Plugins', exact: true }).click();
-  await row(page, 'navigation').getByRole('switch').click();
+  await row(page, 'navdata').getByRole('switch').click();
   await expect(page.locator('.plugin-list').getByRole('switch', { checked: false })).toHaveCount(pluginIds.length - 1);
   await page.getByLabel('Close settings').click();
   await expect(page.getByLabel('Search navigation data')).toBeVisible();

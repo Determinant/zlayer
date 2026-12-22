@@ -5,11 +5,11 @@ import { Map as MapLibreMap, setWorkerUrl } from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { AirwayDataResponse, FeatureCollectionResponse, GeoPointFeature } from '@zlayer/contracts';
 import { MapGestures } from '../../src/workspace/map/gestures';
-import { createNavigationLayer } from '../../src/layers/navigation/layer';
-import { INTERACTIVE_LAYER_IDS } from '../../src/layers/navigation/renderer';
-import { DEFAULT_VISIBILITY } from '../../src/layers/navigation/definitions';
-import { DEFAULT_FIX_DISPLAY } from '../../src/layers/navigation/fix-display';
-import { FixDisplayControls } from '../../src/layers/navigation/fix-display-controls';
+import { createNavigationLayer } from '../../src/layers/navdata/map/layer';
+import { INTERACTIVE_LAYER_IDS } from '../../src/layers/navdata/map/renderer';
+import { DEFAULT_VISIBILITY } from '../../src/layers/navdata/definitions';
+import { DEFAULT_FIX_DISPLAY } from '../../src/layers/navdata/map/fix-display';
+import { FixDisplayControls } from '../../src/layers/navdata/map/fix-display-controls';
 import '../../src/styles.css';
 import 'maplibre-gl/dist/maplibre-gl.css';
 

@@ -13,7 +13,7 @@ import { createRouteLayer } from '../src/layers/routes/layer';
 import { routeEditProperties } from '../src/layers/routes/editing';
 import type { NearbyFeature } from '../src/workspace/feature-selection';
 import { withMapLabelKeys } from '../src/core/map/label';
-import { resolveNavigationFeature } from '../src/layers/navigation/feature-details';
+import { resolveNavigationFeature } from '../src/layers/navdata/details/feature-details';
 import { createLayerInput, createLayerStore } from '../src/core/layers/store';
 import { MapLayerHost } from '../src/core/map/layer';
 import { createSelectionContribution } from '../src/workspace/map/selection';

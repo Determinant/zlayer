@@ -324,6 +324,12 @@ export function createWeatherController(clients: WeatherClients) {
       syncClock();
     },
     detach,
+    dispose() {
+      detach();
+      // A renderer remount keeps the current input. Plugin unload releases the location index as well.
+      input = undefined;
+      pirepLocations(undefined);
+    },
   };
 }
 export type WeatherController = ReturnType<typeof createWeatherController>;

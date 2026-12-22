@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fetchJson } from '../src/core/data/fetch-json';
-import { fetchAirways, fetchNavigation, fetchNavigationCollections } from '../src/layers/navigation/api';
-import { fetchPreferredRoutes, fetchTerminalProcedures } from '../src/layers/routes/api';
+import { fetchAirways, fetchTerminalProcedures, fetchNavigation, fetchNavigationCollections } from '../src/layers/navdata/api';
+import { fetchPreferredRoutes } from '../src/layers/routes/api';
 import { referenceGuard, isReferenceResource } from '../src/core/data/references';
 import { readFileSync } from 'node:fs';
 import type { TerminalProceduresResource } from '@zlayer/contracts';

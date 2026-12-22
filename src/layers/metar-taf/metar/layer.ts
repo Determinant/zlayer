@@ -14,7 +14,7 @@ import { visibleMetarStationIds } from './visible-stations';
 import { hasCurrentReport } from '../nearby-stations';
 import { createSourceSubmission } from '../../../core/map/source-submission';
 import { withMapLabelKeys } from '../../../core/map/label';
-import { airportDisplayData } from '../../navigation/map-contract';
+import { airportDisplayData } from '../../navdata/map-contract';
 
 export type MetarLoadState = {
   status: 'idle' | 'loading' | 'current' | 'stale' | 'error';

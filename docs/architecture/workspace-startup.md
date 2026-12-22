@@ -11,7 +11,9 @@ behind the loading screen.
 Normal entry waits for:
 
 - The catalog and saved workspace context.
-- Enabled navigation collections and airway data, plus a restored route's resolver.
+- Visible NavData collections, airway data when IFR fixes are visible, and a
+  restored route's resolver. Regional reads used only by NOTAM previews or
+  PIREPs do not contribute to NavData readiness or warnings.
 - A saved on-map approach's PDF rendering and geographic placement, or a recoverable restore error.
 - Chart cache preparation when charts are selected, and initial terrain and
   obstruction work when those layers are enabled.
@@ -44,7 +46,7 @@ Weather toolbox show loading, offline, freshness and error states. PIREP issues
 reflect the reports still unresolved after client recovery.
 
 Two weather inputs also support navigation. The
-[station catalog](../../src/layers/navigation/README.md#international-airport-weather-stations)
+[station catalog](../../src/layers/navdata/README.md#international-airport-weather-stations)
 also supplies airport references for search and route resolution. A restored
 route with an aircraft can request [winds](../../src/layers/routes/winds.md)
 through the planning API before map weather starts. Neither wind samples nor

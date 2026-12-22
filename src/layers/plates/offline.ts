@@ -1,7 +1,7 @@
 import type { CatalogResponse, ProcedureCatalog, ChartSupplementCatalog, GeoPointFeature } from '@zlayer/contracts';
 import type { DownloadPlan, OfflineFile } from '../../offline/downloads';
 import type { OfflineRegion } from '../../offline/regions';
-import { fetchNavigation } from '../navigation/api';
+import { fetchNavigation } from '../navdata/api';
 import { fetchProcedureCatalog } from './api';
 import { fetchChartSupplements, supplementCatalogUrl } from './supplements';
 import { bookDocument, procedureDocument } from './data';

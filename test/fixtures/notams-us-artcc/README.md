@@ -76,5 +76,5 @@ The replay checks all source/readers, source immutability, exact scope identitie
 geometry publication, radii, closed rings and holes, complete multi-area admission,
 obstructions and all reviewed omissions. `npm run test:notams:corpus` additionally
 runs the independent 1,000-airport reader and obstruction replay. The
-[NOTAM guide](../../../src/layers/notams/README.md#verification) owns current
+[NOTAM guide](../../../src/layers/notams/validation.md#verification) owns current
 parser, map-publication and reader requirements.

@@ -4,7 +4,7 @@ import { createBrowserDownloads } from '../src/offline/browser-downloads';
 import { isDownloadPlan } from '../src/offline/plan-records';
 import { restoreDownloadPlan } from '../src/offline/compatibility/legacy-plans';
 import { bookUrl, type CatalogResponse, type NavigationLayerRecord, type ChartSupplementCatalog } from '@zlayer/contracts';
-import { fetchNavigation } from '../src/layers/navigation/api';
+import { fetchNavigation } from '../src/layers/navdata/api';
 import { CHART_CACHE, PDF_CACHE, VERIFIED_SHA256_HEADER } from '../src/core/storage/cache-names';
 import { cachedFileBytes } from '../src/offline/storage';
 import { RegionDownloads, type DownloadPlan, type OfflineFile } from '../src/offline/downloads';

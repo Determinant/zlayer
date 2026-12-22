@@ -2,33 +2,30 @@
 
 [Documentation](../../../docs/README.md) / Plugins / weather-awc
 
-The independent `weather-awc` plugin supplies G-AIRMETs, domestic/convective SIGMETs,
-CWAs and freezing contours, [PIREPs/AIREPs](pireps/README.md), CONUS cloud/freezing/icing/wind/temperature forecasts,
-global GFS pressure, regional WPC charts and NDFD weather coverage through [Progs](progs/README.md), and current/recent
-[NEXRAD/TDWR radar](radar/README.md) with optional storm-motion tracks.
-Map weather defaults to off. Saved overlays begin loading when the
-[workspace opens](../../../docs/architecture/workspace-startup.md#what-loads-after-opening).
-The toolbox shows preparation progress. METAR/TAF and navigation remain independent plugins.
-The parent map attachment uses core's `LayerScope` for independent child disposal,
-advisory resources and controller detachment. It revokes parent updates before
-cleanup; a child disposer that throws cannot skip the other products or controller.
-The [grid guide](grids/README.md) describes numeric meanings, preparation and offline
-budgets; the [winds guide](grids/winds.md) describes vertical interpolation and barbs.
-The [info server](../../../tools/info-server/README.md) owns source acquisition
-and shared prepared data.
+Map weather starts off. Saved overlays load when the [workspace opens](../../../docs/architecture/workspace-startup.md#what-loads-after-opening).
+The toolbox reports preparation progress. [METAR/TAF](../metar-taf/README.md)
+controls airport reports separately.
 
-The core plugin bridge also exposes an on-demand
-[route wind query](grids/winds.md#route-sampling) and selected-time snapshot.
-Routes can request forecasts with map weather off; map altitude and overlay
-selection do not change the requested route altitudes.
+| Product | Coverage and interpretation |
+| --- | --- |
+| [Advisories](#advisory-ingestion-policy) | G-AIRMETs, domestic and convective SIGMETs, CWAs and freezing contours. See [geometry limits](geometry.md). |
+| [PIREPs and AIREPs](pireps/README.md) | Aircraft observations, raw locations and recovered positions |
+| [Progs](progs/README.md) | Regional WPC charts, NDFD coverage and global GFS pressure |
+| [Radar](radar/README.md) | Current and recent NEXRAD/TDWR frames with optional storm-motion tracks |
+| [Forecast grids](grids/README.md) | CONUS cloud, freezing, icing, wind and temperature. Includes preparation and offline budgets. |
+| [Winds](grids/winds.md) | Vertical interpolation, barbs and [flight planning samples](grids/winds.md#route-sampling) |
 
-The [October 6 preparation measurements](../../../docs/verification/render-preparation-2026-10-06.md)
-separate prepared JSON decoding/validation from MapLibre source submission. The
-worker-copy experiment remains benchmark-only: copying parsed coordinate graphs
-added latency and transient ownership, and left the larger source-submission
-pause unchanged. Production keeps checksum validation and cache publication in
-their existing owner. These measurements identify the copying cost; they leave
-large scans' compliance with the interaction budget unverified.
+[The info server](../../../tools/info-server/README.md) acquires and prepares
+the shared data. The [plugin API](public.ts) supports two uses independent
+of which layers the map shows.
+
+- Routes and Ruler can request winds with the weather overlay off. Each
+  supplies its own altitudes. NavLog and Weather share the departure time.
+  Browsing past weather leaves flight planning on Now.
+- Enabled PIREPs request [regional references](../navdata/README.md#regional-data-and-optional-integrations)
+  through the bridge even with NavData disabled.
+
+## Refresh and rendering
 
 `controller.ts` publishes a consistent snapshot of the product data, selection
 and display receipts defined in `state.ts`. `product-refresh.ts` owns advisory/Progs
@@ -40,20 +37,26 @@ resuming reconciles the current time immediately and restores expiry scheduling.
 `grids/preparation-demand.ts`. A child grid publication reconfigures its peers
 only when it changes the selected stop or advances Now into another hour.
 
-Map updates compare each renderer's selection, data and retry inputs before invoking
-it. Display receipts do not reselect unrelated overlays; radar acceptance still
-explicitly updates storm-motion demand. Controller-local selectors reuse advisory
-selections and timeline stops while their inputs remain unchanged. Preparation
-counters are not selection inputs, but acquisition publications still reconcile
-wall-clock time, so expiry remains correct after suspended mobile timers.
-Time, filter, catalog and altitude changes invalidate the relevant result.
-Only the selected product tab mounts its controls. Advisory shown counts use one
-accepted-ID set, and a closed, empty inspection does not scan chart features.
+Each renderer updates only when its selection, data or retry inputs change.
+Display receipts leave unrelated products alone. Radar acceptance can change
+storm-motion demand. Advisory selections and timeline stops reuse results
+until their time, filters, catalog or altitude changes. Progress counters
+cannot change a selection. Data arrivals still check the clock after mobile
+suspension. Only the selected tab mounts controls. Advisory counts share
+one set of accepted IDs. A closed, empty inspection skips feature scans.
 
-GeoJSON renderers use core’s [`source-submission.ts`](../../core/map/source-submission.ts)
-for source acceptance, error invalidation and stale completions. Each renderer still builds its own geometry,
-layers and recovery resources. A failed source is recreated before retrying;
-neither a late completion nor an error event may claim that old geometry is shown.
+Each renderer builds its own geometry and layers. Core [tracks submissions](../../core/map/source-submission.ts)
+so late completions and errors cannot mark obsolete geometry as visible.
+Recreate a failed source before retry. The parent `LayerScope` stops updates
+before cleanup. If a child throws during disposal, the other products,
+advisory resources and controller still detach.
+
+The [October 6 benchmark](../../../docs/verification/render-preparation-2026-10-06.md)
+measured JSON decoding and validation separately from MapLibre submission.
+Copying parsed coordinates to a worker used extra memory and time without
+shortening the larger submission pause. The experiment stayed out of production.
+Checksum validation and cache publication stayed in place. The benchmark
+did not establish whether large scans meet the interaction budget.
 
 ## Display and selection
 
@@ -93,6 +96,8 @@ below all Progs strokes and labels. Lazy loading, toggles and style recovery ret
 this order regardless of which overlay becomes available first.
 Progs weather shading sits below advisory outlines and wind barbs, above numeric
 field shading. Its separate switch allows either or both kinds of shading.
+
+### Timeline and departure time
 
 The timeline contains the union of enabled G-AIRMET snapshots, SIGMET/CWA validity
 boundaries, the shaded field's native times at its selected level, enabled wind
@@ -148,6 +153,8 @@ this depiction does not assert validity between snapshots. SIGMET/CWA use
 `validFrom <= selection < validTo`, including expiry while offline. Source issue
 times never stand in for validity. Successful empty frames remain selectable.
 Grid selection, loading, progress and recovery follow the [grid contract](grids/README.md#time-recovery-and-budgets).
+
+### Point inspection
 
 Right-click/long-press offers **Inspect weather** for available data. It opens core's
 Weather Details panel with numeric values and all overlapping advisories; ordinary
@@ -258,6 +265,15 @@ their original geometry JSON. Every source line component must contain distinct
 geographic positions after unwrapping; an all-duplicate component cannot disappear
 from a multipart feature and leave apparently complete coverage.
 
+### G-AIRMET coverage and server health
+
+A rejected polygon stays off the map. [Server health](../../../tools/info-server/weather.md#advisories)
+can report partial coverage as a warning when at least one record was accepted
+and **every** unresolved record is a [verified crossing in the original XML](geometry.md#fidelity-and-limits).
+Missing, stale or ambiguous coverage still blocks readiness. The diagnostic
+samples can identify the hazard, forecast hour, valid time and crossing edges.
+The server checks every issue even when the sample list is shorter.
+
 The [October 21 TANGO 2W capture](../../../test/fixtures/gairmet-crossing-2026-10-21.json)
 contains a crossing between boundary edges 5 and 7 in both bulk-derived XML evidence
 and an independently retrieved AWC GeoJSON frame. The source points agree exactly;
@@ -269,6 +285,8 @@ restart. A bounded diagnostic may identify crossing edge numbers; its absence do
 not establish simple topology. Unexpected geometry-library exceptions fail preparation
 as `processing-failed`, preserve the previous publication at its original time and
 do not quarantine valid source bytes or publish false source-geometry issues.
+
+### CWA and SIGMET source cases
 
 The [October 8 capture](../../../test/fixtures/cwa-dateline-2026-10-08.json)
 contains seven CWAs including Anchorage 103 with longitudes below −180°.

@@ -2,23 +2,19 @@
 
 [Documentation](../../../docs/README.md) / Plugins / charts
 
-This plugin owns VFR/IFR chart selection, rendering, MBTiles readers, archive
-caching, chart status and its offline-planning/service-worker adapters. It contributes
-to the existing workspace map. Chart selection preserves the camera; an absent
-chart tile leaves the continuous basemap visible.
-
-Each attachment scopes its readers, recovery listeners and map resources using
-core's `LayerScope`. Catalog replacement owns a separate resource scope; teardown
-continues through independent disposers if a map cleanup throws, including the
-last-reader release. Source identity and whole-file acquisition remain unchanged.
+Choose one **Chart base** and, for VFR sectionals, up to one overlay.
+Changing charts preserves the camera. Missing tiles leave the basemap visible.
 
 ## Chart selection
 
-**Chart base** offers VFR sectionals, IFR low enroute and IFR high enroute when the
-catalog publishes those families, plus **Base map only**. Bases are exclusive;
-terminal-area and flyway overlays require the sectional base. Selection persists
-across reloads and uses the same whole-file readers and cache for both IFR bases.
-Only the selected base and eligible overlay request tiles.
+The catalog determines which families appear. If the saved base is missing,
+[selection](overlays.ts) tries VFR sectionals, IFR low enroute, then IFR high
+enroute. With none available it shows the basemap. An explicit **Base map only**
+choice persists even when charts become available.
+
+Terminal areas and flyways require the sectional base. Only the selected base
+and eligible overlay request tiles. Both IFR bases share the whole-file readers
+and cache.
 
 The map camera supports zoom levels 3 through 18 and restores that range on
 reload. Beyond a chart's native maximum, MapLibre magnifies the highest available
@@ -42,6 +38,11 @@ including IFR high. Existing saved regions retain their committed chart scope;
 | [offline.ts](offline.ts) | Chart-file planning used by regional downloads |
 
 ## Startup and recovery
+
+Each map attachment keeps its readers, listeners and map resources in a
+`LayerScope`. Replacing the catalog releases its own resources. If one map
+cleanup throws, the other disposers still run, including the final reader
+release. The service worker and offline planner use the same file identities.
 
 Chart family definitions compile once per immutable catalog in a WeakMap.
 Visibility still accounts for antimeridian/world copies and preserves ordering.

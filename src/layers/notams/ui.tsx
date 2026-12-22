@@ -6,7 +6,7 @@ import { useOnline } from '../../core/use-online';
 import { formatCheckedAt, formatTimestamp, formatTimestampPair } from '../../core/format/time';
 import { LoadingPlaceholder } from '../../core/ui/loading-placeholder';
 import { TabList, tabPanelProps } from '../../core/ui/tabs';
-import type { NotamsApi, NotamMapPreview } from './public';
+import type { NotamReaderApi, NotamMapPreview } from './public';
 import type { PlateNoticeContext } from '../plates/public';
 import { matchPlateNotams, type PlateNotamMatch } from './matcher';
 import { parseNotam } from './parser';
@@ -20,6 +20,7 @@ import type { TfrNotice } from '@zlayer/contracts';
 import { navaidNotamContext, partitionNavaidNotams, type NavaidNotamContext } from './navaid';
 export { airportNotamRegion } from './region';
 import type { GeoPointFeature } from '@zlayer/contracts';
+import { isAirportFeature } from '@zlayer/domain';
 import './styles.css';
 
 const visible = () => document.visibilityState !== 'hidden';
@@ -27,12 +28,16 @@ const subscribeVisibility = (listener: () => void) => {
   document.addEventListener('visibilitychange', listener);
   return () => document.removeEventListener('visibilitychange', listener);
 };
-export function airportNotamQuery(airport: { faaId?: unknown; icaoId?: unknown }): NotamAirportQuery | undefined {
+export function airportNotamQuery(feature: GeoPointFeature): NotamAirportQuery | undefined {
+  const airport = feature.properties;
+  // Legacy FAA airport records may have no kind. A weather station is not a published facility.
+  if (airport.referenceSource === 'awc-station' ||
+    !(isAirportFeature(feature) || (airport.kind === undefined && airport.faaId))) return undefined;
   const query = { ...(typeof airport.faaId === 'string' && airport.faaId.trim() ? { faaId: airport.faaId.trim().toUpperCase() } : {}),
     ...(typeof airport.icaoId === 'string' && airport.icaoId.trim() ? { icaoId: airport.icaoId.trim().toUpperCase() } : {}) };
   return isNotamAirportQuery(query) ? query : undefined;
 }
-function useNotams(api: NotamsApi, query: NotamQuery | undefined, active: boolean) {
+function useNotams(api: NotamReaderApi, query: NotamQuery | undefined, active: boolean) {
   const online = useOnline(), visiblePage = useSyncExternalStore(subscribeVisibility, visible, () => false);
   const state = useLayerSnapshot(api.state), key = query ? notamQueryKey(query) : '';
   useEffect(() => active && visiblePage && query ? api.retain(query, online) : undefined, [api, key, active, online, visiblePage]);
@@ -42,7 +47,7 @@ function useNotams(api: NotamsApi, query: NotamQuery | undefined, active: boolea
   const complete = (snapshot?.contentCoverage ?? snapshot?.feed.continuity) === 'complete' && snapshot?.associationCoverage === 'complete';
   return { entry, snapshot, online, visiblePage, now: state.now, fresh, complete, staging: snapshot?.feed.environment === 'staging' };
 }
-function useChartPreview(api: NotamsApi, entries: readonly { record: NotamRecord }[], active: boolean) {
+function useChartPreview(api: NotamReaderApi, entries: readonly { record: NotamRecord }[], active: boolean) {
   const current = useRef<NotamMapPreview | undefined>(undefined);
   const charted = useLayerSnapshot(api.charted);
   const chartedTfrs = useLayerSnapshot(api.chartedTfrs);
@@ -269,7 +274,7 @@ export function NotamList({ entries, now, charted, chartedTfrs = [], highlight }
 }
 /** The host places area selection in its fixed header and notices in its scroll body. */
 export function useAirportNotamView({ api, query, region }: {
-  api: NotamsApi | undefined; query: NotamAirportQuery | undefined; region?: NotamRegionQuery | undefined;
+  api: NotamReaderApi | undefined; query: NotamAirportQuery | undefined; region?: NotamRegionQuery | undefined;
 }) {
   const [scope, setScope] = useState<'airport' | 'region'>('airport'), tabsId = useId();
   useEffect(() => setScope('airport'), [query?.faaId, query?.icaoId]);
@@ -289,13 +294,13 @@ export function useAirportNotamView({ api, query, region }: {
     </>,
   };
 }
-export function NavaidNotams({ api, feature, active }: { api: NotamsApi; feature: GeoPointFeature; active: boolean }) {
+export function NavaidNotams({ api, feature, active }: { api: NotamReaderApi; feature: GeoPointFeature; active: boolean }) {
   const context = useMemo(() => navaidNotamContext(feature), [feature]);
   return context ? <LocationNotams api={api} query={context.query} active={active} navaid={context} />
     : <p className="ui-note notam-list-status">NOTAM lookup is unavailable for this navaid’s published identity.</p>;
 }
 function LocationNotams({ api, query, active, navaid, region }: {
-  api: NotamsApi; query: NotamQuery; active: boolean; navaid?: NavaidNotamContext; region?: NotamRegionQuery;
+  api: NotamReaderApi; query: NotamQuery; active: boolean; navaid?: NavaidNotamContext; region?: NotamRegionQuery;
 }) {
   const view = useNotams(api, query, active), [filter, setFilter] = useState('all'), [subject, setSubject] = useState('all'), [search, setSearch] = useState('');
   const [otherOpen, setOtherOpen] = useState(false), [filtersOpen, setFiltersOpen] = useState(false), filtersId = useId();
@@ -369,7 +374,7 @@ function plateMatchLabel(view: View, result: ReturnType<typeof matchPlateNotams>
   }
   return labels.join(' · ');
 }
-export function PlateNotamCount({ api, context, active }: { api: NotamsApi; context: PlateNoticeContext; active: boolean }) {
+export function PlateNotamCount({ api, context, active }: { api: NotamReaderApi; context: PlateNoticeContext; active: boolean }) {
   const view = useNotams(api, context.status === 'resolved' ? context.airport : undefined, active);
   const result = useMemo(() => matchPlateNotams(currentRecords(view.snapshot?.records ?? [], view.now), context), [view.snapshot, view.now, context]);
   if (context.status !== 'resolved') return null;
@@ -379,7 +384,7 @@ export function PlateNotamCount({ api, context, active }: { api: NotamsApi; cont
     : view.entry?.loading ? 'Checking…' : 'Unavailable'}</small>;
 }
 type PlateNotamsProps = {
-  api: NotamsApi; context: PlateNoticeContext; active: boolean; retryCatalog?: (() => void) | undefined;
+  api: NotamReaderApi; context: PlateNoticeContext; active: boolean; retryCatalog?: (() => void) | undefined;
 };
 export function PlateNotams(props: PlateNotamsProps) {
   const { context } = props;

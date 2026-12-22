@@ -4,7 +4,7 @@ import { setImmediate as tick } from 'node:timers/promises';
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import type { CatalogResponse, FeatureCollectionResponse } from '@zlayer/contracts';
-import { fetchNavigationResult, type NavigationResult } from '../src/layers/navigation/api';
+import { fetchNavigationResult, type NavigationResult } from '../src/layers/navdata/api';
 
 // Test actual ephemeron ownership, not a mock that discards still-live objects.
 setFlagsFromString('--expose-gc');
