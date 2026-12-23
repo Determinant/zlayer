@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isNotamRecord, isNotamSourceIssue, type NotamRecord, type NotamSourceIssue } from '@zlayer/contracts';
 import fixture from './fixtures/notams-ficon-2026-12-06.json';
+import bmi from './fixtures/notams-bmi-fir-2026-12-23.json';
 import subjectFixture from './fixtures/notams-subject-omission-2026-12-06.json';
 import { aixm } from './fixtures/notams';
 import { permutations, batchPartitions } from './helpers/permutations';
@@ -19,6 +20,8 @@ import { classifyNotamIssue, describeNotamIssue } from '../tools/info-server/not
 
 const issues = fixture.issues.map((value: unknown): NotamSourceIssue => { assert.ok(isNotamSourceIssue(value)); return value; });
 const [full, brief] = issues[0]!.variants as [NotamRecord, NotamRecord];
+const bmiIssue: unknown = bmi.issues[0]; assert.ok(isNotamSourceIssue(bmiIssue));
+const bmiVariants = bmiIssue.variants as [NotamRecord, NotamRecord];
 const subjectCases = subjectFixture.cases.map(value => {
   assert.ok(isNotamSourceIssue(value.issue)); return { ...value, issue: value.issue };
 });
@@ -76,6 +79,53 @@ test('monitoring recovery composes with taxiway names, conditions, numbering, le
           text: '<pre>\n' + transform(t.text).replaceAll('.', '&#46;').replaceAll(' ', '\n ') + '\n</pre>' })) });
     });
     assertRecovered(variants);
+  }
+});
+
+test('airport FICON keeps both FIRs across XML ingestion, replay and rebase without selecting a region', () => {
+  const xml: NotamRecord[] = [];
+  for (const record of bmiVariants) {
+    const parser = createNotamXmlParser(value => xml.push(value), { count: 1, snapshotAt: bmi.checkedAt });
+    parser.write(aixm(record)); parser.finish();
+  }
+  assertRecovered(xml);
+  const evidence = evaluateNativeFields(xml);
+  assert.ok(evidence?.fields.some(f => f.field === 'conversion-qualifiers' && f.state === 'retained'));
+  for (const [surface, code] of [['TWY A', 'QMXXX'], ['APRON WEST', 'QMNXX']] as const) {
+    const adapt = (s: string) => s.replace('RWY 20', surface).replace('QMRXX', code)
+      .replaceAll('BMI', 'TST').replace('KZKC', 'KZDV').replace('KZAU', 'KZAB');
+    const pair = xml.map(r => changed(r, { locations: ['TST'], icaoLocations: ['KTST'], accountability: 'TST',
+      text: adapt(r.text), translations: r.translations.map(t => ({ ...t, text: adapt(t.text) })) }));
+    assertRecovered(pair);
+  }
+});
+
+test('FICON FIR disagreement cannot hide a third conversion, changed geography or missing evidence', () => {
+  const [a, b] = bmiVariants;
+  const replace = (from: string, to: string) => translated(b, 'OTHER:ICAO', text => text.replace(from, to));
+  for (const variant of [replace('KZAU', 'KZDV'), replace('4028N', '4029N'), replace('W005', 'W010'),
+    replace('000/999', '010/999'), replace('QMRXX', 'QMRLC'), replace('/A/', '/E/'), replace('KBMI', 'KZAU'),
+    replace('2612240443', '2612240444'), replace('2612230530', '2612230531'), replace('100 PCT', '50 PCT'),
+    replace('2612230530-2612231000', ''), replace('12/111', '12/112'), replace('NOTAMN', 'NOTAMR'),
+    changed(b, { icaoLocations: ['KZAU'] }), changed(b, { schedule: 'DLY 0500-1300' })]) {
+    for (const result of deliveries([a, b, variant])) {
+      assert.equal(result.issues?.length, 1, JSON.stringify(variant));
+      assert.equal(result.records.length, 0);
+      assert.equal(collectNotamRecords(result, [a, b]).issues?.length, 1);
+    }
+  }
+  // Even identical E and primary bodies cannot establish an airport report
+  // if every rendering lacks the monitoring interval or supplies invalid hours.
+  const rewrite = (from: string, to: string) => bmiVariants.map(r => changed(r, {
+    text: a.text.replace(from, to), translations: r.translations.map(t => ({ ...t,
+      text: t.text.replace('0443 COND', '0443. COND').replace(from, to) })) }));
+  for (const pair of [[a, replace('12/111', 'A1582/26')], [a, replace('KZAU', 'CZZZ')],
+    [a, replace('/IV/NBO/A/', '////')], [a, replace('KBMI', 'KBMI KZAU')],
+    [a, replace('NOTAMN', 'NOTAMR')], [a, replace('/A/', '/E/')],
+    [a, b].map(r => changed(r, { icaoLocations: [] })),
+    [a, b].map(r => changed(r, { translations: r.translations.filter(t => t.type !== 'LOCAL_FORMAT') })),
+    rewrite('FICON', 'RMK'), rewrite('2612230530-2612231000', ''), rewrite('2612230530', '2612231100')]) {
+    assert.equal(resolveNotamRevision(pair).kind, 'unresolved');
   }
 });
 

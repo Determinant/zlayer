@@ -1,0 +1,112 @@
+{
+  "source": "FAA NMS variants retained by the ZLayer BMI/KBMI airport endpoint on 2026-12-23 UTC. checkedAt is the feed check time.",
+  "checkedAt": 1798008688326,
+  "issues": [
+    {
+      "id": "5373783625278410",
+      "reason": "revision-conflict",
+      "observations": {
+        "firstSeenAt": 1798001340716,
+        "lastSeenAt": 1798003910022,
+        "kinds": [
+          "bulk",
+          "delta"
+        ]
+      },
+      "variantsTruncated": false,
+      "locations": [
+        "BMI"
+      ],
+      "icaoLocations": [
+        "KBMI"
+      ],
+      "unscoped": false,
+      "variants": [
+        {
+          "id": "5373783625278410",
+          "sourceId": "NMS_ID_5373783625278410",
+          "classification": "DOMESTIC",
+          "number": "111",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "BMI"
+          ],
+          "icaoLocations": [
+            "KBMI"
+          ],
+          "accountability": "BMI",
+          "issuedAt": 1798001040000,
+          "updatedAt": 1798001040000,
+          "sourceUpdatedAt": "2026-12-23T04:44:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1798000980000,
+          "endsAt": 1798087380000,
+          "effectiveStart": "202612230443",
+          "effectiveEnd": "202612240443",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443. COND NOT MNT 2612230530-2612231000.",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!BMI 12/111 BMI RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443. COND NOT MNT 2612230530-2612231000."
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "A1582/26 NOTAMN Q) KZKC/QMRXX////000/999/4028N08854W005 A) KBMI B) 2612230443 C) 2612240443 E) RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443. COND NOT MNT 2612230530-2612231000."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "6df6be06baa24826992665c1573867ba3cfc14dbfc55f2108416a6c4e8e0c017"
+        },
+        {
+          "id": "5373783625278410",
+          "sourceId": "NMS_ID_5373783625278410",
+          "classification": "DOMESTIC",
+          "number": "111",
+          "series": "",
+          "year": "2026",
+          "locations": [
+            "BMI"
+          ],
+          "icaoLocations": [
+            "KBMI"
+          ],
+          "accountability": "BMI",
+          "issuedAt": 1798001040000,
+          "updatedAt": 1798001040000,
+          "sourceUpdatedAt": "2026-12-23T04:44:00.000Z",
+          "canceledAt": "",
+          "referred": null,
+          "startsAt": 1798000980000,
+          "endsAt": 1798087380000,
+          "effectiveStart": "202612230443",
+          "effectiveEnd": "202612240443",
+          "endKind": "fixed",
+          "schedule": "",
+          "changeType": "N",
+          "lifecycle": "active",
+          "text": "RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443. COND NOT MNT .",
+          "translations": [
+            {
+              "type": "LOCAL_FORMAT",
+              "text": "!BMI 12/111 BMI RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443. COND NOT MNT 2612230530-2612231000."
+            },
+            {
+              "type": "OTHER:ICAO",
+              "text": "12/111 NOTAMN  Q) KZAU/QMRXX/IV/NBO/A/000/999/4028N08854W005  A) KBMI  B) 2612230443  C) 2612240443   E) RWY 20 FICON 5/5/5 100 PCT WET OBS AT 2612230443 COND NOT MNT 2612230530-2612231000."
+            }
+          ],
+          "sequence": 1,
+          "correction": 0,
+          "revision": "e2b93ca2e8d9c8d8b380cd51e516f3ee455f75bff433108bbe0449df243fbf5b"
+        }
+      ]
+    }
+  ]
+}

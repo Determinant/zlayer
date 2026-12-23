@@ -316,8 +316,11 @@ correct synchronized clock. Excess scheduler ticks never accumulate work.
    numbers may differ across those two formats; different numbers, series or years
    within one format are conflicts. Missing Q-line traffic/purpose/scope values may be
    supplemented. Supplied values must agree unless the separate purpose-upgrade
-   proof below applies; FIR, altitude, coordinates and the
-   complete A)-onward content remain exact. Selection-code differences need the
+   proof below applies. FIR, altitude, coordinates and the complete A)-onward
+   content remain exact in this comparison. The separate
+   [airport FICON rule](source-comparison.md#airport-ficon-with-different-firs)
+   can verify a domestic surface report while retaining both Q FIRs without
+   adding either to regional queries. Selection-code differences need the
    separately qualified surface-closure proof below. Unrecognized layouts and
    replacement/cancellation references receive no such relaxation. Arbitrary
    markup, case and punctuation are not discarded. Missing types do not withdraw

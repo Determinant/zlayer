@@ -663,8 +663,8 @@ projection, truncation and replay. These are independent of text equivalence.
 
 `notice-native.ts` evaluates native identity, validity, schedule, body, converted
 identity, converted location, Q qualifiers and syntax separately. Assessments use
-`agreed`, `equivalent`, `omitted`, `unsupported` or `contradictory`; only an overall
-`proved` result supplies publication values. Successful extraction alone cannot
+`agreed`, `equivalent`, `omitted`, `retained`, `unsupported` or `contradictory`.
+Only an overall `proved` result supplies publication values. Extraction alone cannot
 authorize publication. This path applies to active DOMESTIC/FDC N records with
 supplied numbering years and no structured series/reference. Existing identity,
 revision, cancellation and association policies remain independent.
@@ -682,10 +682,10 @@ layer; composing field comparisons never decodes a parsed body again.
 Each supplied conversion must have completely parsed, ordered fields. Native
 numbers bind domestic conversion headers; international conversion headers must
 agree on identity and the supplied year. Converted A fields agree and name only
-supplied locations. Q components retain their own meaning: nonempty differing
-values remain conflicting here, while optional selection/traffic/purpose/scope
-omissions may coexist with supplied values. The separately qualified selection
-and purpose correction rules retain their existing scope. No Q field is guessed
+supplied locations. Different supplied Q values conflict except for the
+[airport FICON case](#airport-ficon-with-different-firs). Optional selection,
+traffic, purpose and scope omissions may coexist with supplied values. The
+selection and purpose correction rules retain their existing scope. No Q field is guessed
 from an unfamiliar body, and F/G or multipart conversions need their existing
 dedicated proof rather than this native path.
 
@@ -738,6 +738,32 @@ corroborate the entire chosen body through the field-evidence rule above.
 The same rule applies across runway, taxiway and apron text without matching a
 particular designator, contaminant or Q code. It never guesses monitoring hours,
 fills an arbitrary textual gap or uses those hours as the notice-validity suffix.
+
+### Airport FICON with different FIRs
+
+In [BMI 12/111](../../../test/fixtures/notams-bmi-fir-2026-12-23.json), one primary
+body lost the monitoring hours. The local text and both ICAO E fields retain
+them. Both A fields name KBMI, but the Q lines name KZKC and KZAU. The airport
+report can be verified independently of which FIR is correct.
+
+For an active domestic NOTAMN, the native field check can mark the Q qualifiers
+`retained` only when all of these conditions hold.
+
+- The source supplies one three-letter filing station outside the `Zxx` ARTCC
+  pattern and its `K`-prefixed airport lookup. All supplied ICAO lookups and A
+  fields name that airport alone. Projected or combined associations do not qualify.
+- The domestic and international NOTAMN headers each have one consistent
+  `KZxx` FIR. Both formats are present. At least one Q scope is `A`, and every
+  supplied scope agrees. The surface code is `QMRXX`, `QMXXX` or `QMNXX` for
+  runway, taxiway or apron respectively. All other Q checks still apply,
+  including coordinates, radius and levels.
+- An intact local body and every E field confirm the full FICON report and
+  [monitoring interval](#ficon-monitoring-interval). Only the period after
+  the observation time may differ in E.
+
+Both original Q lines survive in the translations. Neither FIR becomes a lookup
+key. A conflicting third FIR, changed location or missing witness keeps the
+issue unresolved. The collector applies the same rule on replay and restore.
 
 ### Conversion subject field
 

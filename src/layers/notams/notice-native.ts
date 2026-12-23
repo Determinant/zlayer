@@ -1,22 +1,51 @@
 import type { NotamRecord } from '@zlayer/contracts';
 import { bindsLocalIdentity, domesticNoticeNumber } from './notice-evidence';
-import { compareBodyFields, compareConvertedBodyFields, type BodyFieldComparison } from './notice-body-fields';
+import { compareBodyFields, compareConvertedBodyFields, monitoredSurfaceSubject, type BodyFieldComparison } from './notice-body-fields';
 import { noticeRepresentation, parseLocalFields, parseIcaoConversion, type LocalNotice } from './representation';
 import { noticeIntervalMatches } from './source-text';
 import { equalNotamSchedules, parseNotamSchedule, notamScheduleFits, conflictingNotamSchedules } from './schedule';
 import { notamTime } from './validity';
 
 type Field = 'identity' | 'validity' | 'schedule' | 'body' | 'conversion-identity' | 'conversion-location' | 'conversion-qualifiers' | 'syntax';
-type State = 'agreed' | 'equivalent' | 'omitted' | 'unsupported' | 'contradictory';
+type State = 'agreed' | 'equivalent' | 'omitted' | 'retained' | 'unsupported' | 'contradictory';
 export type NativeFieldAssessment = { field: Field; state: State };
 export type NativeFieldEvidence = { fields: NativeFieldAssessment[] } & (
   { outcome: 'proved'; body: string; schedule: string } | { outcome: 'unproven' | 'contradictory' });
 const fields: Field[] = ['identity', 'validity', 'schedule', 'body', 'conversion-identity', 'conversion-location', 'conversion-qualifiers', 'syntax'];
-const rank: Record<State, number> = { agreed: 0, equivalent: 1, omitted: 2, unsupported: 3, contradictory: 4 };
+const rank: Record<State, number> = { agreed: 0, equivalent: 1, omitted: 2, retained: 3, unsupported: 4, contradictory: 5 };
 const nativeBody = (notice: LocalNotice) => notice.office === 'FDC'
   ? notice.preamble + notice.subject + notice.subjectSeparator + notice.body : notice.body;
 const nativeIdentity = (notice: LocalNotice) => JSON.stringify([notice.office,
   domesticNoticeNumber(notice.number) ?? notice.number, notice.location]);
+
+// A domestic and an international conversion can disagree on Q's FIR while
+// independently identifying the same airport in A. Neither FIR supplies a
+// lookup scope. Keep both translations and require one FIR per numbering system.
+function canRetainFiconFirs(records: readonly NotamRecord[], body: string,
+  conversions: readonly { record: NotamRecord; parsed: ReturnType<typeof parseIcaoConversion> }[]): boolean {
+  const first = records[0]!, station = first.locations[0];
+  if (first.classification !== 'DOMESTIC' || !station || !/^[A-Y][A-Z]{2}$/.test(station)) return false;
+  const airport = 'K' + station, subject = monitoredSurfaceSubject(body, first);
+  if (!subject || !records.some(r => r.icaoLocations.includes(airport)) || records.some(r =>
+    r.locations.length !== 1 || r.locations[0] !== station || r.icaoLocationVariants || r.sourceIcaoLocations ||
+    r.icaoLocations.some(location => location !== airport))) return false;
+  const firs = new Map<string, string>();
+  let airportScope = false;
+  for (const { record, parsed } of conversions) {
+    if (!parsed.ok) return false;
+    const { notice } = parsed.value;
+    const [fir, code, , , scope] = notice.q;
+    if (notice.change !== 'N' || notice.locations.length !== 1 || notice.locations[0] !== airport ||
+      !fir || !/^KZ[A-Z]{2}$/.test(fir) || code !== 'Q' + subject + 'XX' || scope && scope !== 'A') return false;
+    const comparison = compareBodyFields(body, notice.body, record);
+    if (comparison.outcome !== 'equal' && comparison.rule !== 'observation-separator') return false;
+    airportScope ||= scope === 'A';
+    const header = domesticNoticeNumber(notice.identity) ? 'domestic' : 'international';
+    if (firs.has(header) && firs.get(header) !== fir) return false;
+    firs.set(header, fir);
+  }
+  return airportScope && firs.size === 2;
+}
 
 /** Combine field evidence from native notices, their conversions and structured
  * records. Missing fields do not discard other parsed fields. Every supplied
@@ -134,7 +163,9 @@ export function evaluateNativeFields(records: readonly NotamRecord[]): NativeFie
     }
     if (!modern || !completeConvertedBody) mark('syntax', 'unsupported');
     if (identities.size > 1) mark('conversion-identity', 'contradictory');
-    if (qualifiers.some(values => values.size > 1)) mark('conversion-qualifiers', 'contradictory');
+    if (qualifiers.some((values, i) => i > 0 && values.size > 1)) mark('conversion-qualifiers', 'contradictory');
+    if (qualifiers[0]!.size > 1) mark('conversion-qualifiers',
+      candidateBody && canRetainFiconFirs(records, candidateBody, conversions) ? 'retained' : 'contradictory');
     if (stations.size > 1) mark('conversion-location', 'contradictory');
     if (intervals.size > 1) mark('validity', 'contradictory');
     const assessments = fields.map(field => ({ field, state: states.get(field)! }));

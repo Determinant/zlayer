@@ -3,6 +3,7 @@ import { isNotamSubject, surfaceSubjectCodes } from './subjects';
 
 export type BodyFieldComparison = { outcome: 'equal' | 'recovered' | 'contradictory' | 'unsupported';
   rule?: 'monitoring-interval' | 'observation-separator' | 'subject-omission' };
+type Validity = { startsAt: number | null; endsAt: number | null };
 
 /** Recognize one named field, leaving all surrounding prose opaque and exact.
  * FAA 7930.2, movement-area NOTAMs: observation and monitoring hours are separate
@@ -19,18 +20,29 @@ function monitoring(text: string) {
     end: match[4] ? notamTime('20' + match[4]) : undefined, suffix: match[5]! };
 }
 
+function validMonitoring(full: NonNullable<ReturnType<typeof monitoring>>, validity: Validity) {
+  return full.observed !== null && full.start != null && full.end != null &&
+    full.observed <= full.start && full.start < full.end && validity.startsAt !== null && validity.endsAt !== null &&
+    full.start >= validity.startsAt && full.end <= validity.endsAt;
+}
+
+/** A shared blank monitoring slot cannot corroborate a complete airport report. */
+export function monitoredSurfaceSubject(text: string, validity: Validity) {
+  const subject = text.split(' ', 1)[0];
+  if (subject !== 'RWY' && subject !== 'TWY' && subject !== 'APRON') return;
+  const field = monitoring(text);
+  return field && validMonitoring(field, validity) ? surfaceSubjectCodes[subject] : undefined;
+}
+
 /** Equality needs no operational grammar. Recovery does: an explicitly empty
  * monitoring slot may match a supplied complete slot, never different supplied
  * hours. Inputs are already lexical comparison views: never decode a parsed
  * field a second time. Publication selects an original whole body. */
-export function compareBodyFields(witness: string, source: string,
-  validity: { startsAt: number | null; endsAt: number | null }): BodyFieldComparison {
+export function compareBodyFields(witness: string, source: string, validity: Validity): BodyFieldComparison {
   if (witness === source) return { outcome: 'equal' };
   const full = monitoring(witness), other = monitoring(source);
   if (!full || !other) return { outcome: 'contradictory' };
-  if (full.observed === null || full.start == null || full.end == null ||
-    full.observed > full.start || full.start >= full.end || validity.startsAt === null || validity.endsAt === null ||
-    full.start < validity.startsAt || full.end > validity.endsAt) return { outcome: 'unsupported' };
+  if (!validMonitoring(full, validity)) return { outcome: 'unsupported' };
   if (full.prefix !== other.prefix || full.suffix !== other.suffix ||
     other.start !== undefined && other.start !== full.start || other.end !== undefined && other.end !== full.end)
     return { outcome: 'contradictory' };
@@ -42,8 +54,7 @@ export function compareBodyFields(witness: string, source: string,
  * must still match through the ordinary named-field comparisons. The caller
  * must also require an intact native body and a complete unabridged N conversion.
  * This never supplies a missing keyword to native or primary source text. */
-export function compareConvertedBodyFields(witness: string, source: string,
-  validity: { startsAt: number | null; endsAt: number | null }, code: string): BodyFieldComparison {
+export function compareConvertedBodyFields(witness: string, source: string, validity: Validity, code: string): BodyFieldComparison {
   const direct = compareBodyFields(witness, source, validity);
   if (direct.outcome === 'equal' || direct.outcome === 'recovered') return direct;
   const at = witness.indexOf(' '), subject = witness.slice(0, at);

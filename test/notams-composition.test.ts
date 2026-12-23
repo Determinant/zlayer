@@ -19,6 +19,7 @@ import ind from './fixtures/notams-ind-list-spacing-2026-12-15.json';
 import fim from './fixtures/notams-fim-association-2026-10-22.json';
 import fra from './fixtures/notams-fra-association-2026-10-28.json';
 import hrv from './fixtures/notams-hrv-limits-2026-12-16.json';
+import bmi from './fixtures/notams-bmi-fir-2026-12-23.json';
 import { aixm, departureNotice, notice } from './fixtures/notams';
 import { fdcHeaderCases, localGrammarNotice } from './fixtures/notams-local-grammar';
 import { permutations, batchPartitions } from './helpers/permutations';
@@ -35,6 +36,7 @@ const changed = (record: NotamRecord, fields: Partial<NotamRecord>) => {
 const original: NotamSourceIssue = (() => { const value: unknown = dwh.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 const ewrIssue: NotamSourceIssue = (() => { const value: unknown = ewr.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 const indIssue: NotamSourceIssue = (() => { const value: unknown = ind.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
+const bmiIssue: NotamSourceIssue = (() => { const value: unknown = bmi.issues[0]; assert.ok(isNotamSourceIssue(value)); return value; })();
 const active = original.variants.find(r => r.lifecycle === 'active')!;
 const cancelled = original.variants.find(r => r.lifecycle === 'cancelled')!;
 const cancel = (r: NotamRecord) => changed(r, { lifecycle: 'cancelled', canceledAt: r.sourceUpdatedAt });
@@ -431,6 +433,30 @@ for (const captured of [ewr, ind]) test(`captured ${captured.issues[0]!.location
   }
 });
 
+test('airport FICON survives conflicting conversion FIRs, sparse observations and cancellation', () => {
+  const [full, brief] = bmiIssue.variants as [NotamRecord, NotamRecord];
+  for (let mask = 0; mask < 16; mask++) {
+    const other = changed(brief, {
+      icaoLocations: mask & 1 ? [] : brief.icaoLocations,
+      sequence: mask & 2 ? 2 : 1,
+      effectiveEnd: mask & 4 ? new Date(brief.endsAt!).toISOString() : brief.effectiveEnd,
+      translations: brief.translations.map(t => mask & 8 ? { ...t, text: t.text.replaceAll(' ', '\n ') } : t),
+    });
+    const resolved = assertSequence([full, other], 'active');
+    assert.equal(resolved.text, full.text);
+    assert.deepEqual(resolved.icaoLocations, ['KBMI']);
+    for (const source of [...full.translations, ...other.translations])
+      assert.ok(resolved.translations.some(t => t.text === source.text));
+    assertSequence([full, other, cancel(other)], 'cancelled');
+  }
+  for (const contrary of [changed(brief, { lifecycle: 'unknown' }), changed(brief, { lifecycle: 'cancelled', canceledAt: '' }),
+    changed(brief, { lifecycle: 'cancellation', changeType: 'C' })]) {
+    for (const order of permutations([full, brief, contrary]))
+      assert.equal(collectNotamRecords({ records: [] }, order).issues?.length, 1);
+  }
+  assert.equal(collectNotamRecords({ records: [], issues: [{ ...bmiIssue, variantsTruncated: true }] }, [full, brief]).issues?.length, 1);
+});
+
 test('year, schedule and complementary-scope proofs compose across three observations and lifecycle transitions', () => {
   for (const issue of [...schedules.issues, ...scopes.issues.slice(1), ...fim.issues, ...fra.issues, ...hrv.issues]) {
     const [a, b] = issue.variants.map(record) as [NotamRecord, NotamRecord];
@@ -568,6 +594,7 @@ const structuredIssue: NotamSourceIssue = { id: structuredBase.id, reason: 'revi
 for (const fixture of [{ issue: structuredIssue, checkedAt: structuredBase.updatedAt, selectors: ['faaId=TST', 'faaId=ZZX', 'icaoId=KTST'] },
   { issue: ewrIssue, checkedAt: ewr.checkedAt, selectors: ['faaId=EWR', 'icaoId=KEWR'] },
   { issue: indIssue, checkedAt: ind.checkedAt, selectors: ['faaId=IND', 'icaoId=KIND'] },
+  { issue: bmiIssue, checkedAt: bmi.checkedAt, selectors: ['faaId=BMI', 'icaoId=KBMI'] },
   { issue: original, checkedAt: dwh.checkedAt, selectors: ['faaId=DWH', 'icaoId=KDWH'] },
   { issue: cancellationIssue, checkedAt: notamc.checkedAt, selectors: ['icaoId=OJKF'] },
   { issue: quotedCancellationIssue, checkedAt: quotedNotamc.checkedAt, selectors: ['faaId=MGE', 'icaoId=KMGE'] },
@@ -592,6 +619,13 @@ test(`authenticated recovery publishes ${fixture.issue.id} without freshening cl
         await new Promise<void>(resolve => app.server.listen(0, '127.0.0.1', resolve));
         const address = app.server.address(); assert.ok(address && typeof address !== 'string');
         const origin = `http://127.0.0.1:${address.port}`;
+        if (fixture.issue === bmiIssue) {
+          const [notice] = app.notams.readAirport({ icaoId: 'KBMI' })!.records;
+          assert.equal(notice?.text, bmiIssue.variants[0]!.text);
+          assert.deepEqual(new Set(notice?.translations.map(t => t.text)),
+            new Set(bmiIssue.variants.flatMap(r => r.translations.map(t => t.text))));
+          for (const firId of ['KZKC', 'KZAU']) assert.deepEqual(app.notams.readRegion({ firId })!.records, []);
+        }
         for (const selector of fixture.selectors) {
           const path = `/api/notams/airports?${selector}`;
           const response = await fetch(origin + path); assert.equal(response.status, 200);
