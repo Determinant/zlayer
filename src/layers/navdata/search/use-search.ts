@@ -1,8 +1,8 @@
 import { routingCatalog, type CatalogReadSource } from '../../../workspace/read-context';
 import { useEffect, useMemo, useState } from 'react';
 
-import type { FeatureCollectionResponse, MetarFeatureCollection, NavigationLayerId, SearchResult } from '@zlayer/contracts';
-import { mergeMetarsIntoAirports, createNavigationSearch, normalizeRouteCoordinate, parseRouteCoordinate } from '@zlayer/domain';
+import type { FeatureCollectionResponse, NavigationLayerId, SearchResult } from '@zlayer/contracts';
+import { createNavigationSearch, normalizeRouteCoordinate, parseRouteCoordinate } from '@zlayer/domain';
 
 import { fetchNavigationResult, regionalNavigationLayers, type NavigationIssue, type NavigationResult } from '../api';
 import { useOnline } from '../../../core/use-online';
@@ -22,7 +22,6 @@ type SearchState = {
 export function useNavigationSearch(
   catalog: CatalogReadSource | undefined,
   query: string,
-  metars: MetarFeatureCollection | undefined,
   stations?: FeatureCollectionResponse,
 ): { results: NavigationMatch[]; loading: boolean; unavailable: NavigationLayerId[]; issues: NavigationIssue[] } {
   const text = query.trim().toUpperCase();
@@ -66,7 +65,7 @@ export function useNavigationSearch(
   const current = state?.catalog === catalog && state?.query === normalizedQuery ? state : undefined;
   // Station-only results obey the same debounce as the national feeds.
   const search = useMemo(() => createNavigationSearch(normalizedQuery), [normalizedQuery]);
-  const matches = useMemo(() => {
+  const results = useMemo(() => {
     if (!current) return [];
     const collections = current.layers.flatMap(({ result }) => result?.collection ? [result.collection] : []);
     const airport = collections.find(collection => collection.meta.layer === 'airports');
@@ -74,18 +73,6 @@ export function useNavigationSearch(
     return search(airport ? collections.map(collection => collection === airport ? combined! : collection)
       : [...collections, ...(combined ? [combined] : [])]);
   }, [current, search, stations]);
-  // Weather does not affect ranking. Enrich only the bounded airport results.
-  const results = useMemo(() => {
-    if (!metars) return matches;
-    const airports = matches.filter(result => result.layer === 'airports');
-    if (!airports.length) return matches;
-    const enriched = mergeMetarsIntoAirports({ type: 'FeatureCollection',
-      features: airports.map(result => result.feature),
-      meta: { revision: '', layer: 'airports', returned: airports.length, truncated: false },
-    }, metars).features;
-    let index = 0;
-    return matches.map(result => result.layer === 'airports' ? { ...result, feature: enriched[index++]! } : result);
-  }, [matches, metars]);
   if (coordinate && catalog) return {
     results: [{ layer: 'coordinate', feature: coordinate }], loading: false, unavailable: [], issues: [],
   };

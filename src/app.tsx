@@ -87,7 +87,7 @@ export function App() {
   const recoverChartError = useCallback((url: string) => recover('Chart unavailable', url), [recover]);
   const navdata = useWorkspaceNavData(workspaceLayers.registry, {
     catalog: context, enabled: !!loaded.navdata, routesEnabled: !!loaded.routes,
-    savedVisibility, metars: loaded.metar ? metarSnapshot.metars : undefined,
+    savedVisibility,
   });
   const { visibility, globalAirports, visibleFeatureCount, resolveFeature } = navdata;
   const route = useRouteController({ catalog: context?.routing, enabled: !!loaded.routes, airportStations: globalAirports,

@@ -41,7 +41,7 @@ test('workspace follows independent reader and PIREP demand without the NavData 
         geometry: { type: 'Point', coordinates: [0, 0] } }] });
   });
   const render = () => hooks.render(() => useWorkspaceNavData(registry, {
-    catalog, enabled: false, routesEnabled: false, metars: undefined,
+    catalog, enabled: false, routesEnabled: false,
     savedVisibility: { airports: true, navaids: true, fixes: true, 'vfr-waypoints': false },
   }));
   render();

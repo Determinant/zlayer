@@ -159,7 +159,7 @@ test('search keeps airport matches when another navigation product is unavailabl
   current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/search/fixes' });
   t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/fixes')
     ? new Response(null, { status: 503 }) : Response.json(document('KMGM')));
-  const render = () => hooks.render(() => useNavigationSearch(current, 'KMGM', undefined));
+  const render = () => hooks.render(() => useNavigationSearch(current, 'KMGM'));
   render(); t.mock.timers.tick(120); await tick();
   assert.equal(render().results[0]?.feature.properties.ident, 'KMGM');
   assert.deepEqual(render().unavailable, ['fixes']);
@@ -174,13 +174,16 @@ test('station searches wait for the debounced query and disappear when navigatio
     geometry: { type: 'Point' as const, coordinates: [0, 0] as [number, number] },
     properties: { icaoId: 'EGLL', get name() { reads++; return 'Heathrow'; } } }],
     meta: { layer: 'airports' as const, revision: 'test', returned: 1, truncated: false } };
-  const render = (query: string, enabled = true) => hooks.render(() => useNavigationSearch(enabled ? current : undefined, query, undefined, stations));
+  const render = (query: string, enabled = true) => hooks.render(() => useNavigationSearch(enabled ? current : undefined, query, stations));
   render('EG'); t.mock.timers.tick(100);
   render('EGL'); t.mock.timers.tick(100);
   assert.deepEqual(render('EGL').results, []);
   assert.equal(reads, 0);
   t.mock.timers.tick(20);
-  assert.equal(render('EGL').results.length, 1);
+  const { results } = render('EGL');
+  assert.equal(results.length, 1);
+  assert.equal(results[0]!.feature, stations.features[0]);
+  assert.equal(render('EGL').results, results, 'unchanged search inputs reuse the ranked results');
   assert.deepEqual(render('EGL', false).results, []);
 });
 
@@ -192,7 +195,7 @@ test('search publishes each ready feed and keeps tied matches in catalog order',
   let release!: (response: Response) => void;
   t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/airports')
     ? new Promise<Response>(resolve => { release = resolve; }) : Response.json(document('MATCH')));
-  const render = () => hooks.render(() => useNavigationSearch(current, 'MATCH', undefined));
+  const render = () => hooks.render(() => useNavigationSearch(current, 'MATCH'));
   assert.equal(render().loading, true);
   t.mock.timers.tick(120); await tick();
   assert.deepEqual(render().results.map(result => result.layer), ['fixes']);
@@ -214,7 +217,7 @@ test('pending search responses cannot restore a replaced query or a cleared sear
   t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/fixes')
     ? new Promise<Response>(resolve => { release = resolve; }) : Response.json(document('MATCH')));
   let query = 'MATCH';
-  const render = () => hooks.render(() => useNavigationSearch(current, query, undefined));
+  const render = () => hooks.render(() => useNavigationSearch(current, query));
   render(); t.mock.timers.tick(120); await tick();
   assert.equal(render().results.length, 1);
   query = 'OTHER';
@@ -237,7 +240,7 @@ test('search hides the previous export immediately when its catalog changes with
   t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/new')
     ? new Promise<Response>(resolve => { release = resolve; }) : Response.json(document('MATCH_OLD')));
   let current = catalog('https://charts.test/search-source/old');
-  const render = () => hooks.render(() => useNavigationSearch(current, 'MATCH', undefined));
+  const render = () => hooks.render(() => useNavigationSearch(current, 'MATCH'));
   render(); t.mock.timers.tick(120); await tick();
   assert.equal(render().results[0]?.feature.id, 'MATCH_OLD');
 
@@ -273,7 +276,7 @@ test('a ready national route cannot populate a pending or failed saved map regio
   t.mock.method(globalThis, 'fetch', async (url: unknown) => String(url).endsWith('/saved')
     ? pending.promise : Response.json(document('NATIONAL')));
   const render = () => hooks.render(() => useNavDataController({ catalog: context, enabled: true, routesEnabled: true,
-    savedVisibility: visibility, references: [], metars: undefined }));
+    savedVisibility: visibility, references: [] }));
   render();
   const route = await loadRouteResources(context.routing, 'plan');
   assert.equal(route.data.airports?.features[0]?.id, 'NATIONAL');
@@ -359,37 +362,11 @@ test('unloading navigation drops hook-owned collections before reactivation', as
   assert.equal(render().data.airports?.features.length, 1, 'reload can reuse the shared immutable cache');
 });
 
-test('weather refresh enriches ranked airport matches without rescoring navigation', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const hooks = setup(t), current = catalog('https://charts.test/weather-search/airports');
-  current.navigation.push({ ...current.navigation[0]!, id: 'fixes', url: 'https://charts.test/weather-search/fixes' });
-  t.mock.method(globalThis, 'fetch', async (url: unknown) => {
-    const value = document('KSFO');
-    if (String(url).endsWith('airports')) Object.assign(value.features[0]!.properties, { kind: 'landing-facility', icaoId: 'KSFO' });
-    return Response.json(value);
-  });
-  let metars = { type: 'FeatureCollection' as const, features: [{ type: 'Feature' as const,
-    geometry: { type: 'Point' as const, coordinates: [-122, 37] as [number, number] },
-    properties: { id: 'KSFO', obsTime: '2026-09-27T18:00:00Z', fltcat: 'VFR' },
-  }] };
-  const render = () => hooks.render(() => useNavigationSearch(current, 'KSFO', metars));
-  render(); t.mock.timers.tick(120); await tick();
-  const first = render().results, fix = first.find(result => result.layer === 'fixes')!;
-  let reads = 0;
-  Object.defineProperty(fix.feature.properties, 'name', { configurable: true, enumerable: true, get() { reads++; return 'KSFO'; } });
-  metars = { ...metars, features: metars.features.map(report => ({ ...report, properties: { ...report.properties, fltcat: 'IFR' } })) };
-  const next = render().results;
-  assert.equal(reads, 0, 'weather cannot trigger another national search');
-  assert.equal(next.find(result => result.layer === 'fixes'), fix);
-  assert.equal(next.find(result => result.layer === 'airports')?.feature.properties.flightCategory, 'IFR');
-  assert.deepEqual(next.map(result => result.layer), first.map(result => result.layer));
-});
-
 test('coordinate search cancels pending feed work and resolves without network or station data', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const hooks = setup(t), current = catalog('https://charts.test/coordinate/airports');
   const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(document('KSFO')));
-  const render = (query: string) => hooks.render(() => useNavigationSearch(current, query, undefined));
+  const render = (query: string) => hooks.render(() => useNavigationSearch(current, query));
   assert.equal(render('KSFO').loading, true);
   const gps = render(' 37.75, -122.5 ');
   assert.equal(gps.loading, false);

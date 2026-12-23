@@ -618,8 +618,8 @@ A fresh attachment preserves camera intent without replaying a previous fit requ
 Selection has its own always-mounted workspace contribution. Routes publishes an
 editing capability only while its renderer is healthy; failure or disabling revokes it,
 cancels any drag and restores map controls without disconnecting selection.
-Disabling weather also removes runway wind columns/notes and cached-weather
-enrichment from search/selection, while preserving runway metadata and cached reports.
+Disabling METAR/TAF hides reports, runway wind columns and wind notes while
+preserving runway metadata and cached reports. Search uses only reference data.
 Core Settings and offline downloads remain available with every plugin disabled.
 
 Use this tab to exercise cleanup, late imports and re-enabling behavior while developing

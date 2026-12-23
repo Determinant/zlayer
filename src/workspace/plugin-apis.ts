@@ -5,7 +5,6 @@ import type { RoutesApi } from '../layers/routes/public';
 import type { NavDataApi } from '../layers/navdata/public';
 import type { PlatesApi } from '../layers/plates/public';
 import type { RulerApi } from '../layers/ruler/public';
-import type { MetarApi } from '../layers/metar-taf/public';
 import type { TerrainApi } from '../layers/terrain/public';
 import type { ObstructionApi } from '../layers/obstructions/public';
 import type { WeatherAwcApi } from '../layers/weather-awc/public';
@@ -17,7 +16,7 @@ export type WorkspacePluginApis = {
   navdata: NavDataApi;
   plates: PlatesApi;
   ruler: RulerApi;
-  metar: MetarApi;
+  metar: object;
   terrain: TerrainApi;
   glide: GlideApi;
   obstructions: ObstructionApi;

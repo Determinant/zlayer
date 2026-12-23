@@ -1,4 +1,3 @@
-import type { MetarApi } from './public';
 import type { NavDataApi } from '../navdata/public';
 import type { PluginExports } from '../../core/layers/bridge';
 import { createLayerStore, createLayerInput, selectLayerStore, combineLayerStores } from '../../core/layers/store';
@@ -33,7 +32,7 @@ export function createMetarPlugin() {
     return enabled && snapshot.weatherAirportCount > 0 ? <FlightCategoryLegend observedAt={snapshot.observedAt} /> : null;
   }
   return {
-    publicApi: scope => ({ reports: scope.store(layer) }),
+    publicApi: () => ({}),
     connect(bridge) {
       bridge.bindStore('navdata', api => api.airports, airports, empty);
     },
@@ -43,7 +42,7 @@ export function createMetarPlugin() {
     mapContribution: { id: 'metar', async load() {
       return [bindMapLayer(layer.map, mapInput)];
     } },
-  } satisfies LayerPlugin & PluginExports<MetarApi, { navdata: NavDataApi }> & {
+  } satisfies LayerPlugin & PluginExports<object, { navdata: NavDataApi }> & {
     input: typeof input;
   };
 }

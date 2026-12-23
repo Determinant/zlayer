@@ -19,6 +19,23 @@ const report = (id: string, lon: number, lat: number, time = now) => ({
 const nearby = [report('KBUR', -118.36, 34.20), report('KLAX', -118.40, 33.94), report('KTOA', -118.34, 33.80)];
 const collection = (features: ReturnType<typeof report>[]) => ({ type: 'FeatureCollection', features });
 
+test('search with airport symbols hidden keeps cached weather out of the saved selection', async ({ page, context }) => {
+  await page.clock.install({ time: now });
+  const cached = report('KSBA', -119.84, 34.43);
+  await page.addInitScript(reports => {
+    localStorage.setItem('zlayer-plugin:navdata:preferences', JSON.stringify({ version: 2, visibility: { airports: false } }));
+    localStorage.setItem('zlayer-plugin:metar:metars', JSON.stringify(reports));
+  }, collection([cached]));
+  await context.route('**/api/weather/metars.geojson?*', route => route.abort('internetdisconnected'));
+  await page.goto('/');
+  await selectAirport(page, 'KSBA');
+  await expect(page.getByRole('region', { name: 'METAR', exact: true })).toContainText(cached.properties.rawOb);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('zlayer-ui:selected-feature')!).value.properties);
+  expect(saved.ident).toBe('KSBA');
+  expect(saved).not.toHaveProperty('rawMetar');
+  expect(saved).not.toHaveProperty('flightCategory');
+});
+
 test('flight-category legend stays mounted through GPS position and track updates', async ({ page, context }) => {
   await page.clock.install({ time: now });
   await mockGps(page);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { GeoPointFeature, MetarFeatureCollection, NavigationData, NavigationLayerId } from '@zlayer/contracts';
+import type { GeoPointFeature, NavigationData, NavigationLayerId } from '@zlayer/contracts';
 import type { CatalogReadSource } from '../../workspace/read-context';
 import { NAVIGATION_LAYERS, type LayerVisibility } from './definitions';
 import { useNavigationData } from './data/use-data';
@@ -23,13 +23,12 @@ export function useNavigationSubset(data: NavigationData, layers: readonly Navig
 }
 
 /** Map and search use only regional editions. Routes has its own national reader. */
-export function useNavDataController({ catalog, enabled, routesEnabled, savedVisibility, references, metars }: {
+export function useNavDataController({ catalog, enabled, routesEnabled, savedVisibility, references }: {
   catalog: CatalogReadSource | undefined;
   enabled: boolean;
   routesEnabled: boolean;
   savedVisibility: LayerVisibility;
   references: readonly NavigationLayerId[];
-  metars: MetarFeatureCollection | undefined;
 }) {
   const visibility = enabled ? savedVisibility : hidden;
   const visible = useMemo(() => NAVIGATION_LAYERS.filter(layer => visibility[layer.id]).map(layer => layer.id), [visibility]);
@@ -48,7 +47,7 @@ export function useNavDataController({ catalog, enabled, routesEnabled, savedVis
 
   const [query, setQuery] = useState('');
   useEffect(() => { if (!enabled) setQuery(''); }, [enabled]);
-  const search = useNavigationSearch(enabled ? catalog : undefined, query, metars, globalAirports.collection);
+  const search = useNavigationSearch(enabled ? catalog : undefined, query, globalAirports.collection);
   return {
     visibility, globalAirports, visibleFeatureCount, resolveFeature, references: data,
     startup: { enabled, visibility, loadState, loading, issues, airways },

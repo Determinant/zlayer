@@ -166,8 +166,10 @@ precision as a route waypoint.
 For navigation identifiers and names, search waits 120 ms after a query change before scoring any feed, including
 international stations. For that query, it keeps up to ten ranked matches per
 immutable collection in a weak map. When another feed arrives, a stable merge
-in catalog order selects the best ten overall. Weather enriches only the returned
-airport matches. Observation updates cannot rescore national navigation data.
+in catalog order selects the best ten overall. Search returns the original
+airport records. The map and airport details add METARs independently, so
+observation updates leave the ranked results unchanged.
+
 Navaid identification skips unchanged projected geometry and allows one source
 submission at a time; subsequent movement uses the latest camera after acceptance.
 Core’s [`source-submission.ts`](../../core/map/source-submission.ts) owns source
@@ -300,5 +302,4 @@ restoring detail fields. Retiring that collection releases its index.
 
 Search scans features once and retains only the requested top results in a bounded
 heap, preserving score, identifier ordering and stable source/edition ties. It does
-not create a second normalized national search index. Weather enrichment still
-follows ranking.
+not create a second normalized national search index.

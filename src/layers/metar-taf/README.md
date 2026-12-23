@@ -48,9 +48,9 @@ and its visibility/suppression lifetime, so refreshes, expiry, failures and disa
 cannot leave a stale foreground weather circle. A selected nearby navaid rises above
 ordinary weather circles. See the [map stack](../../../docs/architecture/overview.md#map-rendering-stack).
 
-Map METAR demand comes from rendered airport circles. Loading national airport references
-for search does **not** fetch METAR for every airport. Manual camera movement pauses
-requests until movement settles, while retaining the last settled station scope,
+Map METAR demand comes from rendered airport circles. Airport searches neither
+request observations nor attach cached reports to results. Manual camera
+movement pauses requests until the view settles, retaining the last station scope,
 weather count and observation time for presentation. This keeps the flight-category
 legend visible through GPS follow/track-up animations and manual pans. Once settled,
 the rendered circles determine the new scope, including clearing it for an empty
